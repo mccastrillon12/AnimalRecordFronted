@@ -18,6 +18,8 @@ class FirebasePushNotifications implements PushNotifications {
   );
 
   static const _permissionKey = 'push_permission_requested';
+  static const _apnsPollInterval = Duration(milliseconds: 500);
+  static const _apnsWaitLimit = Duration(seconds: 10);
   final PushInstallationRegistry _registry;
   final SharedPreferences _preferences;
   final AppLogger _logger;
@@ -105,38 +107,39 @@ class FirebasePushNotifications implements PushNotifications {
       if (client == null || generation != _sessionGeneration) return;
       var settings = await client.getNotificationSettings();
       if (generation != _sessionGeneration) return;
-      if (settings.authorizationStatus != AuthorizationStatus.authorized &&
-          settings.authorizationStatus != AuthorizationStatus.provisional &&
-          !(_preferences.getBool(_permissionKey) ?? false) &&
-          (defaultTargetPlatform == TargetPlatform.android ||
-              settings.authorizationStatus ==
-                  AuthorizationStatus.notDetermined)) {
+      final isIos = defaultTargetPlatform == TargetPlatform.iOS;
+      final granted =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+          settings.authorizationStatus == AuthorizationStatus.provisional;
+      final shouldRequest = isIos
+          ? settings.authorizationStatus == AuthorizationStatus.notDetermined
+          : !(_preferences.getBool(_permissionKey) ?? false);
+      if (!granted && shouldRequest) {
         settings = await client.requestPermission();
         await _preferences.setBool(_permissionKey, true);
       }
       if (generation != _sessionGeneration) return;
       if (settings.authorizationStatus != AuthorizationStatus.authorized &&
           settings.authorizationStatus != AuthorizationStatus.provisional) {
+        if (isIos) {
+          _logger.warning('iOS: permiso de notificaciones desactivado.');
+        }
         await detachInstallation();
         return;
       }
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        for (var attempt = 0; ; attempt++) {
-          if (generation != _sessionGeneration) return;
-          if (await client.getAPNSToken() != null) break;
-          if (generation != _sessionGeneration) return;
-          if (attempt == 3) {
-            // The token refresh or the next resume can finish registration.
-            _active = true;
-            return;
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 500));
-        }
-      }
+      if (isIos && !await _waitForApns(client, generation)) return;
       if (generation != _sessionGeneration) return;
       _active = true;
       final token = await client.getToken();
-      if (token != null) await _register(token, generation);
+      if (token != null) {
+        await _register(token, generation);
+      } else if (generation == _sessionGeneration) {
+        _logger.warning('Firebase Messaging no devolvió un token de registro.');
+      }
+    } on FirebaseException catch (error) {
+      _logger.warning(
+        'No se pudo obtener el registro de Firebase Messaging (${error.code}).',
+      );
     } catch (_) {
       _logger.warning(
         'No se pudo sincronizar la instalación para notificaciones.',
@@ -144,6 +147,21 @@ class FirebasePushNotifications implements PushNotifications {
     } finally {
       if (_syncingGeneration == generation) _syncingGeneration = null;
     }
+  }
+
+  Future<bool> _waitForApns(FirebaseMessaging client, int generation) async {
+    final elapsed = Stopwatch()..start();
+    while (generation == _sessionGeneration) {
+      final token = await client.getAPNSToken();
+      if (generation != _sessionGeneration) return false;
+      if (token != null && token.isNotEmpty) return true;
+      if (elapsed.elapsed >= _apnsWaitLimit) {
+        _logger.warning('iOS: APNs no entregó un token de dispositivo.');
+        return false;
+      }
+      await Future<void>.delayed(_apnsPollInterval);
+    }
+    return false;
   }
 
   Future<void> _register(String token, int generation) {
@@ -172,6 +190,12 @@ class FirebasePushNotifications implements PushNotifications {
           },
         );
         if (generation == _sessionGeneration) _registeredToken = token;
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        _logger.warning(
+          'No se pudo registrar la instalación para notificaciones '
+          '(${status == null ? error.type.name : 'HTTP $status'}).',
+        );
       } catch (_) {
         _logger.warning(
           'No se pudo registrar la instalación para notificaciones.',
