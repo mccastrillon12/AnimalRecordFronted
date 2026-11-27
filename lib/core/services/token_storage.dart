@@ -147,6 +147,14 @@ class TokenStorage {
   }
 
   Future<void> clearAll() async {
-    await _secureStorage.deleteAll();
+    final stored = await _secureStorage.readAll();
+    await Future.wait([
+      clearTokens(),
+      _secureStorage.delete(key: _biometricPendingKey),
+      for (final key in stored.keys)
+        if (key.startsWith('${_biometricsEnabledKey}_') ||
+            key.startsWith('${_userPinKey}_'))
+          _secureStorage.delete(key: key),
+    ]);
   }
 }

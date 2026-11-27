@@ -8,6 +8,7 @@ import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/injection_container.dart';
 import 'package:animal_record/core/services/token_storage.dart';
+import 'package:animal_record/core/notifications/domain/push_notifications.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:local_auth/error_codes.dart' as auth_error;
 import 'dart:convert';
@@ -266,6 +267,7 @@ class _BiometricLockScreenState extends State<BiometricLockScreen>
                       onTap: () async {
                         setState(() => _isClearingSession = true);
                         try {
+                          await sl<PushNotifications>().detachInstallation();
                           await sl<TokenStorage>().clearAll();
 
                           try {
@@ -284,7 +286,7 @@ class _BiometricLockScreenState extends State<BiometricLockScreen>
                           await Future.delayed(
                             const Duration(milliseconds: 400),
                           );
-                          if (mounted) {
+                          if (context.mounted) {
                             Navigator.pushNamedAndRemoveUntil(
                               context,
                               AppRoutes.login,

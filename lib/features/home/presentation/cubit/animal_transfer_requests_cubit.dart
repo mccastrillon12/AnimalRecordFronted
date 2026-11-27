@@ -194,10 +194,28 @@ class TransferDetailCubit extends Cubit<TransferDetailState> {
   Future<List<TransferReason>> loadRejectionReasons() =>
       repository.getRejectionReasons();
 
-  TransferDetailCubit(this.repository, this.transferId, {this.previewCache})
-    : super(_cachedState(previewCache?.peek(transferId))) {
+  TransferDetailCubit(
+    this.repository,
+    this.transferId, {
+    this.previewCache,
+    TransferDetail? initialDetail,
+  }) : super(
+         initialDetail == null
+             ? _cachedState(previewCache?.peek(transferId))
+             : TransferDetailState(
+                 request: initialDetail.request,
+                 items: initialDetail.page.items,
+                 cursor: initialDetail.page.nextCursor,
+               ),
+       ) {
     final cached = previewCache?.peek(transferId);
-    if (cached != null) _itemCursors.addAll(cached.itemCursors);
+    if (initialDetail != null) {
+      _itemCursors.addEntries(
+        initialDetail.page.items.map((item) => MapEntry(item.id, null)),
+      );
+    } else if (cached != null) {
+      _itemCursors.addAll(cached.itemCursors);
+    }
   }
 
   static TransferDetailState _cachedState(IncomingTransferSnapshot? cached) =>
@@ -206,7 +224,11 @@ class TransferDetailCubit extends Cubit<TransferDetailState> {
       : TransferDetailState(request: cached.request, items: cached.items);
 
   Future<void> initialize() async {
-    if (state.request != null) return;
+    final initial = state.request;
+    if (initial != null) {
+      _syncProcessingPoll(initial.status);
+      return;
+    }
     final cache = previewCache;
     if (cache == null) return refresh();
     final generation = ++_readGeneration;
@@ -344,14 +366,7 @@ class TransferDetailCubit extends Cubit<TransferDetailState> {
       _itemCursors
         ..clear()
         ..addEntries(detail.page.items.map((item) => MapEntry(item.id, null)));
-      if (detail.request.status == 'PROCESSING') {
-        _processingPoll ??= Timer.periodic(const Duration(seconds: 5), (_) {
-          if (!isClosed && !state.loading) refresh();
-        });
-      } else {
-        _processingPoll?.cancel();
-        _processingPoll = null;
-      }
+      _syncProcessingPoll(detail.request.status);
       if (_pendingDecision != null &&
           detail.request.status != 'PENDING' &&
           detail.request.version > _pendingDecision!.version) {
@@ -387,6 +402,17 @@ class TransferDetailCubit extends Cubit<TransferDetailState> {
           ),
         );
       }
+    }
+  }
+
+  void _syncProcessingPoll(String status) {
+    if (status == 'PROCESSING') {
+      _processingPoll ??= Timer.periodic(const Duration(seconds: 5), (_) {
+        if (!isClosed && !state.loading) refresh();
+      });
+    } else {
+      _processingPoll?.cancel();
+      _processingPoll = null;
     }
   }
 

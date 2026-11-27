@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -10,6 +11,11 @@ import 'package:animal_record/features/auth/presentation/pages/splash_screen.dar
 import 'package:animal_record/features/home/presentation/pages/home_screen.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/navigation/animal_transfer_navigation.dart';
+import 'package:animal_record/core/notifications/data/firebase_push_notifications.dart';
+import 'package:animal_record/core/notifications/domain/push_notifications.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
+import 'package:animal_record/features/home/presentation/widgets/transfer_push_coordinator.dart';
 import 'package:animal_record/features/home/domain/services/animal_transfer_availability.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/constants/app_routes.dart';
@@ -71,6 +77,7 @@ Future<void> main() async {
   );
 
   await di.init();
+  unawaited(di.sl<FirebasePushNotifications>().initialize());
 
   final deepLinkService = DeepLinkService();
   deepLinkService.setValidatePasswordTokenUseCase(
@@ -128,8 +135,19 @@ class MyApp extends StatelessWidget {
             final initialSection = arguments is Map
                 ? arguments[homeInitialSectionArgument] as String?
                 : null;
-            return HomeScreen(initialSection: initialSection);
+            return TransferPushCoordinator(
+              notifications: di.sl<TransferNotificationsCubit>(),
+              push: di.sl<PushNotifications>(),
+              repository: di.sl<AnimalTransferRepository>(),
+              child: HomeScreen(initialSection: initialSection),
+            );
           },
+          AppRoutes.notifications: (context) =>
+              AnimalTransferNotificationsScreen(
+                repository: di.sl<AnimalTransferRepository>(),
+                push: di.sl<PushNotifications>(),
+                notifications: di.sl<TransferNotificationsCubit>(),
+              ),
           AppRoutes.profile: (context) => const ProfileScreen(),
           AppRoutes.editProfile: (context) => const EditProfileScreen(),
           AppRoutes.myAccount: (context) => const MyAccountScreen(),

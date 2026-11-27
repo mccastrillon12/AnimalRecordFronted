@@ -64,6 +64,8 @@ class TransferRequest extends Equatable {
   final String? rejectionComment;
   final int animalCount;
   final DateTime? decidedAt;
+  final DateTime? expiresAt;
+  final DateTime? expiredAt;
 
   const TransferRequest({
     required this.id,
@@ -78,6 +80,8 @@ class TransferRequest extends Equatable {
     this.rejectionComment,
     this.animalCount = 0,
     this.decidedAt,
+    this.expiresAt,
+    this.expiredAt,
   });
 
   @override
@@ -94,6 +98,8 @@ class TransferRequest extends Equatable {
     rejectionComment,
     animalCount,
     decidedAt,
+    expiresAt,
+    expiredAt,
   ];
 }
 
@@ -226,19 +232,56 @@ class HistoricalEntry extends Equatable {
 }
 
 class NotificationItem extends Equatable {
+  static const transferReceived = 'ANIMAL_TRANSFER_RECEIVED';
   final String id;
   final String transferId;
   final String title;
   final String text;
   final DateTime? readAt;
+  final DateTime? createdAt;
+  final String? type;
+  final List<String> itemIds;
+
+  bool get isTransferInvitation =>
+      type == transferReceived || type == 'TRANSFER_REQUEST_RECEIVED';
+
+  bool get isIncomingTransfer => const {
+    transferReceived,
+    'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED',
+    'ANIMAL_TRANSFER_RECIPIENT_REJECTED',
+    'TRANSFER_REQUEST_RECEIVED',
+  }.contains(type);
   const NotificationItem({
     required this.id,
     required this.transferId,
     required this.title,
     required this.text,
     this.readAt,
+    this.createdAt,
+    this.type,
+    this.itemIds = const [],
   });
 
+  NotificationItem withReadAt(DateTime value) => NotificationItem(
+    id: id,
+    transferId: transferId,
+    title: title,
+    text: text,
+    readAt: value,
+    createdAt: createdAt,
+    type: type,
+    itemIds: itemIds,
+  );
+
   @override
-  List<Object?> get props => [id, transferId, title, text, readAt];
+  List<Object?> get props => [
+    id,
+    transferId,
+    title,
+    text,
+    readAt,
+    createdAt,
+    type,
+    itemIds,
+  ];
 }

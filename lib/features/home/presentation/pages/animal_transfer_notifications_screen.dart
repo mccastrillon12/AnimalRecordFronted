@@ -1,85 +1,453 @@
+import 'dart:async';
+import 'package:animal_record/core/utils/error_display.dart';
+import 'package:animal_record/features/home/presentation/utils/transfer_notification_feedback.dart';
+
+import 'package:animal_record/features/home/presentation/widgets/notification_bell.dart';
+import 'package:animal_record/core/notifications/domain/push_notifications.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/theme/app_spacing.dart';
+import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/widgets/buttons/app_back_button.dart';
+import 'package:animal_record/core/widgets/feedback/app_loading_overlay.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
+import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
+import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 class AnimalTransferNotificationsScreen extends StatelessWidget {
-  final AnimalTransferRepository repository;
   const AnimalTransferNotificationsScreen({
     super.key,
     required this.repository,
+    this.push,
+    this.notifications,
   });
 
+  final AnimalTransferRepository repository;
+  final PushNotifications? push;
+  final TransferNotificationsCubit? notifications;
+
   @override
-  Widget build(BuildContext context) => BlocProvider(
-    create: (_) => TransferNotificationsCubit(repository)..refresh(),
-    child: _NotificationsBody(repository: repository),
-  );
+  Widget build(BuildContext context) {
+    final body = _NotificationsBody(repository: repository, push: push);
+    if (notifications case final cubit?) {
+      return BlocProvider.value(value: cubit, child: body);
+    }
+    return BlocProvider(
+      create: (_) => TransferNotificationsCubit(repository),
+      child: body,
+    );
+  }
 }
 
-class _NotificationsBody extends StatelessWidget {
+class _NotificationsBody extends StatefulWidget {
+  const _NotificationsBody({required this.repository, this.push});
+
   final AnimalTransferRepository repository;
-  const _NotificationsBody({required this.repository});
+  final PushNotifications? push;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Avisos de transferencias')),
-    body: BlocBuilder<TransferNotificationsCubit, TransferNotificationsState>(
-      builder: (context, state) {
-        final cubit = context.read<TransferNotificationsCubit>();
-        return RefreshIndicator(
-          onRefresh: cubit.refresh,
-          child: ListView(
-            children: [
-              if (state.unreadCount != null)
-                ListTile(title: Text('Sin leer: ${state.unreadCount}')),
-              if (state.error != null)
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(
-                    state.error!,
-                    style: const TextStyle(color: AppColors.error),
-                  ),
-                ),
-              if (state.items.isEmpty && !state.loading)
-                const ListTile(title: Text('No hay avisos')),
-              for (final item in state.items)
-                ListTile(
-                  title: Text(item.title),
-                  subtitle: Text(item.text),
-                  leading: Icon(
-                    item.readAt == null
-                        ? Icons.notifications_active
-                        : Icons.notifications_none,
-                  ),
-                  onTap: () async {
-                    if (item.readAt == null) await cubit.markRead(item.id);
-                    if (!context.mounted) return;
-                    await Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => AnimalTransferDetailScreen(
-                          repository: repository,
-                          transferId: item.transferId,
-                          incoming: false,
-                        ),
-                      ),
-                    );
-                    if (context.mounted) cubit.refresh();
-                  },
-                ),
-              if (state.cursor != null)
-                TextButton(
-                  onPressed: state.loading ? null : cubit.loadMore,
-                  child: const Text('Cargar más avisos'),
-                ),
-              if (state.loading)
-                const Center(child: CircularProgressIndicator()),
-            ],
-          ),
-        );
+  State<_NotificationsBody> createState() => _NotificationsBodyState();
+}
+
+class _NotificationsBodyState extends State<_NotificationsBody> {
+  StreamSubscription<Map<String, dynamic>>? _received;
+  late final AppLifecycleListener _lifecycle;
+  Timer? _updates;
+  bool _active = true;
+  bool _opening = false;
+  final _loading = AppLoadingOverlay(barrierColor: Colors.black26);
+  String? _ownerId;
+
+  late final TransferNotificationsCubit _cubit;
+  AuthSuccess? get _session {
+    final state = context.read<AuthBloc?>()?.state;
+    return state is AuthSuccess ? state : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _cubit = context.read<TransferNotificationsCubit>();
+    _ownerId = _session?.user.id;
+    if (_ownerId case final id?) {
+      _cubit.useAccount(id);
+      unawaited(_cubit.ensureLoaded());
+    }
+    _received = widget.push?.received.listen((data) {
+      if (TransferPushTarget.parse(data) != null && _active) {
+        _cubit.invalidate();
+        _refresh();
+      }
+    });
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        _active = true;
+        if (_sameAccount) unawaited(_cubit.checkForUpdates());
       },
-    ),
-  );
+      onHide: () => _active = false,
+      onInactive: () => _active = false,
+    );
+    _updates = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_active &&
+          _sameAccount &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
+        unawaited(_cubit.checkForUpdates());
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncLoading());
+  }
+
+  void _syncLoading() {
+    if (!mounted) return;
+    if (_sameAccount &&
+        _cubit.state.loading &&
+        _cubit.state.unreadCount == null) {
+      _loading.show(context);
+    } else if (!_opening) {
+      _loading.hide();
+    }
+  }
+
+  bool get _sameAccount => _ownerId != null && _ownerId == _session?.user.id;
+
+  void _refresh() {
+    if (mounted && _sameAccount) unawaited(_cubit.refresh());
+  }
+
+  Future<void> _open(NotificationItem item) async {
+    if (_opening || !_sameAccount) return;
+    _opening = true;
+    final sentPending = item.type == 'ANIMAL_TRANSFER_PENDING';
+    final sentExpired = item.type == 'ANIMAL_TRANSFER_EXPIRED';
+    if (!item.isTransferInvitation && !sentPending && !sentExpired) {
+      try {
+        if (item.readAt == null) await _cubit.markRead(item.id);
+      } finally {
+        _opening = false;
+      }
+      return;
+    }
+    final navigator = Navigator.of(context);
+    var navigated = false;
+    _loading.show(context);
+    try {
+      final detail = await widget.repository.getDetail(item.transferId);
+      if (!mounted || !_sameAccount) return;
+      _loading.hide();
+      final feedback = TransferNotificationFeedback.expirationMessage(
+        detail,
+        incoming: item.isTransferInvitation,
+      );
+      if (feedback != null) ErrorDisplay.showError(context, feedback);
+      if (feedback != null ||
+          !item.isTransferInvitation ||
+          detail.request.status != 'PENDING') {
+        if (item.readAt == null) await _cubit.markRead(item.id);
+        return;
+      }
+      navigated = true;
+      final navigation = navigator.push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => AnimalTransferDetailScreen(
+            repository: widget.repository,
+            transferId: item.transferId,
+            incoming: item.isIncomingTransfer,
+            acceptanceLayout: item.isIncomingTransfer,
+            initialDetail: detail,
+          ),
+        ),
+      );
+      if (item.readAt == null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _sameAccount) unawaited(_cubit.markRead(item.id));
+        });
+      }
+      await navigation;
+    } catch (_) {
+      if (mounted && _sameAccount) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo abrir esta notificación.')),
+        );
+      }
+    } finally {
+      _loading.hide();
+      _opening = false;
+      if (navigated) _refresh();
+    }
+  }
+
+  @override
+  void dispose() {
+    _updates?.cancel();
+    _cubit.compact();
+    _loading.hide();
+    _lifecycle.dispose();
+    unawaited(_received?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = context.watch<AuthBloc?>()?.state;
+    final unread =
+        context.watch<TransferNotificationsCubit>().state.unreadCount ?? 0;
+    final user = auth is AuthSuccess ? auth.user : null;
+    return Scaffold(
+      backgroundColor: AppColors.white,
+      appBar: AppBar(
+        toolbarHeight: 80,
+        backgroundColor: Colors.transparent,
+        foregroundColor: AppColors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leadingWidth: 72,
+        leading: Tooltip(
+          message: MaterialLocalizations.of(context).backButtonTooltip,
+          child: AppBackButton(onPressed: () => Navigator.maybePop(context)),
+        ),
+        flexibleSpace: const SizedBox.expand(
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: AppColors.backgroundDegrade),
+          ),
+        ),
+        centerTitle: true,
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            NotificationBell(unread: unread, color: AppColors.primaryFrances),
+            const SizedBox(width: AppSpacing.xs),
+            Flexible(
+              child: Text(
+                'Notificaciones',
+                style: AppTypography.heading2.copyWith(color: AppColors.white),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+      body: user == null || user.id != _ownerId
+          ? const Center(
+              child: Text('Inicia sesión para ver tus notificaciones.'),
+            )
+          : BlocConsumer<
+              TransferNotificationsCubit,
+              TransferNotificationsState
+            >(
+              listener: (_, _) => _syncLoading(),
+              builder: (context, state) => Column(
+                children: [
+                  ColoredBox(
+                    color: AppColors.bgBlancoAntiFlash,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.m,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              state.unreadCount == null
+                                  ? 'Nuevas'
+                                  : 'Nuevas (${state.unreadCount})',
+                              style: AppTypography.body4,
+                            ),
+                          ),
+                          Flexible(
+                            flex: 2,
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.primaryFrances,
+                                textStyle: AppTypography.body4,
+                                minimumSize: const Size(0, AppSpacing.xl),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: AppSpacing.xxs,
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed:
+                                  state.loading || (state.unreadCount ?? 0) == 0
+                                  ? null
+                                  : _cubit.markAllRead,
+                              child: const Text(
+                                'Marcar todo leído',
+                                textAlign: TextAlign.end,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: _cubit.refresh,
+                      child: ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        children: [
+                          if (state.error != null)
+                            ListTile(
+                              title: Text(state.error!),
+                              trailing: TextButton(
+                                onPressed: _refresh,
+                                child: const Text('Actualizar'),
+                              ),
+                            ),
+                          if (state.items.isEmpty &&
+                              !state.loading &&
+                              state.error == null)
+                            const ListTile(
+                              title: Text('No hay notificaciones'),
+                            ),
+                          for (final item in state.items) ...[
+                            _NotificationRow(
+                              item: item,
+                              onOpen: () => _open(item),
+                              onRead: item.readAt == null && !state.loading
+                                  ? () => _cubit.markRead(item.id)
+                                  : null,
+                            ),
+                            const Divider(height: 1),
+                          ],
+                          if (state.cursor != null)
+                            TextButton(
+                              onPressed: state.loading ? null : _cubit.loadMore,
+                              child: const Text('Cargar más'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}
+
+class _NotificationRow extends StatelessWidget {
+  const _NotificationRow({
+    required this.item,
+    required this.onOpen,
+    this.onRead,
+  });
+
+  final NotificationItem item;
+  final VoidCallback onOpen;
+  final VoidCallback? onRead;
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = item.readAt == null;
+    final title = item.title.trim();
+    final body = item.text.trim();
+    final date = _formatDate(item.createdAt);
+    return InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 8, 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                const CircleAvatar(
+                  radius: 21,
+                  backgroundColor: Color(0xFFEFF6FC),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Color(0xFF193457),
+                      borderRadius: BorderRadius.all(Radius.circular(5)),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.all(3),
+                      child: Icon(
+                        Icons.north_east,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ),
+                if (unread)
+                  const Positioned(
+                    top: 3,
+                    right: 1,
+                    child: CircleAvatar(
+                      radius: 4,
+                      backgroundColor: Color(0xFFF76A46),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        if (title.isNotEmpty)
+                          TextSpan(
+                            text: title,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        if (body.isNotEmpty && body != title)
+                          TextSpan(text: title.isEmpty ? body : '\n$body'),
+                      ],
+                    ),
+                    style: const TextStyle(
+                      color: Color(0xFF193457),
+                      fontSize: 15,
+                      height: 1.45,
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  Text(
+                    date == null ? 'Mis Animales' : 'Mis Animales - $date',
+                    style: const TextStyle(
+                      color: Color(0xFF53657C),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: onRead,
+              tooltip: unread ? 'Marcar como leída' : 'Leída',
+              icon: const Icon(Icons.check, color: Color(0xFF53657C)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static String? _formatDate(DateTime? value) {
+    if (value == null) return null;
+    final local = value.toLocal();
+    final now = DateTime.now();
+    final elapsed = now.difference(local);
+    final today =
+        (now.year, now.month, now.day) == (local.year, local.month, local.day);
+    if (today && !elapsed.isNegative) {
+      if (elapsed.inMinutes < 1) return 'Hoy, ahora';
+      if (elapsed.inHours == 0) {
+        final minutes = elapsed.inMinutes;
+        return 'Hoy, hace $minutes ${minutes == 1 ? 'minuto' : 'minutos'}.';
+      }
+      final hours = elapsed.inHours;
+      return 'Hoy, hace $hours ${hours == 1 ? 'hora' : 'horas'}.';
+    }
+    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
+  }
 }

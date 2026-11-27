@@ -119,11 +119,12 @@ class TransferAcceptanceView extends StatelessWidget {
                             : transfer.senderName,
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
-                      const TextSpan(
-                        text:
-                            ' le ha hecho la transferencia de '
-                            'los siguientes animales. Acéptelos '
-                            'para visualizar y gestionar su información.',
+                      TextSpan(
+                        text: isPending
+                            ? ' le ha hecho la transferencia de '
+                                  'los siguientes animales. Acéptelos '
+                                  'para visualizar y gestionar su información.'
+                            : ' le envió esta solicitud de transferencia.',
                       ),
                     ],
                   ),

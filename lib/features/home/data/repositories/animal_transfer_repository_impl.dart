@@ -13,6 +13,7 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
   final AnimalTransferRemoteDataSource remote;
   final AnimalRemoteDataSource animalsRemote;
   final void Function(Iterable<String> animalIds)? onOwnershipChanged;
+  final void Function()? onNotificationsChanged;
   final _pendingOwnershipChanges =
       <String, ({int version, Set<String> animalIds})>{};
   final _reconciledOwnershipVersions = <String, int>{};
@@ -22,6 +23,7 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
     this.remote, {
     required this.animalsRemote,
     this.onOwnershipChanged,
+    this.onNotificationsChanged,
   });
 
   @override
@@ -149,6 +151,7 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
     required String idempotencyKey,
     required Map<String, Object> body,
   }) async {
+    final generation = _sessionGeneration;
     final reasonCode = body['reasonCode'] as String;
     final comment = TransferCommentPolicy.normalize(
       reasonCode,
@@ -166,7 +169,9 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
         'proof': authorization['proof'] as String,
       },
     });
-    return _request(json);
+    final request = _request(json);
+    if (generation == _sessionGeneration) onNotificationsChanged?.call();
+    return request;
   }
 
   TransferRequest _request(Map<String, dynamic> json) => TransferRequest(
@@ -182,6 +187,8 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
     rejectionComment: json['rejectionComment'] as String?,
     animalCount: json['animalCount'] as int? ?? 0,
     decidedAt: DateTime.tryParse(json['decidedAt'] as String? ?? ''),
+    expiresAt: DateTime.tryParse(json['expiresAt'] as String? ?? ''),
+    expiredAt: DateTime.tryParse(json['expiredAt'] as String? ?? ''),
   );
 
   TransferPage<T> _page<T>(
@@ -302,7 +309,10 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
         rejectionComment: comment,
       ),
     );
-    if (generation == _sessionGeneration) _reconcileOwnershipChange(request);
+    if (generation == _sessionGeneration) {
+      _reconcileOwnershipChange(request);
+      onNotificationsChanged?.call();
+    }
     return request;
   }
 
@@ -384,6 +394,13 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
     title: json['title'] as String? ?? '',
     text: json['text'] as String? ?? '',
     readAt: DateTime.tryParse(json['readAt'] as String? ?? ''),
+    createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
+    type: json['type'] as String?,
+    itemIds:
+        (json['itemIds'] as List?)?.whereType<String>().toList(
+          growable: false,
+        ) ??
+        const [],
   );
 
   @override
@@ -399,6 +416,16 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
   Future<int> unreadNotificationCount() => remote.unreadNotificationCount();
 
   @override
-  Future<NotificationItem> markNotificationRead(String id) async =>
-      _notification(await remote.markNotificationRead(id));
+  Future<DateTime> markNotificationRead(String id) async {
+    final response = await remote.markNotificationRead(id);
+    return DateTime.parse(response['readAt'] as String);
+  }
+
+  @override
+  Future<NotificationItem> getNotification(String id) async =>
+      _notification(await remote.getNotification(id));
+
+  @override
+  Future<void> markAllNotificationsRead(String idempotencyKey) =>
+      remote.markAllNotificationsRead(idempotencyKey);
 }

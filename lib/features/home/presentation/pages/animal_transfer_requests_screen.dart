@@ -18,7 +18,6 @@ import 'package:animal_record/features/home/domain/services/historical_file_save
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_requests_cubit.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
-import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_history_screen.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_acceptance_view.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_status_label.dart';
@@ -95,13 +94,8 @@ class _RequestsListBody extends StatelessWidget {
         IconButton(
           tooltip: 'Avisos',
           icon: const Icon(Icons.notifications),
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => AnimalTransferNotificationsScreen(
-                repository: context.read<TransferRequestsCubit>().repository,
-              ),
-            ),
-          ),
+          onPressed: () =>
+              Navigator.of(context).pushNamed(AppRoutes.notifications),
         ),
         if (AnimalTransferAvailability.history)
           IconButton(
@@ -247,6 +241,8 @@ class AnimalTransferDetailScreen extends StatelessWidget {
   final bool incoming;
   final bool acceptanceLayout;
   final IncomingTransferPreviewRepository? previewCache;
+  final VoidCallback? onLoaded;
+  final TransferDetail? initialDetail;
 
   const AnimalTransferDetailScreen({
     super.key,
@@ -255,6 +251,8 @@ class AnimalTransferDetailScreen extends StatelessWidget {
     required this.incoming,
     this.acceptanceLayout = false,
     this.previewCache,
+    this.onLoaded,
+    this.initialDetail,
   });
 
   @override
@@ -263,8 +261,22 @@ class AnimalTransferDetailScreen extends StatelessWidget {
       repository,
       transferId,
       previewCache: incoming ? previewCache : null,
+      initialDetail: initialDetail,
     )..initialize(),
-    child: _DetailBody(incoming: incoming, acceptanceLayout: acceptanceLayout),
+    child: BlocListener<TransferDetailCubit, TransferDetailState>(
+      listenWhen: (previous, current) =>
+          (previous.loading ||
+              previous.request == null ||
+              previous.error != null) &&
+          !current.loading &&
+          current.error == null &&
+          current.request != null,
+      listener: (_, _) => onLoaded?.call(),
+      child: _DetailBody(
+        incoming: incoming,
+        acceptanceLayout: acceptanceLayout,
+      ),
+    ),
   );
 }
 
