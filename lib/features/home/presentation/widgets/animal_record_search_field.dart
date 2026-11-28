@@ -8,6 +8,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 class AnimalRecordSearchField extends StatelessWidget {
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final Key? fieldKey;
   final Color fillColor;
   final Color borderColor;
@@ -18,6 +19,7 @@ class AnimalRecordSearchField extends StatelessWidget {
   const AnimalRecordSearchField({
     super.key,
     required this.controller,
+    this.focusNode,
     this.fieldKey,
     this.fillColor = AppColors.white,
     this.borderColor = AppColors.greyBordes,
@@ -42,6 +44,7 @@ class AnimalRecordSearchField extends StatelessWidget {
       child: TextField(
         key: fieldKey,
         controller: controller,
+        focusNode: focusNode,
         enabled: enabled,
         inputFormatters: maxLength == null
             ? null

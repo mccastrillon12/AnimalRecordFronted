@@ -31,7 +31,12 @@ class AnimalTransferScreen extends StatefulWidget {
 
 class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
   final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
   final _scrollController = ScrollController();
+  final _resultsHeading = GlobalKey();
+  final _firstResult = GlobalKey();
+  double _keyboardInset = 0;
+  bool _revealScheduled = false;
   bool _animalsExpanded = false;
   bool _allowPop = false;
   bool _isCancelling = false;
@@ -43,6 +48,38 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
     super.initState();
     _searchController.text = context.read<AnimalTransferCubit>().state.query;
     _searchController.addListener(_search);
+    _searchFocus.addListener(_revealResults);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    if (_keyboardInset == inset) return;
+    _keyboardInset = inset;
+    _revealResults();
+  }
+
+  void _revealResults() {
+    if (!_searchFocus.hasFocus || _keyboardInset == 0 || _revealScheduled) {
+      return;
+    }
+    _revealScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealScheduled = false;
+      if (!mounted || !_searchFocus.hasFocus || _keyboardInset == 0) return;
+      final target =
+          _firstResult.currentContext ?? _resultsHeading.currentContext;
+      if (target == null) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          target,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+        ),
+      );
+    });
   }
 
   void _search() {
@@ -60,6 +97,7 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
       ..removeListener(_search)
       ..dispose();
     _scrollController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -108,7 +146,12 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<AnimalTransferCubit, AnimalTransferState>(
+    return BlocConsumer<AnimalTransferCubit, AnimalTransferState>(
+      listenWhen: (previous, current) =>
+          current.results.isNotEmpty &&
+          (previous.results.isEmpty ||
+              previous.results.first.id != current.results.first.id),
+      listener: (_, _) => _revealResults(),
       builder: (context, state) {
         final confirming = state.step == AnimalTransferStep.confirmUser;
         final verifying = state.step == AnimalTransferStep.verifyContact;
@@ -275,6 +318,7 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
                           const SizedBox(height: AppSpacing.l),
                           AnimalRecordSearchField(
                             controller: _searchController,
+                            focusNode: _searchFocus,
                             fieldKey: const Key('transfer-recipient-search'),
                             maxLength: 20,
                             onClear: state.query.isEmpty
@@ -287,7 +331,11 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
                             color: AppColors.greyDelineante,
                           ),
                           const SizedBox(height: AppSpacing.l),
-                          Text('Resultados', style: AppTypography.body3),
+                          Text(
+                            'Resultados',
+                            key: _resultsHeading,
+                            style: AppTypography.body3,
+                          ),
                           const SizedBox(height: AppSpacing.l),
                           if (state.isLoading)
                             const Center(child: CircularProgressIndicator()),
@@ -300,8 +348,12 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
                                 color: AppColors.greyMedio,
                               ),
                             ),
-                          for (final recipient in state.results)
+                          for (final (index, recipient)
+                              in state.results.indexed)
                             _RecipientTile(
+                              key: index == 0
+                                  ? _firstResult
+                                  : ValueKey(recipient.id),
                               recipient: recipient,
                               selected: state.selectedRecipient == recipient,
                               onTap: () {
@@ -337,6 +389,7 @@ class _RecipientTile extends StatelessWidget {
   final VoidCallback? onTap;
 
   const _RecipientTile({
+    super.key,
     required this.recipient,
     required this.selected,
     this.onTap,
