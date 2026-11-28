@@ -9,6 +9,7 @@ import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/buttons/app_back_button.dart';
 import 'package:animal_record/core/widgets/feedback/app_loading_overlay.dart';
+import 'package:animal_record/core/widgets/feedback/empty_state_message.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
@@ -55,7 +56,7 @@ class _NotificationsBody extends StatefulWidget {
 }
 
 class _NotificationsBodyState extends State<_NotificationsBody> {
-  StreamSubscription<Map<String, dynamic>>? _received;
+  StreamSubscription<ForegroundPush>? _received;
   late final AppLifecycleListener _lifecycle;
   Timer? _updates;
   bool _active = true;
@@ -78,8 +79,8 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       _cubit.useAccount(id);
       unawaited(_cubit.ensureLoaded());
     }
-    _received = widget.push?.received.listen((data) {
-      if (TransferPushTarget.parse(data) != null && _active) {
+    _received = widget.push?.received.listen((message) {
+      if (TransferPushTarget.parse(message.data) != null && _active) {
         _cubit.invalidate();
         _refresh();
       }
@@ -288,37 +289,56 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                   Expanded(
                     child: RefreshIndicator(
                       onRefresh: _cubit.refresh,
-                      child: ListView(
+                      child: CustomScrollView(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          if (state.error != null)
-                            ListTile(
-                              title: Text(state.error!),
-                              trailing: TextButton(
-                                onPressed: _refresh,
-                                child: const Text('Actualizar'),
-                              ),
-                            ),
+                        slivers: [
                           if (state.items.isEmpty &&
                               !state.loading &&
-                              state.error == null)
-                            const ListTile(
-                              title: Text('No hay notificaciones'),
-                            ),
-                          for (final item in state.items) ...[
-                            _NotificationRow(
-                              item: item,
-                              onOpen: () => _open(item),
-                              onRead: item.readAt == null && !state.loading
-                                  ? () => _cubit.markRead(item.id)
-                                  : null,
-                            ),
-                            const Divider(height: 1),
-                          ],
-                          if (state.cursor != null)
-                            TextButton(
-                              onPressed: state.loading ? null : _cubit.loadMore,
-                              child: const Text('Cargar más'),
+                              state.error == null &&
+                              state.cursor == null)
+                            const SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: Center(
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.m,
+                                  ),
+                                  child: EmptyStateMessage(
+                                    'No tienes notificaciones todavía.',
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            SliverList.list(
+                              children: [
+                                if (state.error != null)
+                                  ListTile(
+                                    title: Text(state.error!),
+                                    trailing: TextButton(
+                                      onPressed: _refresh,
+                                      child: const Text('Actualizar'),
+                                    ),
+                                  ),
+                                for (final item in state.items) ...[
+                                  _NotificationRow(
+                                    item: item,
+                                    onOpen: () => _open(item),
+                                    onRead:
+                                        item.readAt == null && !state.loading
+                                        ? () => _cubit.markRead(item.id)
+                                        : null,
+                                  ),
+                                  const Divider(height: 1),
+                                ],
+                                if (state.cursor != null)
+                                  TextButton(
+                                    onPressed: state.loading
+                                        ? null
+                                        : _cubit.loadMore,
+                                    child: const Text('Cargar más'),
+                                  ),
+                              ],
                             ),
                         ],
                       ),
@@ -342,80 +362,235 @@ class _NotificationRow extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback? onRead;
 
+  static final _sentenceEnd = RegExp(r'[.!?…][»”"\]]*$');
+  static final _animalCount = RegExp(
+    r'(\[?)(\d+)(\]?)\s+animal\(es\)',
+    caseSensitive: false,
+  );
+  static final _pending = RegExp(
+    r'\bpendiente de aceptación[.!?]?',
+    caseSensitive: false,
+  );
+  static final _rejectionDetails = RegExp(
+    r'\banimal(?:es)? de (\[[^\]]+\]|[^.!?]+)(?=[.!?]|$)|(\[\d+\]|\b\d+\b)(?=\s+animal(?:es)?\b)',
+    caseSensitive: false,
+  );
+  static final _recipientRejection = RegExp(
+    r'^rechazaste la transferencia\b',
+    caseSensitive: false,
+  );
+  static final _rejectionAcknowledgement = RegExp(
+    r'\s+tu respuesta quedó registrada\.$',
+    caseSensitive: false,
+  );
+  static final _incomingTitle = RegExp(
+    r'¡?\bte (?:acaban? de transferir|han transferido)\b[^.!?]*[.!?]?',
+    caseSensitive: false,
+  );
+  static final _senderRejection = RegExp(
+    r'[^.!?]*\b(?:ha rechazado|rechazó) (?:la transferencia|[^.!?]*\banimal(?:es)?)\b[^.!?]*[.!?]?',
+    caseSensitive: false,
+  );
+  static final _recipientAcceptance = RegExp(
+    r'\baceptaste la transferencia\b[^.!?]*?(?=\s+(?:puedes?|ahora puedes)\b|[.!?]|$)[.!?]?',
+    caseSensitive: false,
+  );
+  static final _mixedResult = RegExp(
+    r'[^.!?]*\baceptó\s+\[?\d+\s*(?:/|de)\s*\d+\]?\s+animal(?:es)?\b[.!?]?',
+    caseSensitive: false,
+  );
+  static final _senderAcceptance = RegExp(
+    r'\b(?:ha aceptado|aceptó) la transferencia\b',
+    caseSensitive: false,
+  );
+  static const _genericTitles = {
+    'transferencia completada.',
+    'transferencia pendiente.',
+    'transferencia recibida.',
+    'transferencia enviada.',
+    'transferencia aceptada.',
+    'transferencia rechazada.',
+  };
+  static final _punctuationSpacing = RegExp(r'\s+([,.!?;:])');
+  static final _unfinishedEnd = RegExp(r'[,;:]$');
+
+  static String _sentence(String value) {
+    final text = value
+        .trim()
+        .replaceAllMapped(_punctuationSpacing, (match) => match[1]!)
+        .replaceFirst(_unfinishedEnd, '')
+        .replaceAllMapped(_animalCount, (match) {
+          final count = match[2]!;
+          return '${match[1]}$count${match[3]} ${count == '1' ? 'animal' : 'animales'}';
+        });
+    if (text.isEmpty) return text;
+    final capitalized = '${text[0].toUpperCase()}${text.substring(1)}';
+    return _sentenceEnd.hasMatch(capitalized) ? capitalized : '$capitalized.';
+  }
+
+  List<TextSpan> _messageSpans({
+    required TextStyle regular,
+    required TextStyle emphasis,
+  }) {
+    final title = _sentence(item.title);
+    final body = _sentence(item.text);
+    final pattern = switch (item.type) {
+      'ANIMAL_TRANSFER_PENDING' => _pending,
+      'ANIMAL_TRANSFER_RECEIVED' ||
+      'TRANSFER_REQUEST_RECEIVED' => _incomingTitle,
+      'ANIMAL_TRANSFER_REJECTED' => _senderRejection,
+      'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED' => _recipientAcceptance,
+      'ANIMAL_TRANSFER_RECIPIENT_REJECTED' => _rejectionDetails,
+      'ANIMAL_TRANSFER_MIXED_RESULT' => _mixedResult,
+      _ => null,
+    };
+    final bodyDescribesResult =
+        _incomingTitle.matchAsPrefix(body) != null ||
+        _recipientRejection.hasMatch(body) ||
+        (item.type == 'ANIMAL_TRANSFER_ACCEPTED'
+            ? _senderAcceptance.hasMatch(body)
+            : pattern?.hasMatch(body) ?? false);
+    final omitTitle =
+        _genericTitles.contains(title.toLowerCase()) && bodyDescribesResult;
+    final message = [
+      if (title.isNotEmpty && !omitTitle) title,
+      if (body.isNotEmpty && body != title) body,
+    ].join(' ');
+    final incoming = _incomingTitle.matchAsPrefix(message);
+    if (incoming != null) {
+      final continuation = message.substring(incoming.end).trimLeft();
+      return [
+        TextSpan(text: incoming[0], style: emphasis),
+        if (continuation.isNotEmpty)
+          TextSpan(text: '\n$continuation', style: regular),
+      ];
+    }
+
+    final isRecipientRejection = _recipientRejection.hasMatch(message);
+    final displayMessage = isRecipientRejection
+        ? message.replaceFirst(_rejectionAcknowledgement, '')
+        : message;
+    final highlightPattern = isRecipientRejection ? _rejectionDetails : pattern;
+    if (highlightPattern == null) {
+      return [TextSpan(text: displayMessage, style: regular)];
+    }
+
+    final spans = <TextSpan>[];
+    var end = 0;
+    for (final match in highlightPattern.allMatches(displayMessage)) {
+      final highlighted = identical(highlightPattern, _rejectionDetails)
+          ? match[1] ?? match[2]!
+          : match[0]!.trimLeft();
+      final start = match.end - highlighted.length;
+      if (start > end) {
+        spans.add(
+          TextSpan(text: displayMessage.substring(end, start), style: regular),
+        );
+      }
+      final acceptanceNeedsPeriod =
+          identical(highlightPattern, _recipientAcceptance) &&
+          !_sentenceEnd.hasMatch(highlighted);
+      spans.add(
+        TextSpan(
+          text: acceptanceNeedsPeriod ? '$highlighted.' : highlighted,
+          style: emphasis,
+        ),
+      );
+      end = match.end;
+      if (acceptanceNeedsPeriod && end < displayMessage.length) {
+        final continuation = displayMessage.substring(end).trimLeft();
+        if (continuation.isNotEmpty) {
+          spans.add(
+            TextSpan(text: ' ${_sentence(continuation)}', style: regular),
+          );
+        }
+        return spans;
+      }
+    }
+    if (end < displayMessage.length) {
+      spans.add(TextSpan(text: displayMessage.substring(end), style: regular));
+    }
+    return spans;
+  }
+
   @override
   Widget build(BuildContext context) {
     final unread = item.readAt == null;
-    final title = item.title.trim();
-    final body = item.text.trim();
     final date = _formatDate(item.createdAt);
+    final regular = AppTypography.body4.copyWith(
+      color: AppColors.primaryIndigo,
+      height: 1.45,
+    );
+    final emphasis = AppTypography.body4Bold.copyWith(
+      color: AppColors.primaryIndigo,
+      height: 1.45,
+    );
     return InkWell(
       onTap: onOpen,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 8, 14),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                const CircleAvatar(
-                  radius: 21,
-                  backgroundColor: Color(0xFFEFF6FC),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Color(0xFF193457),
-                      borderRadius: BorderRadius.all(Radius.circular(5)),
-                    ),
-                    child: Padding(
-                      padding: EdgeInsets.all(3),
-                      child: Icon(
-                        Icons.north_east,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-                if (unread)
-                  const Positioned(
-                    top: 3,
-                    right: 1,
-                    child: CircleAvatar(
-                      radius: 4,
-                      backgroundColor: Color(0xFFF76A46),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(width: 12),
             Expanded(
-              child: Column(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text.rich(
-                    TextSpan(
-                      children: [
-                        if (title.isNotEmpty)
-                          TextSpan(
-                            text: title,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const CircleAvatar(
+                        radius: 21,
+                        backgroundColor: AppColors.bgHielo,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryIndigo,
+                            borderRadius: BorderRadius.all(Radius.circular(5)),
                           ),
-                        if (body.isNotEmpty && body != title)
-                          TextSpan(text: title.isEmpty ? body : '\n$body'),
-                      ],
-                    ),
-                    style: const TextStyle(
-                      color: Color(0xFF193457),
-                      fontSize: 15,
-                      height: 1.45,
-                    ),
+                          child: Padding(
+                            padding: EdgeInsets.all(3),
+                            child: Icon(
+                              Icons.north_east,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (unread)
+                        const Positioned(
+                          top: 3,
+                          right: 1,
+                          child: CircleAvatar(
+                            radius: 4,
+                            backgroundColor: AppColors.secondaryCoral,
+                          ),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 9),
-                  Text(
-                    date == null ? 'Mis Animales' : 'Mis Animales - $date',
-                    style: const TextStyle(
-                      color: Color(0xFF53657C),
-                      fontSize: 12,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            children: _messageSpans(
+                              regular: regular,
+                              emphasis: emphasis,
+                            ),
+                          ),
+                          style: regular,
+                        ),
+                        const SizedBox(height: 9),
+                        Text(
+                          date == null
+                              ? 'Mis Animales.'
+                              : 'Mis Animales - $date',
+                          style: AppTypography.body6.copyWith(
+                            color: AppColors.greyMedio,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -424,7 +599,7 @@ class _NotificationRow extends StatelessWidget {
             IconButton(
               onPressed: onRead,
               tooltip: unread ? 'Marcar como leída' : 'Leída',
-              icon: const Icon(Icons.check, color: Color(0xFF53657C)),
+              icon: const Icon(Icons.check, color: AppColors.greyMedio),
             ),
           ],
         ),
@@ -440,7 +615,7 @@ class _NotificationRow extends StatelessWidget {
     final today =
         (now.year, now.month, now.day) == (local.year, local.month, local.day);
     if (today && !elapsed.isNegative) {
-      if (elapsed.inMinutes < 1) return 'Hoy, ahora';
+      if (elapsed.inMinutes < 1) return 'Hoy, ahora.';
       if (elapsed.inHours == 0) {
         final minutes = elapsed.inMinutes;
         return 'Hoy, hace $minutes ${minutes == 1 ? 'minuto' : 'minutos'}.';
@@ -448,6 +623,6 @@ class _NotificationRow extends StatelessWidget {
       final hours = elapsed.inHours;
       return 'Hoy, hace $hours ${hours == 1 ? 'hora' : 'horas'}.';
     }
-    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}';
+    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}.';
   }
 }

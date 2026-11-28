@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/notifications/domain/push_notifications.dart';
 import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
@@ -23,6 +25,37 @@ class _AuthBloc extends Mock implements AuthBloc {}
 class _Push extends Mock implements PushNotifications {}
 
 void main() {
+  testWidgets('centra el estado vacío con el estilo de Mis animales', (
+    tester,
+  ) async {
+    final auth = _AuthBloc();
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    final repository = _Repository();
+    when(
+      () => repository.listNotifications(),
+    ).thenAnswer((_) async => const TransferPage<NotificationItem>([], null));
+    when(() => repository.unreadNotificationCount()).thenAnswer((_) async => 0);
+
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: auth,
+        child: MaterialApp(
+          home: AnimalTransferNotificationsScreen(repository: repository),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final message = find.text('No tienes notificaciones todavía.');
+    final viewport = find.byType(CustomScrollView);
+    expect(tester.getCenter(message), tester.getCenter(viewport));
+    expect(
+      tester.widget<Text>(message).style,
+      AppTypography.body4.copyWith(color: AppColors.greyTextos),
+    );
+  });
+
   testWidgets('aviso vencido del emisor muestra el animal y feedback de error', (
     tester,
   ) async {
@@ -109,6 +142,8 @@ void main() {
     'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED',
     'ANIMAL_TRANSFER_RECIPIENT_REJECTED',
     'ANIMAL_TRANSFER_MIXED_RESULT',
+    'ANIMAL_TRANSFER_EXPIRED',
+    'RECHAZO_HISTORICO',
   ]) {
     testWidgets('$type solo marca como leída sin navegar', (tester) async {
       final auth = _AuthBloc();
@@ -117,11 +152,61 @@ void main() {
         () => auth.stream,
       ).thenAnswer((_) => const Stream<AuthState>.empty());
       final repository = _Repository();
+      final (originalTitle, body, formattedTitle, highlights) = switch (type) {
+        'ANIMAL_TRANSFER_PENDING' => (
+          'Transferencia de 1 animal a Vanessa . Pendiente de aceptación',
+          '',
+          'Transferencia de 1 animal a Vanessa. Pendiente de aceptación.',
+          ['Pendiente de aceptación.'],
+        ),
+        'ANIMAL_TRANSFER_ACCEPTED' => (
+          'Transferencia completada',
+          'Bárbara James ha aceptado la transferencia',
+          'Bárbara James ha aceptado la transferencia.',
+          <String>[],
+        ),
+        'ANIMAL_TRANSFER_REJECTED' => (
+          'Transferencia completada',
+          'Bárbara ha rechazado la transferencia de 1 animal. Volverás a verlo en «Mis animales».',
+          'Bárbara ha rechazado la transferencia de 1 animal. Volverás a verlo en «Mis animales».',
+          ['Bárbara ha rechazado la transferencia de 1 animal.'],
+        ),
+        'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED' => (
+          'Aceptaste la transferencia de 1 animal de Bárbara puedes verlo en «Mis animales».',
+          '',
+          'Aceptaste la transferencia de 1 animal de Bárbara. Puedes verlo en «Mis animales».',
+          ['Aceptaste la transferencia de 1 animal de Bárbara.'],
+        ),
+        'ANIMAL_TRANSFER_RECIPIENT_REJECTED' => (
+          'Rechazaste la transferencia de [1] animal(es) de [Bárbara James]',
+          '',
+          'Rechazaste la transferencia de [1] animal de [Bárbara James].',
+          ['[1]', '[Bárbara James]'],
+        ),
+        'ANIMAL_TRANSFER_MIXED_RESULT' => (
+          '[Bárbara] aceptó [3/5] animales. Los rechazados vuelven a «Mis animales».',
+          '',
+          '[Bárbara] aceptó [3/5] animales. Los rechazados vuelven a «Mis animales».',
+          ['[Bárbara] aceptó [3/5] animales.'],
+        ),
+        'ANIMAL_TRANSFER_EXPIRED' => (
+          'El tiempo de la transferencia expiró',
+          '',
+          'El tiempo de la transferencia expiró.',
+          <String>[],
+        ),
+        _ => (
+          'Rechazaste la transferencia de 1 animal de Uberney zapata',
+          'Tu respuesta quedó registrada.',
+          'Rechazaste la transferencia de 1 animal de Uberney zapata.',
+          ['1', 'Uberney zapata'],
+        ),
+      };
       final item = NotificationItem(
         id: 'notice',
         transferId: 'transfer',
-        title: 'Aviso de transferencia',
-        text: '',
+        title: originalTitle,
+        text: body,
         type: type,
       );
       when(
@@ -133,7 +218,8 @@ void main() {
       when(
         () => repository.markNotificationRead(item.id),
       ).thenAnswer((_) async => DateTime.utc(2026, 11, 26));
-      if (type == 'ANIMAL_TRANSFER_PENDING') {
+      if (type == 'ANIMAL_TRANSFER_PENDING' ||
+          type == 'ANIMAL_TRANSFER_EXPIRED') {
         when(() => repository.getDetail(item.transferId)).thenAnswer(
           (_) async => const TransferDetail(
             TransferRequest(
@@ -155,15 +241,34 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.textContaining(item.title, findRichText: true));
+      final message = find.text(formattedTitle, findRichText: true);
+      expect(message, findsOneWidget);
+      final styledMessage = tester.widget<RichText>(message).text as TextSpan;
+      final fragments = styledMessage.children!.single as TextSpan;
+      expect(styledMessage.style?.fontWeight, FontWeight.w400);
+      for (final span in fragments.children!.cast<TextSpan>()) {
+        expect(
+          span.style?.fontWeight,
+          highlights.contains(span.text) ? FontWeight.w700 : FontWeight.w400,
+        );
+      }
+      expect(
+        fragments.children!
+            .whereType<TextSpan>()
+            .where((span) => span.style?.fontWeight == FontWeight.w700)
+            .map((span) => span.text),
+        highlights,
+      );
+      await tester.tap(message);
       await tester.pumpAndSettle();
       verify(() => repository.markNotificationRead(item.id)).called(1);
-      if (type != 'ANIMAL_TRANSFER_PENDING') {
+      if (type != 'ANIMAL_TRANSFER_PENDING' &&
+          type != 'ANIMAL_TRANSFER_EXPIRED') {
         verifyNever(() => repository.getDetail(any()));
       }
       expect(find.byType(AnimalTransferDetailScreen), findsNothing);
       expect(find.byType(AnimalTransferNotificationsScreen), findsOneWidget);
-      await tester.tap(find.textContaining(item.title, findRichText: true));
+      await tester.tap(message);
       await tester.pumpAndSettle();
       verifyNever(() => repository.markNotificationRead(item.id));
     });
@@ -172,8 +277,9 @@ void main() {
   const notice = NotificationItem(
     id: '11111111-1111-4111-8111-111111111111',
     transferId: '22222222-2222-4222-8222-222222222222',
-    title: 'Te acaban de transferir un animal',
-    text: 'Revisa la solicitud',
+    title:
+        '¡Te acaban de transferir 1 animal! Acéptalo y hazle seguimiento a su información.',
+    text: '',
     type: NotificationItem.transferReceived,
   );
 
@@ -186,6 +292,7 @@ void main() {
     ('push', 'PENDING'),
     ('push', 'EXPIRED'),
     ('push', 'ACCEPTED'),
+    ('primer plano', 'PENDING'),
   ]) {
     testWidgets('$source abre el detalle vigente de una solicitud $status', (
       tester,
@@ -232,23 +339,36 @@ void main() {
         (_) => source == 'push' ? loadingDetail.future : Future.value(detail),
       );
       final push = _Push();
-      when(() => push.opened).thenAnswer((_) => const Stream.empty());
-      when(() => push.received).thenAnswer((_) => const Stream.empty());
-      when(() => push.syncInstallation(any())).thenAnswer((_) async {});
-      when(() => push.takeInitialMessage()).thenAnswer(
-        (_) async => {
-          'schemaVersion': '1',
-          'type': notice.type,
-          'notificationId': notice.id,
-          'transferId': notice.transferId,
-        },
+      final foreground = StreamController<ForegroundPush>.broadcast();
+      final opened = StreamController<Map<String, dynamic>>.broadcast();
+      addTearDown(foreground.close);
+      addTearDown(opened.close);
+      final message = <String, dynamic>{
+        'schemaVersion': '1',
+        'type': notice.type,
+        'notificationId': notice.id,
+        'transferId': notice.transferId,
+      };
+      final foregroundMessage = (
+        data: message,
+        title: 'Transferencia',
+        body: 'Revisa la solicitud.',
       );
+      when(() => push.opened).thenAnswer((_) => opened.stream);
+      when(() => push.received).thenAnswer((_) => foreground.stream);
+      when(
+        () => push.presentForeground(foregroundMessage),
+      ).thenAnswer((_) async {});
+      when(() => push.syncInstallation(any())).thenAnswer((_) async {});
+      when(
+        () => push.takeInitialMessage(),
+      ).thenAnswer((_) async => source == 'push' ? message : null);
 
       await tester.pumpWidget(
         BlocProvider<AuthBloc>.value(
           value: auth,
           child: MaterialApp(
-            home: source == 'push'
+            home: source != 'campanita'
                 ? TransferPushCoordinator(
                     repository: repository,
                     push: push,
@@ -260,7 +380,23 @@ void main() {
       );
       if (source == 'campanita') {
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining(notice.title, findRichText: true));
+        final message = find.text(
+          '¡Te acaban de transferir 1 animal!\nAcéptalo y hazle seguimiento a su información.',
+          findRichText: true,
+        );
+        final styledMessage = tester.widget<RichText>(message).text as TextSpan;
+        final fragments = (styledMessage.children!.single as TextSpan).children!
+            .cast<TextSpan>();
+        expect(fragments.first.style?.fontWeight, FontWeight.w700);
+        expect(fragments.last.style?.fontWeight, FontWeight.w400);
+        await tester.tap(message);
+      } else if (source == 'primer plano') {
+        foreground.add(foregroundMessage);
+        await tester.pumpAndSettle();
+        verify(() => push.presentForeground(foregroundMessage)).called(1);
+        expect(find.byType(CustomSnackBar), findsNothing);
+        verifyNever(() => repository.getDetail(notice.transferId));
+        opened.add(message);
       } else {
         await tester.pump();
         expect(find.text('Inicio'), findsOneWidget);

@@ -9,6 +9,56 @@ import 'package:mocktail/mocktail.dart';
 class _Repository extends Mock implements AnimalTransferRepository {}
 
 void main() {
+  test(
+    'los resultados nuevos refrescan los animales una vez por consulta',
+    () async {
+      final repository = _Repository();
+      final refreshedAccounts = <String>[];
+      var items = [
+        const NotificationItem(
+          id: 'pending',
+          transferId: 't',
+          title: '',
+          text: '',
+          type: 'ANIMAL_TRANSFER_PENDING',
+        ),
+      ];
+      when(
+        () => repository.listNotifications(),
+      ).thenAnswer((_) async => TransferPage(items, null));
+      when(
+        () => repository.unreadNotificationCount(),
+      ).thenAnswer((_) async => items.length);
+      final cubit = TransferNotificationsCubit(
+        repository,
+        onAnimalOwnershipChanged: refreshedAccounts.add,
+      )..useAccount('owner');
+      addTearDown(cubit.close);
+      await cubit.ensureLoaded();
+      expect(refreshedAccounts, isEmpty);
+      items = [
+        const NotificationItem(
+          id: 'accepted',
+          transferId: 'a',
+          title: '',
+          text: '',
+          type: 'ANIMAL_TRANSFER_ACCEPTED',
+        ),
+        const NotificationItem(
+          id: 'rejected',
+          transferId: 'r',
+          title: '',
+          text: '',
+          type: 'ANIMAL_TRANSFER_REJECTED',
+        ),
+        ...items,
+      ];
+      await cubit.checkForUpdates();
+      await cubit.refresh();
+      expect(refreshedAccounts, ['owner']);
+    },
+  );
+
   test('reutiliza la sesión y agrupa consultas concurrentes', () async {
     final repository = _Repository();
     final response = Completer<TransferPage<NotificationItem>>();

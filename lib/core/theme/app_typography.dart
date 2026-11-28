@@ -40,6 +40,12 @@ class AppTypography {
     color: AppColors.greyNegro,
   );
 
+  static final TextStyle body4Bold = GoogleFonts.notoSans(
+    fontSize: 14,
+    fontWeight: FontWeight.w700,
+    color: AppColors.greyNegro,
+  );
+
   static final TextStyle body5 = GoogleFonts.notoSans(
     fontSize: 12,
     fontWeight: FontWeight.w600,

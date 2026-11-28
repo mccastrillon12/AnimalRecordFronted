@@ -34,7 +34,7 @@ class TransferPushCoordinator extends StatefulWidget {
 
 class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
   late final StreamSubscription<Map<String, dynamic>> _opened;
-  late final StreamSubscription<Map<String, dynamic>> _received;
+  late final StreamSubscription<ForegroundPush> _received;
   late final AppLifecycleListener _lifecycle;
   TransferPushTarget? _pending;
   bool _opening = false;
@@ -66,8 +66,8 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       _pending = target;
       _openPending();
     });
-    _received = widget.push.received.listen((data) {
-      final target = TransferPushTarget.parse(data);
+    _received = widget.push.received.listen((message) {
+      final target = TransferPushTarget.parse(message.data);
       if (target == null ||
           !mounted ||
           !_authenticated ||
@@ -77,18 +77,7 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       _lastForegroundId = target.notificationId;
       widget.notifications?.invalidate();
       unawaited(widget.notifications?.ensureLoaded());
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Te acaban de transferir animales.'),
-          action: SnackBarAction(
-            label: 'Ver',
-            onPressed: () {
-              _pending = target;
-              _openPending();
-            },
-          ),
-        ),
-      );
+      unawaited(widget.push.presentForeground(message));
     });
     _lifecycle = AppLifecycleListener(
       onResume: () {

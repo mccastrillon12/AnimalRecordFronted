@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/widgets/feedback/empty_state_message.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
@@ -238,10 +239,8 @@ class _AnimalsSectionState extends State<AnimalsSection> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
+            const EmptyStateMessage(
               'No tienes ningún animal registrado todavía.',
-              textAlign: TextAlign.center,
-              style: AppTypography.body4.copyWith(color: AppColors.greyTextos),
             ),
             const SizedBox(height: AppSpacing.xxs),
             Text(

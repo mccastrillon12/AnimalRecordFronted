@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:animal_record/features/home/domain/repositories/animal_history_repository.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/features/home/domain/services/animal_write_access.dart';
@@ -588,7 +590,16 @@ Future<void> init() async {
     () => AnimalHistoryCache(sl<AnimalTransferRepository>()),
   );
   sl.registerLazySingleton(
-    () => TransferNotificationsCubit(sl<AnimalTransferRepository>()),
+    () => TransferNotificationsCubit(
+      sl<AnimalTransferRepository>(),
+      onAnimalOwnershipChanged: (accountId) {
+        final animals = sl<AnimalCubit>();
+        if (animals.currentOwnerId != accountId) return;
+        unawaited(
+          animals.loadAnimals(accountId, forceRefresh: true, silent: true),
+        );
+      },
+    ),
     dispose: (cubit) => cubit.close(),
   );
   sl.registerLazySingleton<IncomingTransferPreviewRepository>(

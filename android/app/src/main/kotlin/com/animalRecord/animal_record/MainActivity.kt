@@ -39,9 +39,12 @@ class MainActivity : FlutterFragmentActivity() {
     private val pendingFiles = mutableListOf<Map<String, String>>()
     private var methodChannel: MethodChannel? = null
     private var pendingDownload: PendingDownload? = null
+    private var foregroundPushAlerts: ForegroundPushAlerts? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        foregroundPushAlerts = ForegroundPushAlerts(this, flutterEngine.dartExecutor.binaryMessenger)
+        foregroundPushAlerts?.receiveIntent(intent, notifyFlutter = false)
 
         methodChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -248,7 +251,14 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        foregroundPushAlerts?.receiveIntent(intent, notifyFlutter = true)
         receiveSharedIntent(intent, notifyFlutter = true)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        foregroundPushAlerts?.dispose()
+        foregroundPushAlerts = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun receiveSharedIntent(intent: Intent?, notifyFlutter: Boolean) {

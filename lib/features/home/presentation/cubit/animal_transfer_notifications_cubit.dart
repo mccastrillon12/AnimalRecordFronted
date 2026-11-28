@@ -23,6 +23,7 @@ class TransferNotificationsState {
 
 class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
   final AnimalTransferRepository repository;
+  final void Function(String accountId)? onAnimalOwnershipChanged;
   int _generation = 0;
   int _sessionGeneration = 0;
   String? _readAllKey;
@@ -34,7 +35,7 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
   Set<String> _firstPageIds = {};
   String? _firstPageCursor;
   final _markingRead = <String>{};
-  TransferNotificationsCubit(this.repository)
+  TransferNotificationsCubit(this.repository, {this.onAnimalOwnershipChanged})
     : super(const TransferNotificationsState());
 
   void useAccount(String accountId) {
@@ -128,8 +129,15 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     try {
       final page = await repository.listNotifications();
       if (isClosed || generation != _generation) return;
+      final hasNewOutcome = page.items.any(
+        (item) => item.changesOwnedAnimals && !_firstPageIds.contains(item.id),
+      );
       _firstPageIds = page.items.map((item) => item.id).toSet();
       _firstPageCursor = page.nextCursor;
+      final accountId = _accountId;
+      if (hasNewOutcome && accountId != null) {
+        onAnimalOwnershipChanged?.call(accountId);
+      }
       emit(
         TransferNotificationsState(
           items: page.items,

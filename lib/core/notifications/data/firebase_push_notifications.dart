@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class FirebasePushNotifications implements PushNotifications {
@@ -20,6 +21,10 @@ class FirebasePushNotifications implements PushNotifications {
   static const _permissionKey = 'push_permission_requested';
   static const _apnsPollInterval = Duration(milliseconds: 500);
   static const _apnsWaitLimit = Duration(seconds: 10);
+  static const _androidChannel = MethodChannel('com.animalrecord/push_alerts');
+  final _androidOpened = StreamController<Map<String, dynamic>>.broadcast();
+  bool get _android =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   final PushInstallationRegistry _registry;
   final SharedPreferences _preferences;
   final AppLogger _logger;
@@ -50,6 +55,23 @@ class FirebasePushNotifications implements PushNotifications {
     try {
       await Firebase.initializeApp();
       final client = FirebaseMessaging.instance;
+      if (_android) {
+        _androidChannel.setMethodCallHandler((call) async {
+          if (call.method == 'notificationOpened' &&
+              _androidOpened.hasListener) {
+            final data = await _takeAndroidAlert();
+            if (data != null && !_androidOpened.isClosed) {
+              _androidOpened.add(data);
+            }
+          }
+        });
+      } else {
+        await client.setForegroundNotificationPresentationOptions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      }
       _tokenRefresh = client.onTokenRefresh.listen((token) {
         if (_active) unawaited(_register(token, _sessionGeneration));
       }, onError: (Object _) {});
@@ -62,18 +84,64 @@ class FirebasePushNotifications implements PushNotifications {
   bool _active = false;
 
   @override
-  Stream<Map<String, dynamic>> get received => _mobile
-      ? FirebaseMessaging.onMessage.map((m) => m.data)
+  Stream<ForegroundPush> get received => _mobile
+      ? FirebaseMessaging.onMessage.map(
+          (m) => (
+            data: m.data,
+            title: m.notification?.title,
+            body: m.notification?.body,
+          ),
+        )
       : const Stream.empty();
 
   @override
-  Stream<Map<String, dynamic>> get opened => _mobile
-      ? FirebaseMessaging.onMessageOpenedApp.map((m) => m.data)
-      : const Stream.empty();
+  Stream<Map<String, dynamic>> get opened {
+    if (!_mobile) return const Stream.empty();
+    final firebase = FirebaseMessaging.onMessageOpenedApp.map((m) => m.data);
+    if (!_android) return firebase;
+    return Stream.multi((listener) {
+      final remote = firebase.listen(listener.add, onError: listener.addError);
+      final local = _androidOpened.stream.listen(listener.add);
+      listener.onCancel = () async {
+        await remote.cancel();
+        await local.cancel();
+      };
+    });
+  }
+
+  @override
+  Future<void> presentForeground(ForegroundPush message) async {
+    if (!_android || !_active || _account == null) return;
+    try {
+      await _androidChannel.invokeMethod<void>('show', {
+        'data': message.data,
+        'title': message.title ?? 'Te acaban de transferir animales.',
+        'body': message.body ?? 'Revisa la solicitud en Animal Record.',
+      });
+    } on PlatformException {
+      _logger.warning(
+        'Android: no se pudo mostrar la notificación en primer plano.',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>?> _takeAndroidAlert() async {
+    if (!_android) return null;
+    try {
+      return await _androidChannel.invokeMapMethod<String, dynamic>(
+        'takeOpened',
+      );
+    } on PlatformException {
+      _logger.warning('Android: no se pudo recuperar la notificación abierta.');
+      return null;
+    }
+  }
 
   @override
   Future<Map<String, dynamic>?> takeInitialMessage() async {
     await initialize();
+    final local = await _takeAndroidAlert();
+    if (local != null) return local;
     if (_initialConsumed || _messaging == null) return null;
     _initialConsumed = true;
     try {
@@ -246,6 +314,8 @@ class FirebasePushNotifications implements PushNotifications {
 
   Future<void> dispose() async {
     _pendingWrite?.cancel();
+    if (_android) _androidChannel.setMethodCallHandler(null);
+    await _androidOpened.close();
     await _tokenRefresh?.cancel();
   }
 }
