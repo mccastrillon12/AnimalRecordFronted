@@ -13,6 +13,7 @@ class HttpLogRedactor {
           '/animal-transfers',
           '/animal-ownership-history',
           '/notifications',
+          '/notification-devices',
         ].any((prefix) => path == prefix || path.startsWith('$prefix/')) ||
         path.contains('/download-url') ||
         options.uri.queryParameters.keys.any((key) => _secretKey(key));
@@ -37,7 +38,7 @@ class HttpLogRedactor {
     return lower.startsWith('x-amz-') ||
         lower.startsWith('x-goog-') ||
         RegExp(
-          r'authorization|cookie|token|proof|otp|password|secret|signature|credential|api[-_]?key|idempotency|publicationhash',
+          r'authorization|cookie|token|proof|otp|password|secret|signature|credential|api[-_]?key|installation[-_]?key|idempotency|publicationhash',
         ).hasMatch(lower);
   }
 }

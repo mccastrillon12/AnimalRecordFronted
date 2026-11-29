@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/widgets/feedback/empty_state_message.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
@@ -13,8 +14,9 @@ import 'package:animal_record/core/constants/app_routes.dart';
 
 class AnimalsSection extends StatefulWidget {
   final VoidCallback? onViewAll;
+  final GlobalKey<RefreshIndicatorState>? refreshIndicatorKey;
 
-  const AnimalsSection({super.key, this.onViewAll});
+  const AnimalsSection({super.key, this.onViewAll, this.refreshIndicatorKey});
 
   @override
   State<AnimalsSection> createState() => _AnimalsSectionState();
@@ -88,7 +90,8 @@ class _AnimalsSectionState extends State<AnimalsSection> {
             ? sortedAnimals.sublist(0, 3)
             : sortedAnimals;
 
-        return SingleChildScrollView(
+        final scrollView = SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -142,6 +145,12 @@ class _AnimalsSectionState extends State<AnimalsSection> {
               ],
             ],
           ),
+        );
+        return RefreshIndicator(
+          key: widget.refreshIndicatorKey,
+          color: AppColors.primaryFrances,
+          onRefresh: context.read<AnimalCubit>().refreshAnimals,
+          child: scrollView,
         );
       },
     );
@@ -238,10 +247,8 @@ class _AnimalsSectionState extends State<AnimalsSection> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
+            const EmptyStateMessage(
               'No tienes ningún animal registrado todavía.',
-              textAlign: TextAlign.center,
-              style: AppTypography.body4.copyWith(color: AppColors.greyTextos),
             ),
             const SizedBox(height: AppSpacing.xxs),
             Text(

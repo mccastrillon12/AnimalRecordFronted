@@ -61,6 +61,11 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+		<string>fetch</string>
+	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>
@@ -91,7 +96,7 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.googleusercontent.apps.506720941479-6md47nvgueco84t1dek9burt9gd6s8hi</string>
+				<string>com.googleusercontent.apps.506720941479-9iukdf7qbh4j64slt9gdjqngte1tn5co</string>
 				<string>msauth.com.animalRecord.animalRecord</string>
 				<string>animalrecord-share</string>
 			</array>

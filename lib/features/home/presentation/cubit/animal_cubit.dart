@@ -47,7 +47,17 @@ class AnimalCubit extends Cubit<AnimalState> {
 
   List<AnimalEntity> get animals => _animals;
 
-  Future<void> loadAnimals(String ownerId, {bool forceRefresh = false}) async {
+  Future<void> refreshAnimals() async {
+    final ownerId = _currentOwnerId;
+    if (ownerId == null || _ownerLoadInProgress) return;
+    await loadAnimals(ownerId, forceRefresh: true, silent: true);
+  }
+
+  Future<void> loadAnimals(
+    String ownerId, {
+    bool forceRefresh = false,
+    bool silent = false,
+  }) async {
     final sameOwner = _currentOwnerId == ownerId;
     if (!forceRefresh &&
         sameOwner &&
@@ -60,15 +70,19 @@ class AnimalCubit extends Cubit<AnimalState> {
     if (!sameOwner) _animals = [];
     _currentOwnerId = ownerId;
     historicalAnimalLoader?.useAccount(ownerId);
-    emit(AnimalsLoading());
+    final preserveList = silent && sameOwner && state is AnimalsLoaded;
+    if (!preserveList) emit(AnimalsLoading());
 
     final result = await getAnimalsByOwnerUseCase(ownerId);
     if (isClosed || generation != _ownerLoadGeneration) return;
     _ownerLoadInProgress = false;
 
     result.fold(
-      (failure) =>
-          emit(AnimalError(failure.message, existingAnimals: _animals)),
+      (failure) {
+        if (!preserveList) {
+          emit(AnimalError(failure.message, existingAnimals: _animals));
+        }
+      },
       (animals) {
         _animals = _withCachedHistory(animals);
         emit(AnimalsLoaded(_animals));

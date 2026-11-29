@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:animal_record/features/home/domain/repositories/animal_history_repository.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/features/home/domain/services/animal_write_access.dart';
 import 'package:animal_record/features/home/data/services/remote_animal_write_access.dart';
 import 'package:animal_record/features/medical_documents/domain/services/medical_document_write_access.dart';
@@ -149,6 +152,9 @@ import 'package:share_plus/share_plus.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:animal_record/core/network/api_log_interceptor.dart';
 import 'package:animal_record/core/network/api_client.dart';
+import 'package:animal_record/core/notifications/data/firebase_push_notifications.dart';
+import 'package:animal_record/core/notifications/data/push_installation_registry.dart';
+import 'package:animal_record/core/notifications/domain/push_notifications.dart';
 
 final sl = GetIt.instance;
 
@@ -196,6 +202,8 @@ Future<void> init() async {
       sessionStateCleaner: sl(),
       socialSessionService: sl(),
       logoutUseCase: sl(),
+      detachPushInstallation: () =>
+          sl<PushNotifications>().detachInstallation(),
     ),
   );
   sl.registerLazySingleton(() => CheckAuthStatusUseCase(sl()));
@@ -242,6 +250,7 @@ Future<void> init() async {
       sl<HistoricalAnimalPhotoStore>().clearMemory();
       sl<IncomingTransferPreviewRepository>().clear();
       sl<AnimalTransferRepository>().clearSessionState();
+      sl<TransferNotificationsCubit>().clear();
     }),
   );
 
@@ -507,14 +516,13 @@ Future<void> init() async {
     () => MedicalDocumentAiFeedbackLocalDataSourceImpl(sharedPreferences: sl()),
   );
 
-  sl.registerLazySingleton<TokenStorage>(
-    () => TokenStorage(
-      const FlutterSecureStorage(
-        aOptions: AndroidOptions(encryptedSharedPreferences: true),
-        iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
-      ),
+  sl.registerLazySingleton<FlutterSecureStorage>(
+    () => const FlutterSecureStorage(
+      aOptions: AndroidOptions(encryptedSharedPreferences: true),
+      iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
     ),
   );
+  sl.registerLazySingleton<TokenStorage>(() => TokenStorage(sl()));
 
   sl.registerLazySingleton<MediaFileService>(
     () => const MediaFileServiceImpl(),
@@ -553,6 +561,18 @@ Future<void> init() async {
 
   sl.registerLazySingleton(() => dio);
   sl.registerLazySingleton(() => ApiClient(dio: dio, logger: sl<Logger>()));
+  sl.registerLazySingleton<FirebasePushNotifications>(
+    () => FirebasePushNotifications(
+      PushInstallationRegistry(sl(), sl()),
+      sl(),
+      sl(),
+      sl<TokenStorage>().getUserId,
+    ),
+    dispose: (service) => service.dispose(),
+  );
+  sl.registerLazySingleton<PushNotifications>(
+    () => sl<FirebasePushNotifications>(),
+  );
   sl.registerLazySingleton(
     () => AnimalTransferRemoteDataSource(sl<ApiClient>()),
   );
@@ -562,10 +582,25 @@ Future<void> init() async {
       animalsRemote: sl<AnimalRemoteDataSource>(),
       onOwnershipChanged: (ids) =>
           sl<MedicalDocumentsRepository>().invalidateAnimals(ids),
+      onNotificationsChanged: () =>
+          sl<TransferNotificationsCubit>().invalidate(),
     ),
   );
   sl.registerLazySingleton<AnimalHistoryRepository>(
     () => AnimalHistoryCache(sl<AnimalTransferRepository>()),
+  );
+  sl.registerLazySingleton(
+    () => TransferNotificationsCubit(
+      sl<AnimalTransferRepository>(),
+      onAnimalOwnershipChanged: (accountId) {
+        final animals = sl<AnimalCubit>();
+        if (animals.currentOwnerId != accountId) return;
+        unawaited(
+          animals.loadAnimals(accountId, forceRefresh: true, silent: true),
+        );
+      },
+    ),
+    dispose: (cubit) => cubit.close(),
   );
   sl.registerLazySingleton<IncomingTransferPreviewRepository>(
     () => IncomingTransferCache(

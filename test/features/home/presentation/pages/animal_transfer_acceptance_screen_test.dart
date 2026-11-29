@@ -20,12 +20,36 @@ class _TransferRepository extends Mock implements AnimalTransferRepository {}
 
 class _AnimalCubit extends Mock implements AnimalCubit {}
 
+const _rejectionReasons = [
+  TransferReason(
+    code: 'UNKNOWN',
+    name: 'Desconocimiento de transferencia',
+    requiresComment: false,
+    sortOrder: 1,
+  ),
+  TransferReason(
+    code: 'NO_RESOURCES',
+    name: 'No tiene la responsabilidad o recursos',
+    requiresComment: false,
+    sortOrder: 2,
+  ),
+  TransferReason(
+    code: 'OTHER',
+    name: 'Otro',
+    requiresComment: true,
+    sortOrder: 3,
+  ),
+];
+
 void main() {
   for (final rejecting in [false, true]) {
     testWidgets(
       'conserva los botones tras un fallo al ${rejecting ? 'rechazar' : 'aceptar'}',
       (tester) async {
         final repository = _TransferRepository();
+        when(
+          () => repository.getRejectionReasons(),
+        ).thenAnswer((_) async => _rejectionReasons);
         const request = TransferRequest(
           id: 'transfer-1',
           status: 'PENDING',
@@ -51,6 +75,7 @@ void main() {
             expectedVersion: request.version,
             acceptedAnimalIds: rejecting ? const [] : [item.animalId],
             idempotencyKey: any(named: 'idempotencyKey'),
+            rejectionReasonCode: rejecting ? 'UNKNOWN' : null,
           ),
         ).thenAnswer((invocation) async {
           keys.add(invocation.namedArguments[#idempotencyKey] as String);
@@ -297,11 +322,16 @@ void main() {
       () => repository.getDetail(pending.id),
     ).thenAnswer((_) async => detail);
     when(
+      () => repository.getRejectionReasons(),
+    ).thenAnswer((_) async => _rejectionReasons);
+    when(
       () => repository.decide(
         id: pending.id,
         expectedVersion: pending.version,
         acceptedAnimalIds: ['animal-2', 'animal-3'],
         idempotencyKey: any(named: 'idempotencyKey'),
+        rejectionReasonCode: 'OTHER',
+        rejectionComment: 'No puedo recibir a este animal.',
       ),
     ).thenAnswer((_) async {
       detail = const TransferDetail(accepted, TransferPage(items, null));
@@ -314,8 +344,10 @@ void main() {
       MaterialApp(
         routes: {
           AppRoutes.home: (context) {
-            expect(ModalRoute.of(context)?.settings.arguments, isNull);
-            return const Scaffold(body: Text('Inicio'));
+            expect(ModalRoute.of(context)?.settings.arguments, {
+              homeInitialSectionArgument: homeMyAnimalsSection,
+            });
+            return const Scaffold(body: Text('Mis animales'));
           },
         },
         home: AnimalTransferDetailScreen(
@@ -352,6 +384,12 @@ void main() {
       'Rechazar seleccionados',
     );
     final margin = tester.getTopLeft(note).dx;
+    final introduction = find.textContaining('El usuario ', findRichText: true);
+    expect(tester.getTopLeft(introduction).dx, margin);
+    expect(
+      tester.getTopRight(introduction).dx,
+      tester.getTopRight(acceptButton).dx,
+    );
     for (var index = 0; index < 4; index++) {
       expect(
         tester.getCenter(find.byType(Checkbox).at(index)).dx - 11,
@@ -422,6 +460,8 @@ void main() {
         expectedVersion: any(named: 'expectedVersion'),
         acceptedAnimalIds: any(named: 'acceptedAnimalIds'),
         idempotencyKey: any(named: 'idempotencyKey'),
+        rejectionReasonCode: any(named: 'rejectionReasonCode'),
+        rejectionComment: any(named: 'rejectionComment'),
       ),
     );
     await tester.tap(find.text('Rechazar seleccionados'));
@@ -462,7 +502,7 @@ void main() {
     expect(tester.widget<ElevatedButton>(yes).onPressed, isNotNull);
     await tester.tap(yes);
     await tester.pumpAndSettle();
-    expect(find.text('Inicio'), findsOneWidget);
+    expect(find.text('Mis animales'), findsOneWidget);
     expect(
       find.text(
         'Los animales han sido rechazados. El usuario John Doe será notificado.',
@@ -475,6 +515,8 @@ void main() {
         expectedVersion: pending.version,
         acceptedAnimalIds: ['animal-2', 'animal-3'],
         idempotencyKey: any(named: 'idempotencyKey'),
+        rejectionReasonCode: 'OTHER',
+        rejectionComment: 'No puedo recibir a este animal.',
       ),
     ).called(1);
     await tester.pump(const Duration(seconds: 4));

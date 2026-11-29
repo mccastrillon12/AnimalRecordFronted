@@ -1,0 +1,451 @@
+import 'dart:async';
+
+import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/notifications/domain/push_notifications.dart';
+import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
+import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
+import 'package:animal_record/features/home/presentation/widgets/transfer_push_coordinator.dart';
+import 'package:animal_record/features/home/presentation/widgets/notification_bell.dart';
+import 'package:animal_record/core/widgets/feedback/custom_snackbar.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _Repository extends Mock implements AnimalTransferRepository {}
+
+class _AuthBloc extends Mock implements AuthBloc {}
+
+class _Push extends Mock implements PushNotifications {}
+
+void main() {
+  testWidgets('centra el estado vacío con el estilo de Mis animales', (
+    tester,
+  ) async {
+    final auth = _AuthBloc();
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    final repository = _Repository();
+    when(
+      () => repository.listNotifications(),
+    ).thenAnswer((_) async => const TransferPage<NotificationItem>([], null));
+    when(() => repository.unreadNotificationCount()).thenAnswer((_) async => 0);
+
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: auth,
+        child: MaterialApp(
+          home: AnimalTransferNotificationsScreen(repository: repository),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final message = find.text('No tienes notificaciones todavía.');
+    final viewport = find.byType(CustomScrollView);
+    expect(tester.getCenter(message), tester.getCenter(viewport));
+    expect(
+      tester.widget<Text>(message).style,
+      AppTypography.body4.copyWith(color: AppColors.greyTextos),
+    );
+  });
+
+  testWidgets('aviso vencido del emisor muestra el animal y feedback de error', (
+    tester,
+  ) async {
+    final auth = _AuthBloc();
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    final repository = _Repository();
+    const item = NotificationItem(
+      id: 'expired',
+      transferId: 'transfer',
+      title: 'Solicitud vencida',
+      text: '',
+      type: 'ANIMAL_TRANSFER_EXPIRED',
+    );
+    when(
+      () => repository.listNotifications(),
+    ).thenAnswer((_) async => const TransferPage([item], null));
+    var unread = 1;
+    when(
+      () => repository.unreadNotificationCount(),
+    ).thenAnswer((_) async => unread);
+    when(() => repository.markNotificationRead(item.id)).thenAnswer((_) async {
+      unread = 0;
+      return DateTime.now();
+    });
+    when(() => repository.getDetail(item.transferId)).thenAnswer(
+      (_) async => const TransferDetail(
+        TransferRequest(
+          id: 'transfer',
+          status: 'EXPIRED',
+          version: 1,
+          recipientName: 'Tutor',
+          animalCount: 1,
+        ),
+        TransferPage([
+          TransferItem(
+            id: 'item',
+            animalId: 'animal',
+            animalName: 'Luna',
+            animalCode: 'AR-1',
+            status: 'EXPIRED',
+          ),
+        ], null),
+      ),
+    );
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: auth,
+        child: MaterialApp(
+          home: AnimalTransferNotificationsScreen(repository: repository),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<NotificationBell>(find.byType(NotificationBell)).unread,
+      1,
+    );
+    await tester.tap(find.textContaining(item.title, findRichText: true));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'El tiempo de respuesta de la transferencia ha expirado. El animal Luna/AR-1 no pudo ser enviado y permanece en tu cuenta.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<CustomSnackBar>(find.byType(CustomSnackBar)).isError,
+      isTrue,
+    );
+    expect(find.byType(AnimalTransferDetailScreen), findsNothing);
+    expect(
+      tester.widget<NotificationBell>(find.byType(NotificationBell)).unread,
+      0,
+    );
+    verify(() => repository.markNotificationRead(item.id)).called(1);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  for (final type in [
+    'ANIMAL_TRANSFER_PENDING',
+    'ANIMAL_TRANSFER_ACCEPTED',
+    'ANIMAL_TRANSFER_REJECTED',
+    'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED',
+    'ANIMAL_TRANSFER_RECIPIENT_REJECTED',
+    'ANIMAL_TRANSFER_MIXED_RESULT',
+    'ANIMAL_TRANSFER_EXPIRED',
+    'RECHAZO_HISTORICO',
+  ]) {
+    testWidgets('$type solo marca como leída sin navegar', (tester) async {
+      final auth = _AuthBloc();
+      when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+      when(
+        () => auth.stream,
+      ).thenAnswer((_) => const Stream<AuthState>.empty());
+      final repository = _Repository();
+      final (originalTitle, body, formattedTitle, highlights) = switch (type) {
+        'ANIMAL_TRANSFER_PENDING' => (
+          'Transferencia de 1 animal a Vanessa . Pendiente de aceptación',
+          '',
+          'Transferencia de 1 animal a Vanessa. Pendiente de aceptación.',
+          ['Pendiente de aceptación.'],
+        ),
+        'ANIMAL_TRANSFER_ACCEPTED' => (
+          'Transferencia completada',
+          'Bárbara James ha aceptado la transferencia',
+          'Bárbara James ha aceptado la transferencia.',
+          <String>[],
+        ),
+        'ANIMAL_TRANSFER_REJECTED' => (
+          'Transferencia completada',
+          'Bárbara ha rechazado la transferencia de 1 animal. Volverás a verlo en «Mis animales».',
+          'Bárbara ha rechazado la transferencia de 1 animal. Volverás a verlo en «Mis animales».',
+          ['Bárbara ha rechazado la transferencia de 1 animal.'],
+        ),
+        'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED' => (
+          'Aceptaste la transferencia de 1 animal de Bárbara puedes verlo en «Mis animales».',
+          '',
+          'Aceptaste la transferencia de 1 animal de Bárbara. Puedes verlo en «Mis animales».',
+          ['Aceptaste la transferencia de 1 animal de Bárbara.'],
+        ),
+        'ANIMAL_TRANSFER_RECIPIENT_REJECTED' => (
+          'Rechazaste la transferencia de [1] animal(es) de [Bárbara James]',
+          '',
+          'Rechazaste la transferencia de [1] animal de [Bárbara James].',
+          ['[1]', '[Bárbara James]'],
+        ),
+        'ANIMAL_TRANSFER_MIXED_RESULT' => (
+          '[Bárbara] aceptó [3/5] animales. Los rechazados vuelven a «Mis animales».',
+          '',
+          '[Bárbara] aceptó [3/5] animales. Los rechazados vuelven a «Mis animales».',
+          ['[Bárbara] aceptó [3/5] animales.'],
+        ),
+        'ANIMAL_TRANSFER_EXPIRED' => (
+          'El tiempo de la transferencia expiró',
+          '',
+          'El tiempo de la transferencia expiró.',
+          <String>[],
+        ),
+        _ => (
+          'Rechazaste la transferencia de 1 animal de Uberney zapata',
+          'Tu respuesta quedó registrada.',
+          'Rechazaste la transferencia de 1 animal de Uberney zapata.',
+          ['1', 'Uberney zapata'],
+        ),
+      };
+      final item = NotificationItem(
+        id: 'notice',
+        transferId: 'transfer',
+        title: originalTitle,
+        text: body,
+        type: type,
+      );
+      when(
+        () => repository.listNotifications(),
+      ).thenAnswer((_) async => TransferPage([item], null));
+      when(
+        () => repository.unreadNotificationCount(),
+      ).thenAnswer((_) async => 1);
+      when(
+        () => repository.markNotificationRead(item.id),
+      ).thenAnswer((_) async => DateTime.utc(2026, 11, 26));
+      if (type == 'ANIMAL_TRANSFER_PENDING' ||
+          type == 'ANIMAL_TRANSFER_EXPIRED') {
+        when(() => repository.getDetail(item.transferId)).thenAnswer(
+          (_) async => const TransferDetail(
+            TransferRequest(
+              id: 'transfer',
+              status: 'PENDING',
+              version: 1,
+              recipientName: 'Tutor',
+            ),
+            TransferPage([], null),
+          ),
+        );
+      }
+      await tester.pumpWidget(
+        BlocProvider<AuthBloc>.value(
+          value: auth,
+          child: MaterialApp(
+            home: AnimalTransferNotificationsScreen(repository: repository),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final message = find.text(formattedTitle, findRichText: true);
+      expect(message, findsOneWidget);
+      final styledMessage = tester.widget<RichText>(message).text as TextSpan;
+      final fragments = styledMessage.children!.single as TextSpan;
+      expect(styledMessage.style?.fontWeight, FontWeight.w400);
+      for (final span in fragments.children!.cast<TextSpan>()) {
+        expect(
+          span.style?.fontWeight,
+          highlights.contains(span.text) ? FontWeight.w700 : FontWeight.w400,
+        );
+      }
+      expect(
+        fragments.children!
+            .whereType<TextSpan>()
+            .where((span) => span.style?.fontWeight == FontWeight.w700)
+            .map((span) => span.text),
+        highlights,
+      );
+      await tester.tap(message);
+      await tester.pumpAndSettle();
+      verify(() => repository.markNotificationRead(item.id)).called(1);
+      if (type != 'ANIMAL_TRANSFER_PENDING' &&
+          type != 'ANIMAL_TRANSFER_EXPIRED') {
+        verifyNever(() => repository.getDetail(any()));
+      }
+      expect(find.byType(AnimalTransferDetailScreen), findsNothing);
+      expect(find.byType(AnimalTransferNotificationsScreen), findsOneWidget);
+      await tester.tap(message);
+      await tester.pumpAndSettle();
+      verifyNever(() => repository.markNotificationRead(item.id));
+    });
+  }
+
+  const notice = NotificationItem(
+    id: '11111111-1111-4111-8111-111111111111',
+    transferId: '22222222-2222-4222-8222-222222222222',
+    title:
+        '¡Te acaban de transferir 1 animal! Acéptalo y hazle seguimiento a su información.',
+    text: '',
+    type: NotificationItem.transferReceived,
+  );
+
+  for (final (source, status) in [
+    ('campanita', 'PENDING'),
+    ('campanita', 'EXPIRED'),
+    ('campanita', 'ACCEPTED'),
+    ('campanita', 'PARTIALLY_ACCEPTED'),
+    ('campanita', 'REJECTED'),
+    ('push', 'PENDING'),
+    ('push', 'EXPIRED'),
+    ('push', 'ACCEPTED'),
+    ('primer plano', 'PENDING'),
+  ]) {
+    testWidgets('$source abre el detalle vigente de una solicitud $status', (
+      tester,
+    ) async {
+      final auth = _AuthBloc();
+      when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+      when(
+        () => auth.stream,
+      ).thenAnswer((_) => const Stream<AuthState>.empty());
+      final repository = _Repository();
+      when(
+        () => repository.listNotifications(),
+      ).thenAnswer((_) async => const TransferPage([notice], null));
+      when(
+        () => repository.getNotification(notice.id),
+      ).thenAnswer((_) async => notice);
+      when(
+        () => repository.unreadNotificationCount(),
+      ).thenAnswer((_) async => 1);
+      when(
+        () => repository.markNotificationRead(notice.id),
+      ).thenAnswer((_) async => DateTime.utc(2026, 11, 26));
+      final loadingDetail = Completer<TransferDetail>();
+      final detail = TransferDetail(
+        TransferRequest(
+          id: notice.transferId,
+          status: status,
+          version: 1,
+          senderName: 'Remitente',
+          recipientName: 'Receptor',
+          animalCount: 1,
+        ),
+        TransferPage([
+          TransferItem(
+            id: 'item-1',
+            animalId: 'animal-1',
+            animalName: 'Luna',
+            animalCode: 'AR-1',
+            status: status,
+          ),
+        ], null),
+      );
+      when(() => repository.getDetail(notice.transferId)).thenAnswer(
+        (_) => source == 'push' ? loadingDetail.future : Future.value(detail),
+      );
+      final push = _Push();
+      final foreground = StreamController<ForegroundPush>.broadcast();
+      final opened = StreamController<Map<String, dynamic>>.broadcast();
+      addTearDown(foreground.close);
+      addTearDown(opened.close);
+      final message = <String, dynamic>{
+        'schemaVersion': '1',
+        'type': notice.type,
+        'notificationId': notice.id,
+        'transferId': notice.transferId,
+      };
+      final foregroundMessage = (
+        data: message,
+        title: 'Transferencia',
+        body: 'Revisa la solicitud.',
+      );
+      when(() => push.opened).thenAnswer((_) => opened.stream);
+      when(() => push.received).thenAnswer((_) => foreground.stream);
+      when(
+        () => push.presentForeground(foregroundMessage),
+      ).thenAnswer((_) async {});
+      when(() => push.syncInstallation(any())).thenAnswer((_) async {});
+      when(
+        () => push.takeInitialMessage(),
+      ).thenAnswer((_) async => source == 'push' ? message : null);
+
+      await tester.pumpWidget(
+        BlocProvider<AuthBloc>.value(
+          value: auth,
+          child: MaterialApp(
+            home: source != 'campanita'
+                ? TransferPushCoordinator(
+                    repository: repository,
+                    push: push,
+                    child: const Scaffold(body: Text('Inicio')),
+                  )
+                : AnimalTransferNotificationsScreen(repository: repository),
+          ),
+        ),
+      );
+      if (source == 'campanita') {
+        await tester.pumpAndSettle();
+        final message = find.text(
+          '¡Te acaban de transferir 1 animal!\nAcéptalo y hazle seguimiento a su información.',
+          findRichText: true,
+        );
+        final styledMessage = tester.widget<RichText>(message).text as TextSpan;
+        final fragments = (styledMessage.children!.single as TextSpan).children!
+            .cast<TextSpan>();
+        expect(fragments.first.style?.fontWeight, FontWeight.w700);
+        expect(fragments.last.style?.fontWeight, FontWeight.w400);
+        await tester.tap(message);
+      } else if (source == 'primer plano') {
+        foreground.add(foregroundMessage);
+        await tester.pumpAndSettle();
+        verify(() => push.presentForeground(foregroundMessage)).called(1);
+        expect(find.byType(CustomSnackBar), findsNothing);
+        verifyNever(() => repository.getDetail(notice.transferId));
+        opened.add(message);
+      } else {
+        await tester.pump();
+        expect(find.text('Inicio'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(
+          find.byType(AnimalTransferNotificationsScreen, skipOffstage: false),
+          findsNothing,
+        );
+        verifyNever(() => repository.markNotificationRead(notice.id));
+        loadingDetail.complete(detail);
+      }
+      await tester.pumpAndSettle();
+
+      final accept = find.text('Aceptar');
+      final reject = find.text('Rechazar');
+      if (status == 'PENDING') {
+        expect(accept, findsWidgets);
+        expect(
+          tester
+              .widget<OutlinedButton>(
+                find.widgetWithText(OutlinedButton, 'Rechazar'),
+              )
+              .onPressed,
+          isNotNull,
+        );
+      } else {
+        expect(accept, findsNothing);
+        expect(reject, findsNothing);
+        expect(find.byType(AnimalTransferDetailScreen), findsNothing);
+        expect(
+          find.text('El tiempo de la transferencia expiró'),
+          status == 'EXPIRED' ? findsOneWidget : findsNothing,
+        );
+      }
+      await tester.pump(const Duration(seconds: 5));
+      verify(() => repository.getDetail(notice.transferId)).called(1);
+      verify(() => repository.markNotificationRead(notice.id)).called(1);
+      if (source == 'push') {
+        verifyNever(() => repository.listNotifications());
+        expect(
+          find.byType(AnimalTransferNotificationsScreen, skipOffstage: false),
+          findsNothing,
+        );
+        if (status == 'PENDING') {
+          tester.state<NavigatorState>(find.byType(Navigator)).pop();
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('Inicio'), findsOneWidget);
+      }
+    });
+  }
+}

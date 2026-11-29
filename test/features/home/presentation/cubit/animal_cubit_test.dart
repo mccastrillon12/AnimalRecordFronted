@@ -291,7 +291,7 @@ void main() {
     when(
       () => getAnimalsByOwnerUseCase(ownerId),
     ).thenAnswer((_) async => const Right([originalAnimal]));
-    await cubit.loadAnimals(ownerId, forceRefresh: true);
+    await cubit.refreshAnimals();
     await cubit.loadAnimals(ownerId);
 
     expect(cubit.state, const AnimalsLoaded([originalAnimal]));

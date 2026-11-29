@@ -165,6 +165,13 @@ void main() {
   });
 
   test('carga todas las páginas y permite seleccionar los animales', () async {
+    const paginatedRequest = TransferRequest(
+      id: 'transfer-1',
+      status: 'PENDING',
+      version: 3,
+      recipientName: 'Receptor',
+      animalCount: 2,
+    );
     const second = TransferItem(
       id: 'item-2',
       animalId: 'animal-2',
@@ -173,10 +180,12 @@ void main() {
       status: 'PENDING',
     );
     when(() => repository.getDetail(request.id)).thenAnswer(
-      (_) async => const TransferDetail(request, TransferPage([item], 'next')),
+      (_) async =>
+          const TransferDetail(paginatedRequest, TransferPage([item], 'next')),
     );
     when(() => repository.getDetail(request.id, cursor: 'next')).thenAnswer(
-      (_) async => const TransferDetail(request, TransferPage([second], null)),
+      (_) async =>
+          const TransferDetail(paginatedRequest, TransferPage([second], null)),
     );
 
     await cubit.refresh();
@@ -191,6 +200,10 @@ void main() {
   test(
     'informa el envío y conserva el reintento si la respuesta es incierta',
     () async {
+      const reason = TransferReason(
+        code: 'UNKNOWN_TRANSFER',
+        name: 'Desconocimiento de transferencia',
+      );
       final decision = Completer<TransferRequest>();
       when(() => repository.getDetail(request.id)).thenAnswer(
         (_) async => const TransferDetail(request, TransferPage([item], null)),
@@ -201,11 +214,13 @@ void main() {
           expectedVersion: request.version,
           acceptedAnimalIds: const [],
           idempotencyKey: any(named: 'idempotencyKey'),
+          rejectionReasonCode: reason.code,
         ),
       ).thenAnswer((_) => decision.future);
 
       await cubit.refresh();
-      final submitting = cubit.decide(const []);
+      final submitting = cubit.decide(const [], rejectionReason: reason);
+      await Future<void>.delayed(Duration.zero);
       expect(cubit.state.submittingDecision, isTrue);
 
       decision.completeError(
@@ -214,8 +229,8 @@ void main() {
       await submitting;
 
       expect(cubit.state.submittingDecision, isFalse);
-      expect(cubit.state.error, contains('Resultado incierto'));
       expect(cubit.state.canRetryDecision, isTrue);
+      verify(() => repository.getDetail(request.id)).called(2);
     },
   );
 }

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/widgets/display/app_user_avatar.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'notification_bell.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
@@ -14,6 +15,8 @@ class UserHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final unread =
+        context.watch<TransferNotificationsCubit?>()?.state.unreadCount ?? 0;
     return Container(
       decoration: const BoxDecoration(gradient: AppColors.backgroundDegrade),
       child: SafeArea(
@@ -146,16 +149,12 @@ class UserHeader extends StatelessWidget {
                       child: IconButton(
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(),
-                        icon: SvgPicture.asset(
-                          'assets/icons/notification.svg',
-                          width: AppSpacing.iconSizeSmall,
-                          height: AppSpacing.iconSizeSmall,
-                          colorFilter: const ColorFilter.mode(
-                            AppColors.white,
-                            BlendMode.srcIn,
-                          ),
+                        icon: NotificationBell(unread: unread),
+                        tooltip: 'Notificaciones',
+                        onPressed: () => Navigator.pushNamed(
+                          context,
+                          AppRoutes.notifications,
                         ),
-                        onPressed: () {},
                       ),
                     ),
                   ],

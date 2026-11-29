@@ -4,5 +4,6 @@ String transferStatusLabel(String status) => switch (status) {
   'ACCEPTED' => 'Aceptado',
   'PARTIALLY_ACCEPTED' => 'Aceptado parcialmente',
   'REJECTED' => 'Rechazado',
+  'EXPIRED' => 'El tiempo de la transferencia expiró',
   _ => status,
 };

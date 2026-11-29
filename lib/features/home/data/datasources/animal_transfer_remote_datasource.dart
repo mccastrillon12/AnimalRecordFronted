@@ -295,4 +295,19 @@ class AnimalTransferRemoteDataSource {
     );
     return response.data!;
   }
+
+  Future<Map<String, dynamic>> getNotification(String id) async {
+    final response = await apiClient.get<Map<String, dynamic>>(
+      '/notifications/${Uri.encodeComponent(id)}',
+    );
+    return response.data!;
+  }
+
+  Future<void> markAllNotificationsRead(String idempotencyKey) async {
+    await apiClient.patch<void>(
+      '/notifications/read-all',
+      data: <String, dynamic>{},
+      options: Options(headers: {'Idempotency-Key': idempotencyKey}),
+    );
+  }
 }
