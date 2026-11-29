@@ -14,6 +14,7 @@ import 'package:animal_record/features/home/presentation/navigation/animal_trans
 import 'package:animal_record/core/notifications/data/firebase_push_notifications.dart';
 import 'package:animal_record/core/notifications/domain/push_notifications.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
+import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_push_coordinator.dart';
 import 'package:animal_record/features/home/domain/services/animal_transfer_availability.dart';
@@ -139,6 +140,7 @@ class MyApp extends StatelessWidget {
               notifications: di.sl<TransferNotificationsCubit>(),
               push: di.sl<PushNotifications>(),
               repository: di.sl<AnimalTransferRepository>(),
+              previewCache: di.sl<IncomingTransferPreviewRepository>(),
               child: HomeScreen(initialSection: initialSection),
             );
           },
@@ -147,6 +149,7 @@ class MyApp extends StatelessWidget {
                 repository: di.sl<AnimalTransferRepository>(),
                 push: di.sl<PushNotifications>(),
                 notifications: di.sl<TransferNotificationsCubit>(),
+                previewCache: di.sl<IncomingTransferPreviewRepository>(),
               ),
           AppRoutes.profile: (context) => const ProfileScreen(),
           AppRoutes.editProfile: (context) => const EditProfileScreen(),

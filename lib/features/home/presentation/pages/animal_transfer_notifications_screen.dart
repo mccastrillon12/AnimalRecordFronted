@@ -14,6 +14,7 @@ import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
+import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
@@ -26,15 +27,21 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
     required this.repository,
     this.push,
     this.notifications,
+    this.previewCache,
   });
 
   final AnimalTransferRepository repository;
   final PushNotifications? push;
   final TransferNotificationsCubit? notifications;
+  final IncomingTransferPreviewRepository? previewCache;
 
   @override
   Widget build(BuildContext context) {
-    final body = _NotificationsBody(repository: repository, push: push);
+    final body = _NotificationsBody(
+      repository: repository,
+      push: push,
+      previewCache: previewCache,
+    );
     if (notifications case final cubit?) {
       return BlocProvider.value(value: cubit, child: body);
     }
@@ -46,10 +53,15 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
 }
 
 class _NotificationsBody extends StatefulWidget {
-  const _NotificationsBody({required this.repository, this.push});
+  const _NotificationsBody({
+    required this.repository,
+    this.push,
+    this.previewCache,
+  });
 
   final AnimalTransferRepository repository;
   final PushNotifications? push;
+  final IncomingTransferPreviewRepository? previewCache;
 
   @override
   State<_NotificationsBody> createState() => _NotificationsBodyState();
@@ -93,7 +105,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       onHide: () => _active = false,
       onInactive: () => _active = false,
     );
-    _updates = Timer.periodic(const Duration(seconds: 30), (_) {
+    _updates = Timer.periodic(TransferNotificationsCubit.updateInterval, (_) {
       if (_active &&
           _sameAccount &&
           (ModalRoute.of(context)?.isCurrent ?? false)) {
@@ -160,6 +172,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
             incoming: item.isIncomingTransfer,
             acceptanceLayout: item.isIncomingTransfer,
             initialDetail: detail,
+            previewCache: widget.previewCache,
           ),
         ),
       );

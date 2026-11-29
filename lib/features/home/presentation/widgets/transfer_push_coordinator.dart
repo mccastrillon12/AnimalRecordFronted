@@ -9,6 +9,7 @@ import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
+import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -20,12 +21,14 @@ class TransferPushCoordinator extends StatefulWidget {
     required this.repository,
     required this.child,
     this.notifications,
+    this.previewCache,
   });
 
   final PushNotifications push;
   final AnimalTransferRepository repository;
   final Widget child;
   final TransferNotificationsCubit? notifications;
+  final IncomingTransferPreviewRepository? previewCache;
 
   @override
   State<TransferPushCoordinator> createState() =>
@@ -87,7 +90,7 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       onInactive: () => _active = false,
       onHide: () => _active = false,
     );
-    _updates = Timer.periodic(const Duration(seconds: 30), (_) {
+    _updates = Timer.periodic(TransferNotificationsCubit.updateInterval, (_) {
       if (_active &&
           _authenticated &&
           (ModalRoute.of(context)?.isCurrent ?? false)) {
@@ -169,6 +172,7 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
             incoming: true,
             acceptanceLayout: true,
             initialDetail: detail,
+            previewCache: widget.previewCache,
           ),
         ),
       );

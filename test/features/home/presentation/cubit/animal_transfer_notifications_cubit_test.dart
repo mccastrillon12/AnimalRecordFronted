@@ -10,6 +10,36 @@ class _Repository extends Mock implements AnimalTransferRepository {}
 
 void main() {
   test(
+    'omite una comprobación si el contador aún se está consultando',
+    () async {
+      final repository = _Repository();
+      when(
+        () => repository.listNotifications(),
+      ).thenAnswer((_) async => const TransferPage<NotificationItem>([], null));
+      when(
+        () => repository.unreadNotificationCount(),
+      ).thenAnswer((_) async => 0);
+      final cubit = TransferNotificationsCubit(repository)..useAccount('owner');
+      addTearDown(cubit.close);
+      await cubit.refresh();
+      verify(() => repository.unreadNotificationCount()).called(1);
+
+      final pending = Completer<int>();
+      when(
+        () => repository.unreadNotificationCount(),
+      ).thenAnswer((_) => pending.future);
+      final first = cubit.checkForUpdates();
+      final second = cubit.checkForUpdates();
+      pending.complete(0);
+      await Future.wait([first, second]);
+
+      verify(() => repository.unreadNotificationCount()).called(1);
+      await cubit.checkForUpdates();
+      verify(() => repository.unreadNotificationCount()).called(1);
+    },
+  );
+
+  test(
     'los resultados nuevos refrescan los animales una vez por consulta',
     () async {
       final repository = _Repository();

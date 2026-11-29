@@ -22,6 +22,8 @@ class TransferNotificationsState {
 }
 
 class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
+  static const updateInterval = Duration(seconds: 15);
+
   final AnimalTransferRepository repository;
   final void Function(String accountId)? onAnimalOwnershipChanged;
   int _generation = 0;
@@ -32,6 +34,7 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
   DateTime? _lastRefresh;
   Future<void>? _refreshing;
   bool _refreshAgain = false;
+  bool _checkingForUpdates = false;
   Set<String> _firstPageIds = {};
   String? _firstPageCursor;
   final _markingRead = <String>{};
@@ -51,6 +54,7 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     _lastRefresh = null;
     _refreshing = null;
     _refreshAgain = false;
+    _checkingForUpdates = false;
     _firstPageIds = {};
     _firstPageCursor = null;
     _readAllKey = null;
@@ -87,7 +91,14 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
   }
 
   Future<void> checkForUpdates() async {
-    if (state.loading || _markingAll || _markingRead.isNotEmpty) return;
+    if (state.loading ||
+        _markingAll ||
+        _markingRead.isNotEmpty ||
+        _checkingForUpdates) {
+      return;
+    }
+    _checkingForUpdates = true;
+    final session = _sessionGeneration;
     final generation = _generation;
     try {
       final count = await repository.unreadNotificationCount();
@@ -99,6 +110,8 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
       }
     } catch (_) {
       // Keep the last successful snapshot while connectivity is unavailable.
+    } finally {
+      if (session == _sessionGeneration) _checkingForUpdates = false;
     }
   }
 

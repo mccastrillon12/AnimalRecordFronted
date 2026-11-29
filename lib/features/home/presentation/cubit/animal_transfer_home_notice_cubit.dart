@@ -9,11 +9,23 @@ class TransferHomeNoticeCubit extends Cubit<TransferRequest?> {
   final AnimalTransferRepository repository;
   final IncomingTransferPreviewRepository? previewCache;
   bool _loading = false;
+  bool _refreshAgain = false;
 
-  TransferHomeNoticeCubit(this.repository, {this.previewCache}) : super(null);
+  TransferHomeNoticeCubit(this.repository, {this.previewCache})
+    : super(_firstPending(previewCache?.pendingRequests));
 
-  Future<void> refresh() async {
-    if (_loading || isClosed) return;
+  static TransferRequest? _firstPending(TransferPage<TransferRequest>? page) =>
+      page?.items.where((request) => request.status == 'PENDING').firstOrNull;
+
+  Future<void> refresh({bool afterCurrent = false}) async {
+    if (isClosed) return;
+    if (previewCache?.pendingRequests case final cached?) {
+      emit(_firstPending(cached));
+    }
+    if (_loading) {
+      if (afterCurrent) _refreshAgain = true;
+      return;
+    }
     _loading = true;
     try {
       final page = previewCache != null
@@ -26,17 +38,17 @@ class TransferHomeNoticeCubit extends Cubit<TransferRequest?> {
         unawaited(previewCache!.prefetchPending());
       }
       if (!isClosed) {
-        emit(
-          page.items
-              .where((request) => request.status == 'PENDING')
-              .firstOrNull,
-        );
+        emit(_firstPending(previewCache?.pendingRequests ?? page));
       }
     } catch (error) {
       TransferErrorDiagnostics.record(error);
       // Keep the last confirmed value if this refresh cannot reach the server.
     } finally {
       _loading = false;
+    }
+    if (_refreshAgain && !isClosed) {
+      _refreshAgain = false;
+      await refresh();
     }
   }
 }

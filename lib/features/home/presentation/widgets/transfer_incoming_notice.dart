@@ -7,6 +7,7 @@ import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_home_notice_cubit.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/features/home/presentation/navigation/animal_transfer_navigation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -33,6 +34,7 @@ class _TransferIncomingNoticeState extends State<TransferIncomingNotice>
     with WidgetsBindingObserver {
   late final TransferHomeNoticeCubit _cubit;
   Timer? _refreshTimer;
+  StreamSubscription<TransferNotificationsState>? _notificationUpdates;
   bool _foreground = true;
 
   @override
@@ -43,6 +45,21 @@ class _TransferIncomingNoticeState extends State<TransferIncomingNotice>
       widget.repository,
       previewCache: widget.previewCache,
     )..refresh();
+    final notifications = context.read<TransferNotificationsCubit?>();
+    if (notifications != null) {
+      var previousItems = notifications.state.items;
+      _notificationUpdates = notifications.stream.listen((state) {
+        if (identical(previousItems, state.items)) return;
+        final knownIds = {for (final item in previousItems) item.id};
+        previousItems = state.items;
+        if (_foreground &&
+            state.items.any(
+              (item) => item.isIncomingTransfer && !knownIds.contains(item.id),
+            )) {
+          unawaited(_cubit.refresh(afterCurrent: true));
+        }
+      });
+    }
     WidgetsBinding.instance.addObserver(this);
     _refreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (_foreground) _cubit.refresh();
@@ -58,6 +75,7 @@ class _TransferIncomingNoticeState extends State<TransferIncomingNotice>
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    unawaited(_notificationUpdates?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     _cubit.close();
     super.dispose();

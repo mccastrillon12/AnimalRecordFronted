@@ -6,6 +6,7 @@ import 'package:animal_record/core/notifications/domain/push_notifications.dart'
 import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
+import 'package:animal_record/features/home/data/services/incoming_transfer_cache.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
@@ -306,6 +307,7 @@ void main() {
       when(
         () => repository.listNotifications(),
       ).thenAnswer((_) async => const TransferPage([notice], null));
+      final previewCache = IncomingTransferCache(repository);
       when(
         () => repository.getNotification(notice.id),
       ).thenAnswer((_) async => notice);
@@ -371,10 +373,14 @@ void main() {
             home: source != 'campanita'
                 ? TransferPushCoordinator(
                     repository: repository,
+                    previewCache: previewCache,
                     push: push,
                     child: const Scaffold(body: Text('Inicio')),
                   )
-                : AnimalTransferNotificationsScreen(repository: repository),
+                : AnimalTransferNotificationsScreen(
+                    repository: repository,
+                    previewCache: previewCache,
+                  ),
           ),
         ),
       );
@@ -414,6 +420,14 @@ void main() {
       final reject = find.text('Rechazar');
       if (status == 'PENDING') {
         expect(accept, findsWidgets);
+        expect(
+          tester
+              .widget<AnimalTransferDetailScreen>(
+                find.byType(AnimalTransferDetailScreen),
+              )
+              .previewCache,
+          same(previewCache),
+        );
         expect(
           tester
               .widget<OutlinedButton>(
