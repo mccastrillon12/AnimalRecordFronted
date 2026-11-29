@@ -47,6 +47,12 @@ class AnimalCubit extends Cubit<AnimalState> {
 
   List<AnimalEntity> get animals => _animals;
 
+  Future<void> refreshAnimals() async {
+    final ownerId = _currentOwnerId;
+    if (ownerId == null || _ownerLoadInProgress) return;
+    await loadAnimals(ownerId, forceRefresh: true, silent: true);
+  }
+
   Future<void> loadAnimals(
     String ownerId, {
     bool forceRefresh = false,

@@ -13,18 +13,25 @@ import 'package:animal_record/features/home/presentation/widgets/animal_card.dar
 import 'package:animal_record/features/home/presentation/widgets/animal_creation_modal.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_filter_modal.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_list_control_button.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_refresh_header.dart';
 import 'package:animal_record/features/home/presentation/utils/animal_filter_matcher.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/utils/error_display.dart';
+import 'package:animal_record/core/widgets/feedback/empty_state_message.dart';
 import 'package:animal_record/features/shared_files/presentation/shared_file_upload_feedback.dart';
 
 /// Full "Mis Animales" page with search bar, grid/list toggle, filter, and
 /// animals grouped by species (family).
 class MyAnimalsContent extends StatefulWidget {
   final VoidCallback? onUploadCancelled;
+  final GlobalKey<RefreshIndicatorState>? refreshIndicatorKey;
 
-  const MyAnimalsContent({super.key, this.onUploadCancelled});
+  const MyAnimalsContent({
+    super.key,
+    this.onUploadCancelled,
+    this.refreshIndicatorKey,
+  });
 
   @override
   State<MyAnimalsContent> createState() => _MyAnimalsContentState();
@@ -36,6 +43,7 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
   final Set<String> _collapsedFamilies = {};
   final TextEditingController _searchController = TextEditingController();
   String? _searchErrorText;
+  final _localRefreshKey = GlobalKey<RefreshIndicatorState>();
 
   String _currentFilterSex = 'Ambos';
   List<String> _currentFilterFamilies = [];
@@ -112,7 +120,8 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
           grouped['Transferidos e inactivos'] = inactiveAnimals;
         }
 
-        return Stack(
+        final refreshKey = widget.refreshIndicatorKey ?? _localRefreshKey;
+        final content = Stack(
           children: [
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -298,27 +307,39 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
 
                 // Grouped animals
                 Expanded(
-                  child: grouped.isEmpty
-                      ? Center(
-                          child: Text(
-                            'No se encontraron animales',
-                            style: AppTypography.body4.copyWith(
-                              color: AppColors.greyTextos,
+                  child: RefreshIndicator(
+                    key: refreshKey,
+                    color: AppColors.primaryFrances,
+                    onRefresh: context.read<AnimalCubit>().refreshAnimals,
+                    child: CustomScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        if (grouped.isEmpty)
+                          const SliverFillRemaining(
+                            hasScrollBody: false,
+                            child: Center(
+                              child: EmptyStateMessage(
+                                'No se encontraron animales',
+                              ),
+                            ),
+                          )
+                        else
+                          SliverPadding(
+                            padding: const EdgeInsets.only(
+                              left: AppSpacing.l,
+                              right: AppSpacing.l,
+                              bottom: 60,
+                            ),
+                            sliver: SliverList.list(
+                              children: [
+                                for (final entry in grouped.entries)
+                                  _buildGroup(entry.key, entry.value),
+                              ],
                             ),
                           ),
-                        )
-                      : ListView(
-                          padding: const EdgeInsets.only(
-                            left: AppSpacing.l,
-                            right: AppSpacing.l,
-                            bottom: 60, // Space for the FAB
-                          ),
-                          children: grouped.entries
-                              .map(
-                                (entry) => _buildGroup(entry.key, entry.value),
-                              )
-                              .toList(),
-                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -331,6 +352,7 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
             ),
           ],
         );
+        return AnimalRefreshHeader(indicator: refreshKey, child: content);
       },
     );
   }

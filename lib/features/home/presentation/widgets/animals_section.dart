@@ -14,8 +14,9 @@ import 'package:animal_record/core/constants/app_routes.dart';
 
 class AnimalsSection extends StatefulWidget {
   final VoidCallback? onViewAll;
+  final GlobalKey<RefreshIndicatorState>? refreshIndicatorKey;
 
-  const AnimalsSection({super.key, this.onViewAll});
+  const AnimalsSection({super.key, this.onViewAll, this.refreshIndicatorKey});
 
   @override
   State<AnimalsSection> createState() => _AnimalsSectionState();
@@ -89,7 +90,8 @@ class _AnimalsSectionState extends State<AnimalsSection> {
             ? sortedAnimals.sublist(0, 3)
             : sortedAnimals;
 
-        return SingleChildScrollView(
+        final scrollView = SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -143,6 +145,12 @@ class _AnimalsSectionState extends State<AnimalsSection> {
               ],
             ],
           ),
+        );
+        return RefreshIndicator(
+          key: widget.refreshIndicatorKey,
+          color: AppColors.primaryFrances,
+          onRefresh: context.read<AnimalCubit>().refreshAnimals,
+          child: scrollView,
         );
       },
     );

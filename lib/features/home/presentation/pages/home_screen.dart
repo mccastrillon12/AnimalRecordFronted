@@ -15,6 +15,7 @@ import 'package:animal_record/features/home/domain/repositories/animal_transfer_
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_incoming_notice.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_refresh_header.dart';
 import 'package:animal_record/features/shared_files/presentation/cubit/shared_files_cubit.dart';
 import 'package:animal_record/features/shared_files/presentation/shared_file_upload_feedback.dart';
 import 'package:animal_record/features/shared_files/presentation/shared_file_upload_result.dart';
@@ -38,6 +39,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// null = Inicio (home), 'mis_animales' = Mis animales page, etc.
   String? _activeSection;
   bool _isPresentingPendingSharedUpload = false;
+  final _homeRefreshKey = GlobalKey<RefreshIndicatorState>();
+  final _myAnimalsRefreshKey = GlobalKey<RefreshIndicatorState>();
 
   @override
   void initState() {
@@ -164,19 +167,33 @@ class _HomeScreenState extends State<HomeScreen> {
             // Load animals for the authenticated user
             final cubit = context.read<AnimalCubit>();
             cubit.loadAnimals(state.user.id);
+            final header = Column(
+              children: [
+                const UserHeader(),
+                NavigationMenu(
+                  onSectionChanged: _navigateToSection,
+                  activeSection: _activeSection,
+                ),
+                const SizedBox(height: AppSpacing.l),
+              ],
+            );
+            final refreshIndicator = switch (_activeSection) {
+              homeMyAnimalsSection => _myAnimalsRefreshKey,
+              'vaccination_cards' => null,
+              _ => _homeRefreshKey,
+            };
 
             return SafeArea(
               top: false,
               child: Column(
                 children: [
-                  const UserHeader(),
-
-                  NavigationMenu(
-                    onSectionChanged: _navigateToSection,
-                    activeSection: _activeSection,
-                  ),
-
-                  const SizedBox(height: AppSpacing.l),
+                  if (refreshIndicator == null)
+                    header
+                  else
+                    AnimalRefreshHeader(
+                      indicator: refreshIndicator,
+                      child: header,
+                    ),
 
                   Expanded(child: _buildContent(state.user.id)),
                 ],
@@ -193,6 +210,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case homeMyAnimalsSection:
         return MyAnimalsContent(
           onUploadCancelled: _handleExternalUploadCancelled,
+          refreshIndicatorKey: _myAnimalsRefreshKey,
         );
       case 'vaccination_cards':
         return const VaccinationCardsContent();
@@ -200,15 +218,19 @@ class _HomeScreenState extends State<HomeScreen> {
         // Home / Inicio
         return Column(
           children: [
-            TransferIncomingNotice(
-              key: ValueKey(userId),
-              repository: sl<AnimalTransferRepository>(),
-              previewCache: sl<IncomingTransferPreviewRepository>(),
-              accountId: userId,
+            AnimalRefreshHeader(
+              indicator: _homeRefreshKey,
+              child: TransferIncomingNotice(
+                key: ValueKey(userId),
+                repository: sl<AnimalTransferRepository>(),
+                previewCache: sl<IncomingTransferPreviewRepository>(),
+                accountId: userId,
+              ),
             ),
             Expanded(
               child: AnimalsSection(
                 onViewAll: () => _navigateToSection(homeMyAnimalsSection),
+                refreshIndicatorKey: _homeRefreshKey,
               ),
             ),
           ],

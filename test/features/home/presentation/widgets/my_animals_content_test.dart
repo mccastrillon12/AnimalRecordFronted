@@ -16,6 +16,8 @@ import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart
 import 'package:animal_record/features/home/presentation/cubit/animal_state.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_list_control_button.dart';
 import 'package:animal_record/features/home/presentation/widgets/my_animals_content.dart';
+import 'package:animal_record/features/home/presentation/widgets/animals_section.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_refresh_header.dart';
 import 'package:animal_record/features/medical_documents/presentation/cubit/medical_document_flow_cubit.dart';
 import 'package:animal_record/features/medical_documents/presentation/cubit/medical_document_flow_state.dart';
 import 'package:animal_record/features/shared_files/presentation/cubit/shared_files_cubit.dart';
@@ -38,6 +40,80 @@ class _MockMedicalDocumentFlowCubit extends Mock
     implements MedicalDocumentFlowCubit {}
 
 void main() {
+  for (final isHome in [true, false]) {
+    testWidgets(
+      'actualiza al deslizar desde el encabezado (${isHome ? 'Inicio' : 'Mis animales'})',
+      (tester) async {
+        final cubit = _MockAnimalCubit();
+        when(() => cubit.state).thenReturn(const AnimalsLoaded([]));
+        when(() => cubit.stream).thenAnswer((_) => const Stream.empty());
+        when(() => cubit.refreshAnimals()).thenAnswer((_) async {});
+        final indicator = GlobalKey<RefreshIndicatorState>();
+        final content = isHome
+            ? Column(
+                children: [
+                  AnimalRefreshHeader(
+                    indicator: indicator,
+                    child: const SizedBox(
+                      height: 110,
+                      child: Center(child: Text('Inicio')),
+                    ),
+                  ),
+                  Expanded(
+                    child: AnimalsSection(refreshIndicatorKey: indicator),
+                  ),
+                ],
+              )
+            : MyAnimalsContent(refreshIndicatorKey: indicator);
+        await tester.pumpWidget(
+          BlocProvider<AnimalCubit>.value(
+            value: cubit,
+            child: MaterialApp(home: Scaffold(body: content)),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final heading = find.text(isHome ? 'Inicio' : 'Mis animales');
+        await tester.drag(heading, const Offset(0, 20));
+        await tester.pumpAndSettle();
+        verifyNever(() => cubit.refreshAnimals());
+        await tester.drag(heading, const Offset(0, 150));
+        await tester.pumpAndSettle();
+        verify(() => cubit.refreshAnimals()).called(1);
+      },
+    );
+  }
+
+  for (final (screen, content) in [
+    ('Inicio', const AnimalsSection()),
+    ('Mis animales', const MyAnimalsContent()),
+  ]) {
+    testWidgets('actualiza $screen al deslizar aunque la lista esté vacía', (
+      tester,
+    ) async {
+      final cubit = _MockAnimalCubit();
+      when(() => cubit.state).thenReturn(const AnimalsLoaded([]));
+      when(() => cubit.stream).thenAnswer((_) => const Stream.empty());
+      when(() => cubit.refreshAnimals()).thenAnswer((_) async {});
+      await tester.pumpWidget(
+        BlocProvider<AnimalCubit>.value(
+          value: cubit,
+          child: MaterialApp(home: Scaffold(body: content)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final scrollable = find.descendant(
+        of: find.byType(RefreshIndicator),
+        matching: find.byType(Scrollable),
+      );
+      await tester.drag(scrollable, const Offset(0, 300));
+      await tester.pumpAndSettle();
+
+      verify(() => cubit.refreshAnimals()).called(1);
+    });
+  }
+
   testWidgets(
     'agrupa transferidos con inactivos y deja las etiquetas solo en lista',
     (tester) async {
