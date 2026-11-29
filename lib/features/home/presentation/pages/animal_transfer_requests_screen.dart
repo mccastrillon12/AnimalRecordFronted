@@ -3,6 +3,7 @@ import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/injection_container.dart';
 import 'package:animal_record/core/utils/error_display.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/feedback/app_loading_overlay.dart';
 import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
@@ -21,6 +22,7 @@ import 'package:animal_record/features/home/presentation/navigation/home_section
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_history_screen.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_acceptance_view.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_status_label.dart';
+import 'package:animal_record/features/home/presentation/utils/transfer_partial_result_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
@@ -184,9 +186,11 @@ class _RequestsListBody extends StatelessWidget {
                     for (final request in state.requests)
                       ListTile(
                         title: Text(
-                          state.direction == 'INCOMING'
-                              ? request.senderName
-                              : request.recipientName,
+                          StringFormatters.formatName(
+                            state.direction == 'INCOMING'
+                                ? request.senderName
+                                : request.recipientName,
+                          ),
                         ),
                         subtitle: Text(
                           '${request.animalCount} animal(es) · '
@@ -295,6 +299,8 @@ class _DetailBodyState extends State<_DetailBody> {
   );
   TransferDetailState? _decisionBackground;
   bool? _singleAnimalDecision;
+  int? _submittedAcceptedCount;
+  int? _submittedAnimalCount;
   String? _rejectionSender;
   bool _isFinishingDecision = false;
 
@@ -345,6 +351,11 @@ class _DetailBodyState extends State<_DetailBody> {
   ) async {
     if (state.submittingDecision) {
       _singleAnimalDecision = state.hasSingleAnimal;
+      _submittedAcceptedCount = state.submittedAcceptedCount;
+      _submittedAnimalCount = state.items
+          .map((item) => item.animalId)
+          .toSet()
+          .length;
       _loadingOverlay.show(context);
       return;
     }
@@ -371,7 +382,9 @@ class _DetailBodyState extends State<_DetailBody> {
       ErrorDisplay.showError(context, error);
       return;
     }
-    final sender = _rejectionSender ?? state.request?.senderName.trim();
+    final sender =
+        _rejectionSender ??
+        StringFormatters.formatName(state.request?.senderName ?? '');
     final received = status == 'ACCEPTED' || status == 'PARTIALLY_ACCEPTED';
     final rejected = status == 'REJECTED' || status == 'PARTIALLY_ACCEPTED';
     if (rejected || received) {
@@ -399,22 +412,25 @@ class _DetailBodyState extends State<_DetailBody> {
             ? const {homeInitialSectionArgument: homeMyAnimalsSection}
             : null,
       );
-      final messages = [
-        if (rejected)
+      final message = switch (status) {
+        'PARTIALLY_ACCEPTED' =>
+          '${recipientPartialTransferTitle(_submittedAcceptedCount, _submittedAnimalCount, sender)} '
+              '$recipientPartialTransferBody',
+        'REJECTED' =>
           'Los animales han sido rechazados. '
-              '${sender?.isNotEmpty == true ? 'El usuario $sender' : 'El remitente'} '
+              '${sender.isNotEmpty ? 'El usuario $sender' : 'El remitente'} '
               'será notificado.',
-        if (received)
-          singleAnimal
-              ? 'Los animales han sido recibidos exitosamente. Visualícelos en la '
-                    'sección “Mis animales”'
-              : 'Los animales seleccionados han sido recibidos exitosamente. '
-                    'Visualícelos en la sección “Mis animales”',
-      ];
+        _ when singleAnimal =>
+          'Los animales han sido recibidos exitosamente. Visualícelos en la '
+              'sección “Mis animales”',
+        _ =>
+          'Los animales seleccionados han sido recibidos exitosamente. '
+              'Visualícelos en la sección “Mis animales”',
+      };
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final overlay = navigator.overlay;
         if (overlay != null && overlay.mounted) {
-          ErrorDisplay.showSuccessesOnOverlay(overlay, messages);
+          ErrorDisplay.showSuccessOnOverlay(overlay, message);
         }
       });
     } else {
@@ -432,7 +448,9 @@ class _DetailBodyState extends State<_DetailBody> {
     bool acceptOthers = false,
   }) async {
     final cubit = context.read<TransferDetailCubit>();
-    final sender = cubit.state.request?.senderName.trim() ?? '';
+    final sender = StringFormatters.formatName(
+      cubit.state.request?.senderName ?? '',
+    );
     final version = cubit.state.request?.version;
     final List<TransferReason> reasons;
     try {

@@ -20,6 +20,7 @@ class ModalPageLayout extends StatelessWidget {
   final List<Widget>? headerChildren;
   final Widget? bottomChild;
   final EdgeInsetsGeometry? bottomPadding;
+  final bool showBottomActionWhenUnobstructed;
 
   /// Si es true, el scroll solo se habilita cuando el teclado está visible.
   final bool scrollOnlyWithKeyboard;
@@ -50,6 +51,7 @@ class ModalPageLayout extends StatelessWidget {
     this.headerChildren,
     this.bottomChild,
     this.bottomPadding,
+    this.showBottomActionWhenUnobstructed = false,
     this.scrollOnlyWithKeyboard = false,
     this.titleStyle,
     this.titlePadding,
@@ -166,6 +168,8 @@ class ModalPageLayout extends StatelessWidget {
                         FixedBottomActionLayout(
                           padding: bottomPadding,
                           bottomChild: bottomChild!,
+                          showBottomActionWhenUnobstructed:
+                              showBottomActionWhenUnobstructed,
                           child: LayoutBuilder(
                             builder: (context, viewportConstraints) {
                               Widget content = SizedBox(

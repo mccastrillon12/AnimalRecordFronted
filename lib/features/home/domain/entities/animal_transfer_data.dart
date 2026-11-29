@@ -233,11 +233,13 @@ class HistoricalEntry extends Equatable {
 
 class NotificationItem extends Equatable {
   static const transferReceived = 'ANIMAL_TRANSFER_RECEIVED';
+  static const recipientMixedResult = 'ANIMAL_TRANSFER_RECIPIENT_MIXED_RESULT';
 
   bool get changesOwnedAnimals => switch (type) {
     'ANIMAL_TRANSFER_ACCEPTED' ||
     'ANIMAL_TRANSFER_REJECTED' ||
     'ANIMAL_TRANSFER_MIXED_RESULT' ||
+    recipientMixedResult ||
     'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED' => true,
     _ => false,
   };
@@ -257,6 +259,7 @@ class NotificationItem extends Equatable {
     transferReceived,
     'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED',
     'ANIMAL_TRANSFER_RECIPIENT_REJECTED',
+    recipientMixedResult,
     'TRANSFER_REQUEST_RECEIVED',
   }.contains(type);
   const NotificationItem({

@@ -1,6 +1,7 @@
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/features/auth/presentation/widgets/id_selector.dart';
@@ -26,7 +27,9 @@ class TransferRecipientConfirmationForm extends StatelessWidget {
   Widget build(BuildContext context) {
     final recipient = state.selectedRecipient;
     if (recipient == null) return const SizedBox.shrink();
-    final firstName = recipient.name.trim().split(RegExp(r'\s+')).first;
+    final firstName = StringFormatters.formatName(
+      recipient.name,
+    ).split(' ').first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:animal_record/core/theme/app_spacing.dart';
 
 class FixedBottomActionLayout extends StatelessWidget {
   final Widget child;
@@ -9,6 +8,7 @@ class FixedBottomActionLayout extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
 
   final double bottomSpacing;
+  final bool showBottomActionWhenUnobstructed;
 
   const FixedBottomActionLayout({
     super.key,
@@ -16,21 +16,30 @@ class FixedBottomActionLayout extends StatelessWidget {
     required this.bottomChild,
     this.padding,
     this.bottomSpacing = 20.0,
+    this.showBottomActionWhenUnobstructed = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    // The action can return while the remaining keyboard inset fits in its gap.
+    final showBottomAction =
+        bottomInset == 0 ||
+        (showBottomActionWhenUnobstructed &&
+            bottomInset <=
+                bottomSpacing + MediaQuery.paddingOf(context).bottom);
 
     return Column(
       children: [
         Expanded(
           child: Padding(
-            padding: EdgeInsets.only(bottom: bottomInset > 0 ? bottomInset : 0),
+            padding: EdgeInsets.only(
+              bottom: showBottomAction ? 0 : bottomInset,
+            ),
             child: child,
           ),
         ),
-        if (bottomInset == 0) ...[
+        if (showBottomAction) ...[
           Padding(
             padding:
                 padding ??

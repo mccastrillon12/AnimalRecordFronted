@@ -10,12 +10,13 @@ La bandeja de la campanita muestra los avisos de transferencia del usuario, con 
 | Solicitud creada | Receptor | `ANIMAL_TRANSFER_RECEIVED` | ¡Te acaban de transferir 1 animal! Acéptalo y hazle seguimiento a su información. | Sí |
 | Aceptación total | Emisor | `ANIMAL_TRANSFER_ACCEPTED` | Bárbara James ha aceptado la transferencia. | |
 | Rechazo total | Emisor | `ANIMAL_TRANSFER_REJECTED` | Bárbara James ha rechazado la transferencia de 1 animal. Volverás a visualizarlo en «Mis animales». | |
-| Aceptación confirmada | Receptor | `ANIMAL_TRANSFER_RECIPIENT_ACCEPTED` | Aceptaste la transferencia de 1 animal de Bárbara James. Puedes visualizarlo en «Mis animales». | |
-| Rechazo confirmado | Receptor | `ANIMAL_TRANSFER_RECIPIENT_REJECTED` | Rechazaste la transferencia de 1 animal de Bárbara James. | |
-| Decisión con aceptados y rechazados | Emisor | `ANIMAL_TRANSFER_MIXED_RESULT` | Bárbara aceptó 3 de 5 animales. Volverás a visualizar los rechazados en «Mis animales». | |
+| Aceptación total | Receptor | `ANIMAL_TRANSFER_RECIPIENT_ACCEPTED` | Aceptaste la transferencia de 1 animal de Bárbara James. Puedes visualizarlo en «Mis animales». | |
+| Rechazo total | Receptor | `ANIMAL_TRANSFER_RECIPIENT_REJECTED` | Rechazaste la transferencia de 1 animal de Bárbara James. | |
+| Decisión con aceptados y rechazados | Emisor | `ANIMAL_TRANSFER_MIXED_RESULT` | Bárbara aceptó [3/5] animales. Volverás a visualizar los rechazados en «Mis animales». | |
+| Decisión con aceptados y rechazados | Receptor | `ANIMAL_TRANSFER_RECIPIENT_MIXED_RESULT` | Aceptaste [3/5] animales de Uberney. Consulta los animales aceptados en «Mis animales». | |
 | Solicitud vencida | Emisor | `ANIMAL_TRANSFER_EXPIRED` | El tiempo de la transferencia expiró. | |
 
-En una decisión mixta, el emisor recibe el resumen de la imagen. El receptor recibe las confirmaciones de sus dos grupos, con el conteo de cada uno. Los avisos apuntan a la misma solicitud y tienen ID y lectura independientes. Generar únicamente los resultados que correspondan. Emitir la aceptación y el resumen tras confirmar el traspaso, no durante `PROCESSING`. Usar el estado confirmado para respaldar cualquier mensaje sobre volver a ver animales.
+Para `PARTIALLY_ACCEPTED`, guardar un solo resumen por destinatario, con la cantidad aceptada sobre el total de la solicitud, el nombre de la contraparte y los `itemIds` de la decisión. Enviar la primera oración como `title` y la segunda como `text`. Cada destinatario tiene su propio ID de aviso y estado de lectura. Reservar los eventos de aceptación y rechazo por separado para `ACCEPTED` y `REJECTED`, respectivamente. Generar los resúmenes tras confirmar el traspaso. Probar que reintentar la decisión conserva el mismo aviso y que cada resumen pendiente aporta exactamente una unidad al contador de su destinatario. Para unificar también el contador del historial, migrar los pares antiguos a un resumen por receptor y conservarlo sin leer si cualquiera de los avisos originales estaba sin leer.
 
 ## 2. Registrar la instalación
 

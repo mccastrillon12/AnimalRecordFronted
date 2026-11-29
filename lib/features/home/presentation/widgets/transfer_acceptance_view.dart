@@ -3,6 +3,7 @@ import 'package:animal_record/core/theme/app_borders.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/widgets/buttons/app_back_button.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
@@ -116,7 +117,7 @@ class TransferAcceptanceView extends StatelessWidget {
                       TextSpan(
                         text: transfer.senderName.isEmpty
                             ? 'remitente'
-                            : transfer.senderName,
+                            : StringFormatters.formatName(transfer.senderName),
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                       TextSpan(
@@ -362,15 +363,14 @@ class _TransferCheckbox extends StatelessWidget {
               ),
             ),
             side: WidgetStateBorderSide.resolveWith(
-              (states) => states.contains(WidgetState.selected)
-                  ? const BorderSide(
-                      color: AppColors.primaryFrances,
-                      width: 1 / scale,
-                    )
-                  : const BorderSide(
-                      color: AppColors.greyBordes,
-                      width: 1 / scale,
-                    ),
+              (states) => BorderSide(
+                color:
+                    states.contains(WidgetState.selected) &&
+                        !states.contains(WidgetState.disabled)
+                    ? AppColors.primaryFrances
+                    : AppColors.greyBordes,
+                width: 1 / scale,
+              ),
             ),
           ),
         ),

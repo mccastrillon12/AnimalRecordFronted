@@ -1,4 +1,5 @@
 import 'package:animal_record/core/theme/app_spacing.dart';
+import 'package:animal_record/features/auth/presentation/widgets/id_selector.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_recipient.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
@@ -15,7 +16,7 @@ class _Repository extends Mock implements AnimalTransferRepository {}
 void main() {
   for (final resultsAlreadyVisible in [true, false]) {
     testWidgets(
-      'mantiene la primera coincidencia sobre el teclado (resultados previos: $resultsAlreadyVisible)',
+      'muestra resultados con teclado y recupera las acciones en ambos pasos (resultados previos: $resultsAlreadyVisible)',
       (tester) async {
         const size = Size(390, 740);
         const keyboard = 310.0;
@@ -25,11 +26,14 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetViewInsets);
         final repository = _Repository();
+        when(() => repository.getReasons()).thenAnswer(
+          (_) async => const [TransferReason(code: 'SALE', name: 'Venta')],
+        );
         when(() => repository.searchRecipients('Barb')).thenAnswer(
           (_) async => const TransferPage([
             AnimalTransferRecipient(
               id: 'recipient',
-              name: 'Bárbara James',
+              name: 'bárbara JAMES',
               identificationNumber: '1234567',
               identificationType: 'CC',
             ),
@@ -57,6 +61,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final search = find.byKey(const Key('transfer-recipient-search'));
+        final select = find.byKey(const Key('transfer-select-recipient'));
         await tester.ensureVisible(search);
         await tester.showKeyboard(search);
         tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
@@ -68,6 +73,7 @@ void main() {
         }
 
         final match = find.byKey(const Key('transfer-recipient-recipient'));
+        expect(find.text('Bárbara James'), findsOneWidget);
         expect(
           tester.getBottomLeft(match).dy,
           lessThanOrEqualTo(size.height - keyboard),
@@ -75,17 +81,52 @@ void main() {
         expect(match.hitTestable(), findsOneWidget);
         expect(search.hitTestable(), findsOneWidget);
         expect(tester.widget<TextField>(search).focusNode?.hasFocus, isTrue);
+        expect(select, findsNothing);
 
         tester.widget<TextField>(search).focusNode!.unfocus();
-        tester.view.resetViewInsets();
-        await tester.pumpAndSettle();
+        tester.view.viewInsets = const FakeViewPadding(bottom: 12);
+        await tester.pump();
+        expect(select.hitTestable(), findsOneWidget);
 
-        final select = find.byKey(const Key('transfer-select-recipient'));
+        tester.view.resetViewInsets();
+        await tester.pump();
+
         final searchScroll = find.byType(SingleChildScrollView).first;
         expect(
           tester.getTopLeft(select).dy - tester.getBottomLeft(searchScroll).dy,
           AppSpacing.l,
         );
+
+        cubit.selectRecipient(cubit.state.results.single);
+        cubit.confirmRecipient();
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Solicita a Bárbara', findRichText: true),
+          findsOneWidget,
+        );
+        final identification = find.descendant(
+          of: find.byType(IdSelector),
+          matching: find.byType(TextFormField),
+        );
+        final confirm = find.byKey(const Key('transfer-confirm'));
+        await tester.ensureVisible(identification);
+        await tester.showKeyboard(identification);
+        tester.view.viewInsets = const FakeViewPadding(bottom: keyboard);
+        await tester.pumpAndSettle();
+        expect(confirm, findsNothing);
+        await tester.enterText(identification, '1234567');
+        cubit.selectTransferReason('SALE');
+        expect(cubit.state.canTransfer, isTrue);
+
+        // The keyboard can dismiss while the input keeps focus.
+        tester.view.viewInsets = const FakeViewPadding(bottom: 12);
+        await tester.pump();
+        expect(confirm.hitTestable(), findsOneWidget);
+        final position = tester.getTopLeft(confirm);
+
+        tester.view.resetViewInsets();
+        await tester.pump();
+        expect(tester.getTopLeft(confirm), position);
       },
     );
   }
