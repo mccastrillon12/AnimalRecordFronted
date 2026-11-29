@@ -33,7 +33,7 @@ void main() {
           (_) async => const TransferPage([
             AnimalTransferRecipient(
               id: 'recipient',
-              name: 'Bárbara James',
+              name: 'bárbara JAMES',
               identificationNumber: '1234567',
               identificationType: 'CC',
             ),
@@ -73,6 +73,7 @@ void main() {
         }
 
         final match = find.byKey(const Key('transfer-recipient-recipient'));
+        expect(find.text('Bárbara James'), findsOneWidget);
         expect(
           tester.getBottomLeft(match).dy,
           lessThanOrEqualTo(size.height - keyboard),
@@ -99,6 +100,10 @@ void main() {
         cubit.selectRecipient(cubit.state.results.single);
         cubit.confirmRecipient();
         await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Solicita a Bárbara', findRichText: true),
+          findsOneWidget,
+        );
         final identification = find.descendant(
           of: find.byType(IdSelector),
           matching: find.byType(TextFormField),

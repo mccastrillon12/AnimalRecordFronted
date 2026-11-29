@@ -1,6 +1,8 @@
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 import 'dart:async';
 
+import 'package:animal_record/core/utils/string_formatters.dart';
+
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -405,6 +407,7 @@ class _RecipientTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final name = StringFormatters.formatName(recipient.name);
     return Semantics(
       selected: selected,
       button: onTap != null,
@@ -419,7 +422,7 @@ class _RecipientTile extends StatelessWidget {
             child: Row(
               children: [
                 AppUserAvatar(
-                  name: recipient.name,
+                  name: name,
                   imageUrl: recipient.imageUrl,
                   size: 32,
                   borderRadius: 4,
@@ -431,7 +434,7 @@ class _RecipientTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        recipient.name,
+                        name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTypography.body3,

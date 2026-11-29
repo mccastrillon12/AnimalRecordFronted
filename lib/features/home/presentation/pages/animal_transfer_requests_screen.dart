@@ -3,6 +3,7 @@ import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/injection_container.dart';
 import 'package:animal_record/core/utils/error_display.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/feedback/app_loading_overlay.dart';
 import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
@@ -185,9 +186,11 @@ class _RequestsListBody extends StatelessWidget {
                     for (final request in state.requests)
                       ListTile(
                         title: Text(
-                          state.direction == 'INCOMING'
-                              ? request.senderName
-                              : request.recipientName,
+                          StringFormatters.formatName(
+                            state.direction == 'INCOMING'
+                                ? request.senderName
+                                : request.recipientName,
+                          ),
                         ),
                         subtitle: Text(
                           '${request.animalCount} animal(es) · '
@@ -379,7 +382,9 @@ class _DetailBodyState extends State<_DetailBody> {
       ErrorDisplay.showError(context, error);
       return;
     }
-    final sender = _rejectionSender ?? state.request?.senderName.trim();
+    final sender =
+        _rejectionSender ??
+        StringFormatters.formatName(state.request?.senderName ?? '');
     final received = status == 'ACCEPTED' || status == 'PARTIALLY_ACCEPTED';
     final rejected = status == 'REJECTED' || status == 'PARTIALLY_ACCEPTED';
     if (rejected || received) {
@@ -413,7 +418,7 @@ class _DetailBodyState extends State<_DetailBody> {
               '$recipientPartialTransferBody',
         'REJECTED' =>
           'Los animales han sido rechazados. '
-              '${sender?.isNotEmpty == true ? 'El usuario $sender' : 'El remitente'} '
+              '${sender.isNotEmpty ? 'El usuario $sender' : 'El remitente'} '
               'será notificado.',
         _ when singleAnimal =>
           'Los animales han sido recibidos exitosamente. Visualícelos en la '
@@ -443,7 +448,9 @@ class _DetailBodyState extends State<_DetailBody> {
     bool acceptOthers = false,
   }) async {
     final cubit = context.read<TransferDetailCubit>();
-    final sender = cubit.state.request?.senderName.trim() ?? '';
+    final sender = StringFormatters.formatName(
+      cubit.state.request?.senderName ?? '',
+    );
     final version = cubit.state.request?.version;
     final List<TransferReason> reasons;
     try {

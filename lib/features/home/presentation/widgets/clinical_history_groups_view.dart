@@ -1,4 +1,5 @@
 import 'package:animal_record/core/constants/app_icons.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_borders.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
@@ -752,10 +753,11 @@ List<ClinicalHistoryGroup> _groups(
         final sorted = [...group.documents]..sort(_compareByDocumentDate);
         final isCurrentUser =
             currentUserId != null && group.uploaderId == currentUserId;
+        final name = isCurrentUser ? currentUserName : group.uploaderName;
         return ClinicalHistoryGroup(
-          name: isCurrentUser
-              ? currentUserName
-              : group.uploaderName ?? 'Responsable no disponible',
+          name: name == null
+              ? 'Responsable no disponible'
+              : StringFormatters.formatName(name),
           clinic: '',
           profilePicture: isCurrentUser ? currentUserPicture : null,
           isCurrentUser: isCurrentUser,

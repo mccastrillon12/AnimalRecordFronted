@@ -282,7 +282,7 @@ void main() {
       status: 'PENDING',
       version: 1,
       recipientName: 'Receptor',
-      senderName: 'John Doe',
+      senderName: 'john DOE',
       animalCount: 3,
     );
     const accepted = TransferRequest(
@@ -290,7 +290,7 @@ void main() {
       status: 'PARTIALLY_ACCEPTED',
       version: 2,
       recipientName: 'Receptor',
-      senderName: 'John Doe',
+      senderName: 'john DOE',
       animalCount: 3,
     );
     const items = [
@@ -318,6 +318,7 @@ void main() {
     ];
     final repository = _TransferRepository();
     var detail = const TransferDetail(pending, TransferPage(items, null));
+    final decision = Completer<TransferRequest>();
     when(
       () => repository.getDetail(pending.id),
     ).thenAnswer((_) async => detail);
@@ -334,8 +335,9 @@ void main() {
         rejectionComment: 'No puedo recibir a este animal.',
       ),
     ).thenAnswer((_) async {
+      final result = await decision.future;
       detail = const TransferDetail(accepted, TransferPage(items, null));
-      return accepted;
+      return result;
     });
 
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -360,6 +362,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(
+      find.textContaining('El usuario John Doe', findRichText: true),
+      findsOneWidget,
+    );
     expect(find.text('Animales a transferir (3)'), findsOneWidget);
     expect(find.byType(TransferAnimalSummaryRow), findsNWidgets(3));
     expect(find.text('Aceptar todo'), findsOneWidget);
@@ -501,6 +507,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<ElevatedButton>(yes).onPressed, isNotNull);
     await tester.tap(yes);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    final selected = tester
+        .widgetList<Checkbox>(find.byType(Checkbox))
+        .singleWhere((checkbox) => checkbox.value == true);
+    expect(selected.onChanged, isNull);
+    expect(
+      WidgetStateProperty.resolveAs(selected.side, {
+        WidgetState.selected,
+        WidgetState.disabled,
+      })?.color,
+      AppColors.greyBordes,
+    );
+    decision.complete(accepted);
     await tester.pumpAndSettle();
     expect(find.text('Mis animales'), findsOneWidget);
     expect(

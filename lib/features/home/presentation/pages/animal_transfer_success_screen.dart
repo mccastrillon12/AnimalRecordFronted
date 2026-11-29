@@ -1,6 +1,7 @@
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/core/widgets/layout/fixed_bottom_action_layout.dart';
 import 'package:flutter/material.dart';
@@ -90,7 +91,9 @@ class AnimalTransferSuccessScreen extends StatelessWidget {
                               ),
                               children: [
                                 TextSpan(
-                                  text: recipientName,
+                                  text: StringFormatters.formatName(
+                                    recipientName,
+                                  ),
                                   style: AppTypography.body1.copyWith(
                                     color: AppColors.white,
                                   ),

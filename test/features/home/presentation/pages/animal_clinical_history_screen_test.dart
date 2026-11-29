@@ -239,11 +239,16 @@ void main() {
       documentDate: 'January 25, 2026',
       issuer: {'name': 'Marc Doe', 'clinic': 'Clínica Punto Vet'},
     );
+    const veterinarian = MedicalDocumentUploader(
+      id: 'vet-1',
+      name: 'barbara JAMES',
+    );
     const documents = [
       MedicalDocumentEntity(
         id: 'history-1',
         animalIds: ['animal-1'],
         originalFileName: 'history-1.pdf',
+        uploadedBy: veterinarian,
         mimeType: 'application/pdf',
         fileSize: 100,
         status: MedicalDocumentStatus.accepted,
@@ -255,6 +260,7 @@ void main() {
         id: 'history-2',
         animalIds: ['animal-1'],
         originalFileName: 'history-2.pdf',
+        uploadedBy: veterinarian,
         mimeType: 'application/pdf',
         fileSize: 100,
         status: MedicalDocumentStatus.accepted,
@@ -326,7 +332,7 @@ void main() {
     await tester.tapAt(tester.getTopLeft(groupCard) + const Offset(12, 12));
     await tester.pumpAndSettle();
 
-    expect(find.text('Subidas por mí'), findsOneWidget);
+    expect(find.text('Barbara James', findRichText: true), findsOneWidget);
     expect(find.text('Historia clínica 1'), findsOneWidget);
     expect(find.text('Historia clínica 2'), findsOneWidget);
     expect(find.text('Descargar todo'), findsOneWidget);
