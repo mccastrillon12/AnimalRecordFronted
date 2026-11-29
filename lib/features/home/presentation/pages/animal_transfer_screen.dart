@@ -228,6 +228,7 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
                     ),
                   ),
                   bottomSafeAreaColor: AppColors.white,
+                  showBottomActionWhenUnobstructed: true,
                   scrollController: _scrollController,
                   onClose: _cancel,
                   headerChildren: [

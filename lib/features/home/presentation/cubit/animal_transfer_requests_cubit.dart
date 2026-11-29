@@ -143,6 +143,7 @@ class TransferDetailState {
   final String? error;
   final bool canRetryDecision;
   final bool submittingDecision;
+  final int? submittedAcceptedCount;
   const TransferDetailState({
     this.request,
     this.items = const [],
@@ -152,6 +153,7 @@ class TransferDetailState {
     this.error,
     this.canRetryDecision = false,
     this.submittingDecision = false,
+    this.submittedAcceptedCount,
   });
 
   bool get hasSingleAnimal =>
@@ -638,6 +640,7 @@ class TransferDetailCubit extends Cubit<TransferDetailState> {
         selectedAnimalIds: state.selectedAnimalIds,
         loading: true,
         submittingDecision: true,
+        submittedAcceptedCount: intent.acceptedAnimalIds.length,
       ),
     );
     try {

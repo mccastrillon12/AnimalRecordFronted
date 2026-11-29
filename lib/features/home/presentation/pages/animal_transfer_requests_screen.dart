@@ -21,6 +21,7 @@ import 'package:animal_record/features/home/presentation/navigation/home_section
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_history_screen.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_acceptance_view.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_status_label.dart';
+import 'package:animal_record/features/home/presentation/utils/transfer_partial_result_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
@@ -295,6 +296,8 @@ class _DetailBodyState extends State<_DetailBody> {
   );
   TransferDetailState? _decisionBackground;
   bool? _singleAnimalDecision;
+  int? _submittedAcceptedCount;
+  int? _submittedAnimalCount;
   String? _rejectionSender;
   bool _isFinishingDecision = false;
 
@@ -345,6 +348,11 @@ class _DetailBodyState extends State<_DetailBody> {
   ) async {
     if (state.submittingDecision) {
       _singleAnimalDecision = state.hasSingleAnimal;
+      _submittedAcceptedCount = state.submittedAcceptedCount;
+      _submittedAnimalCount = state.items
+          .map((item) => item.animalId)
+          .toSet()
+          .length;
       _loadingOverlay.show(context);
       return;
     }
@@ -399,22 +407,25 @@ class _DetailBodyState extends State<_DetailBody> {
             ? const {homeInitialSectionArgument: homeMyAnimalsSection}
             : null,
       );
-      final messages = [
-        if (rejected)
+      final message = switch (status) {
+        'PARTIALLY_ACCEPTED' =>
+          '${recipientPartialTransferTitle(_submittedAcceptedCount, _submittedAnimalCount, sender)} '
+              '$recipientPartialTransferBody',
+        'REJECTED' =>
           'Los animales han sido rechazados. '
               '${sender?.isNotEmpty == true ? 'El usuario $sender' : 'El remitente'} '
               'será notificado.',
-        if (received)
-          singleAnimal
-              ? 'Los animales han sido recibidos exitosamente. Visualícelos en la '
-                    'sección “Mis animales”'
-              : 'Los animales seleccionados han sido recibidos exitosamente. '
-                    'Visualícelos en la sección “Mis animales”',
-      ];
+        _ when singleAnimal =>
+          'Los animales han sido recibidos exitosamente. Visualícelos en la '
+              'sección “Mis animales”',
+        _ =>
+          'Los animales seleccionados han sido recibidos exitosamente. '
+              'Visualícelos en la sección “Mis animales”',
+      };
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final overlay = navigator.overlay;
         if (overlay != null && overlay.mounted) {
-          ErrorDisplay.showSuccessesOnOverlay(overlay, messages);
+          ErrorDisplay.showSuccessOnOverlay(overlay, message);
         }
       });
     } else {

@@ -18,6 +18,7 @@ import 'package:animal_record/features/home/domain/repositories/incoming_transfe
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
+import 'package:animal_record/features/home/presentation/utils/transfer_partial_result_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -132,14 +133,21 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     if (mounted && _sameAccount) unawaited(_cubit.refresh());
   }
 
-  Future<void> _open(NotificationItem item) async {
+  Future<void> _markRead(Iterable<String> ids) async {
+    for (final id in ids) {
+      if (!mounted || !_sameAccount) return;
+      await _cubit.markRead(id);
+    }
+  }
+
+  Future<void> _open(NotificationItem item, List<String> unreadIds) async {
     if (_opening || !_sameAccount) return;
     _opening = true;
     final sentPending = item.type == 'ANIMAL_TRANSFER_PENDING';
     final sentExpired = item.type == 'ANIMAL_TRANSFER_EXPIRED';
     if (!item.isTransferInvitation && !sentPending && !sentExpired) {
       try {
-        if (item.readAt == null) await _cubit.markRead(item.id);
+        await _markRead(unreadIds);
       } finally {
         _opening = false;
       }
@@ -333,13 +341,17 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                                       child: const Text('Actualizar'),
                                     ),
                                   ),
-                                for (final item in state.items) ...[
+                                for (final row in _notificationRows(
+                                  state.items,
+                                )) ...[
                                   _NotificationRow(
-                                    item: item,
-                                    onOpen: () => _open(item),
+                                    item: row.item,
+                                    onOpen: () =>
+                                        _open(row.item, row.unreadIds),
                                     onRead:
-                                        item.readAt == null && !state.loading
-                                        ? () => _cubit.markRead(item.id)
+                                        row.unreadIds.isNotEmpty &&
+                                            !state.loading
+                                        ? () => _markRead(row.unreadIds)
                                         : null,
                                   ),
                                   const Divider(height: 1),
@@ -360,6 +372,91 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                 ],
               ),
             ),
+    );
+  }
+}
+
+const _recipientAccepted = 'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED';
+const _recipientRejected = 'ANIMAL_TRANSFER_RECIPIENT_REJECTED';
+const _recipientOutcomeTypes = {
+  _recipientAccepted,
+  _recipientRejected,
+  NotificationItem.recipientMixedResult,
+};
+
+final _legacyAnimalCount = RegExp(
+  r'\[?(\d+)\]?\s+animal(?:\(es\)|es)?\b',
+  caseSensitive: false,
+);
+final _legacySender = RegExp(
+  r'\banimal(?:\(es\)|es)?\s+de\s+(\[[^\]]+\]|.+?)(?=\s+(?:puedes?|ahora puedes)\b|[.!?](?:\s|$)|$)',
+  caseSensitive: false,
+);
+
+int? _outcomeCount(NotificationItem item) => item.itemIds.isNotEmpty
+    ? item.itemIds.toSet().length
+    : int.tryParse(
+        _legacyAnimalCount.firstMatch('${item.title} ${item.text}')?.group(1) ??
+            '',
+      );
+
+Iterable<({NotificationItem item, List<String> unreadIds})> _notificationRows(
+  List<NotificationItem> items,
+) sync* {
+  final outcomesByTransfer = <String, List<NotificationItem>>{};
+  for (final item in items) {
+    if (item.transferId.isNotEmpty &&
+        _recipientOutcomeTypes.contains(item.type)) {
+      (outcomesByTransfer[item.transferId] ??= []).add(item);
+    }
+  }
+
+  final shown = <String>{};
+  for (final item in items) {
+    final outcomes = _recipientOutcomeTypes.contains(item.type)
+        ? outcomesByTransfer[item.transferId]
+        : null;
+    final mixed = outcomes
+        ?.where((row) => row.type == NotificationItem.recipientMixedResult)
+        .firstOrNull;
+    final accepted = outcomes
+        ?.where((row) => row.type == _recipientAccepted)
+        .firstOrNull;
+    final rejected = outcomes
+        ?.where((row) => row.type == _recipientRejected)
+        .firstOrNull;
+    if (mixed == null && (accepted == null || rejected == null)) {
+      yield (item: item, unreadIds: [if (item.readAt == null) item.id]);
+      continue;
+    }
+    if (!shown.add(item.transferId)) continue;
+    final unreadIds = {
+      for (final row in outcomes!)
+        if (row.readAt == null) row.id,
+    }.toList(growable: false);
+    final acceptedCount = accepted == null ? null : _outcomeCount(accepted);
+    final rejectedCount = rejected == null ? null : _outcomeCount(rejected);
+    final total = acceptedCount == null || rejectedCount == null
+        ? null
+        : acceptedCount + rejectedCount;
+    final sender = accepted == null
+        ? null
+        : _legacySender
+              .firstMatch('${accepted.title} ${accepted.text}'.trim())
+              ?.group(1);
+    yield (
+      item: NotificationItem(
+        id: mixed?.id ?? item.id,
+        transferId: item.transferId,
+        type: NotificationItem.recipientMixedResult,
+        title:
+            mixed?.title ??
+            recipientPartialTransferTitle(acceptedCount, total, sender),
+        text: mixed?.text ?? recipientPartialTransferBody,
+        createdAt: mixed?.createdAt ?? item.createdAt,
+        readAt: unreadIds.isEmpty ? item.readAt : null,
+      ),
+      unreadIds: unreadIds,
     );
   }
 }
@@ -409,9 +506,10 @@ class _NotificationRow extends StatelessWidget {
     caseSensitive: false,
   );
   static final _mixedResult = RegExp(
-    r'[^.!?]*\baceptó\s+\[?\d+\s*(?:/|de)\s*\d+\]?\s+animal(?:es)?\b[.!?]?',
+    r'[^.!?]*\baceptó\s+\[?(\d+)\s*(?:/|de)\s*(\d+)\]?\s+animal(?:es)?\b[.!?]?',
     caseSensitive: false,
   );
+  static final _mixedCount = RegExp(r'\[?\d+\s*(?:/|de)\s*\d+\]?');
   static final _senderAcceptance = RegExp(
     r'\b(?:ha aceptado|aceptó) la transferencia\b',
     caseSensitive: false,
@@ -452,11 +550,19 @@ class _NotificationRow extends StatelessWidget {
       'ANIMAL_TRANSFER_RECEIVED' ||
       'TRANSFER_REQUEST_RECEIVED' => _incomingTitle,
       'ANIMAL_TRANSFER_REJECTED' => _senderRejection,
-      'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED' => _recipientAcceptance,
-      'ANIMAL_TRANSFER_RECIPIENT_REJECTED' => _rejectionDetails,
+      _recipientAccepted => _recipientAcceptance,
+      _recipientRejected => _rejectionDetails,
       'ANIMAL_TRANSFER_MIXED_RESULT' => _mixedResult,
       _ => null,
     };
+    if (item.type == NotificationItem.recipientMixedResult &&
+        title.isNotEmpty) {
+      return [
+        TextSpan(text: title, style: emphasis),
+        if (body.isNotEmpty && body != title)
+          TextSpan(text: ' $body', style: regular),
+      ];
+    }
     final bodyDescribesResult =
         _incomingTitle.matchAsPrefix(body) != null ||
         _recipientRejection.hasMatch(body) ||
@@ -505,7 +611,14 @@ class _NotificationRow extends StatelessWidget {
           !_sentenceEnd.hasMatch(highlighted);
       spans.add(
         TextSpan(
-          text: acceptanceNeedsPeriod ? '$highlighted.' : highlighted,
+          text: identical(highlightPattern, _mixedResult)
+              ? highlighted.replaceFirst(
+                  _mixedCount,
+                  '[${match[1]}/${match[2]}]',
+                )
+              : acceptanceNeedsPeriod
+              ? '$highlighted.'
+              : highlighted,
           style: emphasis,
         ),
       );

@@ -143,6 +143,7 @@ void main() {
     'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED',
     'ANIMAL_TRANSFER_RECIPIENT_REJECTED',
     'ANIMAL_TRANSFER_MIXED_RESULT',
+    NotificationItem.recipientMixedResult,
     'ANIMAL_TRANSFER_EXPIRED',
     'RECHAZO_HISTORICO',
   ]) {
@@ -185,10 +186,16 @@ void main() {
           ['[1]', '[Bárbara James]'],
         ),
         'ANIMAL_TRANSFER_MIXED_RESULT' => (
-          '[Bárbara] aceptó [3/5] animales. Los rechazados vuelven a «Mis animales».',
+          '[Bárbara] aceptó 3 de 5 animales. Los rechazados vuelven a «Mis animales».',
           '',
           '[Bárbara] aceptó [3/5] animales. Los rechazados vuelven a «Mis animales».',
           ['[Bárbara] aceptó [3/5] animales.'],
+        ),
+        NotificationItem.recipientMixedResult => (
+          'Aceptaste [2/3] animales de Uberney.',
+          'Consulta los animales aceptados en “Mis animales”.',
+          'Aceptaste [2/3] animales de Uberney. Consulta los animales aceptados en “Mis animales”.',
+          ['Aceptaste [2/3] animales de Uberney.'],
         ),
         'ANIMAL_TRANSFER_EXPIRED' => (
           'El tiempo de la transferencia expiró',
@@ -274,6 +281,65 @@ void main() {
       verifyNever(() => repository.markNotificationRead(item.id));
     });
   }
+
+  testWidgets('une los dos avisos antiguos del receptor y marca ambos leídos', (
+    tester,
+  ) async {
+    final auth = _AuthBloc();
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    final repository = _Repository();
+    const accepted = NotificationItem(
+      id: 'accepted',
+      transferId: 'transfer',
+      title: 'Aceptaste la transferencia de 2 animales de Uberney.',
+      text: '',
+      type: 'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED',
+    );
+    const rejected = NotificationItem(
+      id: 'rejected',
+      transferId: 'transfer',
+      title: 'Rechazaste la transferencia de 1 animal de Uberney.',
+      text: '',
+      type: 'ANIMAL_TRANSFER_RECIPIENT_REJECTED',
+    );
+    when(
+      () => repository.listNotifications(),
+    ).thenAnswer((_) async => const TransferPage([rejected, accepted], null));
+    var unread = 2;
+    when(
+      () => repository.unreadNotificationCount(),
+    ).thenAnswer((_) async => unread);
+    for (final item in [accepted, rejected]) {
+      when(() => repository.markNotificationRead(item.id)).thenAnswer((
+        _,
+      ) async {
+        unread--;
+        return DateTime.utc(2026, 11, 26);
+      });
+    }
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: auth,
+        child: MaterialApp(
+          home: AnimalTransferNotificationsScreen(repository: repository),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final summary = find.text(
+      'Aceptaste [2/3] animales de Uberney. Consulta los animales aceptados en “Mis animales”.',
+      findRichText: true,
+    );
+    expect(summary, findsOneWidget);
+    expect(find.text(accepted.title, findRichText: true), findsNothing);
+    expect(find.text(rejected.title, findRichText: true), findsNothing);
+    await tester.tap(summary);
+    await tester.pumpAndSettle();
+    verify(() => repository.markNotificationRead(accepted.id)).called(1);
+    verify(() => repository.markNotificationRead(rejected.id)).called(1);
+    verifyNever(() => repository.getDetail(any()));
+  });
 
   const notice = NotificationItem(
     id: '11111111-1111-4111-8111-111111111111',

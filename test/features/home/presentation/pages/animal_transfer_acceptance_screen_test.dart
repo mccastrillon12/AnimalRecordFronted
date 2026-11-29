@@ -505,10 +505,11 @@ void main() {
     expect(find.text('Mis animales'), findsOneWidget);
     expect(
       find.text(
-        'Los animales han sido rechazados. El usuario John Doe será notificado.',
+        'Aceptaste [2/3] animales de John Doe. Consulta los animales aceptados en “Mis animales”.',
       ),
       findsOneWidget,
     );
+    expect(find.textContaining('será notificado.'), findsNothing);
     verify(
       () => repository.decide(
         id: pending.id,
