@@ -244,6 +244,13 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
                         ),
                       ),
                   ],
+                  bottomPadding: !confirming && state.results.isNotEmpty
+                      ? const EdgeInsets.only(
+                          left: AppSpacing.l,
+                          top: AppSpacing.l,
+                          right: AppSpacing.l,
+                        )
+                      : null,
                   bottomChild: confirming
                       ? CustomButton(
                           key: const Key('transfer-confirm'),

@@ -1,3 +1,4 @@
+import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_recipient.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
@@ -62,7 +63,7 @@ void main() {
         await tester.pumpAndSettle();
         if (!resultsAlreadyVisible) {
           await tester.enterText(search, 'Barb');
-        await tester.pump(const Duration(milliseconds: 350));
+          await tester.pump(const Duration(milliseconds: 350));
           await tester.pumpAndSettle();
         }
 
@@ -72,8 +73,19 @@ void main() {
           lessThanOrEqualTo(size.height - keyboard),
         );
         expect(match.hitTestable(), findsOneWidget);
-      expect(search.hitTestable(), findsOneWidget);
+        expect(search.hitTestable(), findsOneWidget);
         expect(tester.widget<TextField>(search).focusNode?.hasFocus, isTrue);
+
+        tester.widget<TextField>(search).focusNode!.unfocus();
+        tester.view.resetViewInsets();
+        await tester.pumpAndSettle();
+
+        final select = find.byKey(const Key('transfer-select-recipient'));
+        final searchScroll = find.byType(SingleChildScrollView).first;
+        expect(
+          tester.getTopLeft(select).dy - tester.getBottomLeft(searchScroll).dy,
+          AppSpacing.l,
+        );
       },
     );
   }
