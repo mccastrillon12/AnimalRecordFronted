@@ -1,6 +1,7 @@
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_typography.dart';
 import 'fixed_bottom_action_layout.dart';
@@ -21,6 +22,7 @@ class ModalPageLayout extends StatelessWidget {
   final Widget? bottomChild;
   final EdgeInsetsGeometry? bottomPadding;
   final bool showBottomActionWhenUnobstructed;
+  final bool keepBottomActionAboveKeyboard;
 
   /// Si es true, el scroll solo se habilita cuando el teclado está visible.
   final bool scrollOnlyWithKeyboard;
@@ -41,6 +43,9 @@ class ModalPageLayout extends StatelessWidget {
   final double fixedHeaderHeight;
   final ScrollController? scrollController;
   final bool expandFixedBody;
+  final bool scrollBody;
+  final bool showTopHandle;
+  final double panelTopRadius;
 
   const ModalPageLayout({
     super.key,
@@ -52,6 +57,7 @@ class ModalPageLayout extends StatelessWidget {
     this.bottomChild,
     this.bottomPadding,
     this.showBottomActionWhenUnobstructed = false,
+    this.keepBottomActionAboveKeyboard = false,
     this.scrollOnlyWithKeyboard = false,
     this.titleStyle,
     this.titlePadding,
@@ -64,7 +70,36 @@ class ModalPageLayout extends StatelessWidget {
     this.fixedHeaderHeight = 0,
     this.scrollController,
     this.expandFixedBody = false,
+    this.scrollBody = true,
+    this.showTopHandle = false,
+    this.panelTopRadius = 32,
   });
+
+  BorderRadius get _topBorderRadius =>
+      BorderRadius.vertical(top: Radius.circular(panelTopRadius));
+
+  Widget _topBar() => SafeArea(
+    bottom: false,
+    child: showTopHandle
+        ? ColoredBox(
+            color: AppColors.bgOxford,
+            child: SizedBox(
+              height: 24,
+              child: Center(
+                child: SvgPicture.asset(
+                  'assets/icons/Down.svg',
+                  width: 24,
+                  height: 24,
+                  colorFilter: const ColorFilter.mode(
+                    AppColors.greyBordes,
+                    BlendMode.srcIn,
+                  ),
+                ),
+              ),
+            ),
+          )
+        : const SizedBox(height: AppSpacing.l),
+  );
 
   Widget _buildTrailingBackground(BuildContext context) {
     final double top = trailingTop ?? 24;
@@ -76,10 +111,7 @@ class ModalPageLayout extends StatelessWidget {
         height: top + 24 + top,
         decoration: BoxDecoration(
           color: backgroundColor ?? Colors.white,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(32),
-            topRight: Radius.circular(32),
-          ),
+          borderRadius: _topBorderRadius,
         ),
       ),
     );
@@ -148,19 +180,13 @@ class ModalPageLayout extends StatelessWidget {
             ),
             child: Column(
               children: [
-                SafeArea(
-                  bottom: false,
-                  child: const SizedBox(height: AppSpacing.l),
-                ),
+                _topBar(),
                 Expanded(
                   child: Container(
                     width: double.infinity,
                     decoration: BoxDecoration(
                       color: backgroundColor ?? Colors.white,
-                      borderRadius: const BorderRadius.only(
-                        topLeft: Radius.circular(32),
-                        topRight: Radius.circular(32),
-                      ),
+                      borderRadius: _topBorderRadius,
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Stack(
@@ -170,6 +196,8 @@ class ModalPageLayout extends StatelessWidget {
                           bottomChild: bottomChild!,
                           showBottomActionWhenUnobstructed:
                               showBottomActionWhenUnobstructed,
+                          keepBottomActionAboveKeyboard:
+                              keepBottomActionAboveKeyboard,
                           child: LayoutBuilder(
                             builder: (context, viewportConstraints) {
                               Widget content = SizedBox(
@@ -250,44 +278,48 @@ class ModalPageLayout extends StatelessWidget {
           ),
           child: Column(
             children: [
-              SafeArea(
-                bottom: false,
-                child: const SizedBox(height: AppSpacing.l),
-              ),
+              _topBar(),
               Expanded(
                 child: Container(
                   width: double.infinity,
                   decoration: BoxDecoration(
                     color: backgroundColor ?? Colors.white,
-                    borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(32),
-                      topRight: Radius.circular(32),
-                    ),
+                    borderRadius: _topBorderRadius,
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: Stack(
                     children: [
-                      SingleChildScrollView(
-                        controller: scrollController,
-                        physics: physics,
-                        child: Container(
-                          width: double.infinity,
-                          constraints: BoxConstraints(
-                            minHeight: MediaQuery.of(context).size.height - 100,
-                          ),
-                          child: IntrinsicHeight(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (!fixedTitle) _buildHeaderTitle(),
-                                if (fixedTitle)
-                                  SizedBox(height: fixedHeaderHeight),
-                                child,
-                              ],
+                      if (!scrollBody)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildHeaderTitle(),
+                            Expanded(child: child),
+                          ],
+                        )
+                      else
+                        SingleChildScrollView(
+                          controller: scrollController,
+                          physics: physics,
+                          child: Container(
+                            width: double.infinity,
+                            constraints: BoxConstraints(
+                              minHeight:
+                                  MediaQuery.of(context).size.height - 100,
+                            ),
+                            child: IntrinsicHeight(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (!fixedTitle) _buildHeaderTitle(),
+                                  if (fixedTitle)
+                                    SizedBox(height: fixedHeaderHeight),
+                                  child,
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
                       if (fixedTitle)
                         Positioned(
                           top: 0,

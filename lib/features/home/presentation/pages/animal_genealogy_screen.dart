@@ -1,0 +1,2774 @@
+import 'dart:ui' show ClipOp, PathOperation;
+
+import 'package:animal_record/core/injection_container.dart' as di;
+import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/utils/animal_image_url.dart';
+import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
+import 'package:animal_record/features/home/domain/entities/genealogy_family_branch.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
+import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
+import 'package:animal_record/features/home/presentation/models/animal_model.dart';
+import 'package:animal_record/features/home/presentation/utils/animal_family_label.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_picture.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_relative_form.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
+
+enum _Branch {
+  parents('Progenitores'),
+  partner('Pareja'),
+  child('Cría'),
+  assignFamily('Asignar pareja'),
+  removeChild('Eliminar cría');
+
+  final String label;
+  const _Branch(this.label);
+}
+
+typedef _RegisteredPreview = ({
+  AnimalModel? animal,
+  String? imageUrl,
+  bool? sameOwner,
+});
+
+enum _RelativeAction {
+  search('Buscar ID'),
+  addFather('Agregar padre', GenealogyRelationship.father),
+  addMother('Agregar madre', GenealogyRelationship.mother),
+  manual('Agregar detalles'),
+  details('Ver detalles'),
+  unlink('Eliminar vínculo'),
+  cancel('Cancelar solicitud');
+
+  final String label;
+  final GenealogyRelationship? parentRole;
+  const _RelativeAction(this.label, [this.parentRole]);
+}
+
+const _parentActions = [_RelativeAction.addFather, _RelativeAction.addMother];
+
+String _parentLabel(GenealogyRelationship role) =>
+    role == GenealogyRelationship.father ? 'Padre' : 'Madre';
+
+class AnimalGenealogyScreen extends StatelessWidget {
+  final AnimalModel animal;
+  final AnimalGenealogyRepository repository;
+  final bool parentsAlreadyAssigned;
+
+  const AnimalGenealogyScreen({
+    super.key,
+    required this.animal,
+    required this.repository,
+    this.parentsAlreadyAssigned = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final session = context.watch<AuthBloc?>()?.state;
+    return _AnimalTree(
+      key: ValueKey((
+        animal.id,
+        animal.ownerId,
+        animal.ownershipHistory?.periodId,
+        session is AuthSuccess ? session.user.id : session?.runtimeType,
+      )),
+      animal: animal,
+      repository: repository,
+      parentsAlreadyAssigned: parentsAlreadyAssigned,
+    );
+  }
+}
+
+class _AnimalTree extends StatefulWidget {
+  final AnimalModel animal;
+  final AnimalGenealogyRepository repository;
+  final bool parentsAlreadyAssigned;
+  final String? connectedRoot;
+  final List<String> via;
+
+  const _AnimalTree({
+    super.key,
+    required this.animal,
+    required this.repository,
+    this.parentsAlreadyAssigned = false,
+    this.connectedRoot,
+    this.via = const [],
+  });
+
+  @override
+  State<_AnimalTree> createState() => _AnimalTreeState();
+}
+
+class _AnimalTreeState extends State<_AnimalTree> {
+  final _expandedAncestors = <String>[];
+  final _drafts = <_Branch>{};
+  final _manualDrafts = <String, Set<_Branch>>{};
+  final _familyDrafts = <String?, Map<String, GenealogyRelationship>>{};
+  String? _newDraftId;
+  final _newFamilySlot = GlobalKey();
+  String? _newSlotAnchor;
+  _Branch? _newSlotBranch;
+  final _photos = <String, ({DateTime expiresAt, Future<String?> value})>{};
+  final _registeredPreviews =
+      <String, ({DateTime expiresAt, Future<_RegisteredPreview> value})>{};
+  final _inverseParents =
+      <String, Map<GenealogyRelationship, GenealogyCandidate>>{};
+  final _renewedPhotos = <String>{};
+  final _replacingPartners = <String>{};
+  Set<String> _ownedParents = const {};
+  List<PersistentGenealogyBranch> _savedBranches = const [];
+  int _loadVersion = 0;
+  late GenealogyTreeReader _reader = widget.repository.beginTreeRead();
+  late Future<List<GenealogyRelative>> _tree = _load();
+  late Future<Map<String, List<GenealogyRelative>>> _branchParents =
+      _loadBranchParents(_tree, _reader);
+  bool _busy = false;
+
+  AnimalModel get _animal => widget.animal;
+  String? get _periodId =>
+      _animal.isHistorical ? _animal.ownershipHistory?.periodId : null;
+  bool get _editable {
+    final session = context.read<AuthBloc?>()?.state;
+    final ownsAnimal =
+        session == null ||
+        session is AuthSuccess && session.user.id == _animal.ownerId;
+    return ownsAnimal &&
+        widget.connectedRoot == null &&
+        _animal.canWrite &&
+        !_busy;
+  }
+
+  String get _name => _animal.name;
+
+  String? _replacementKey(String branchId) {
+    final session = context.read<AuthBloc?>()?.state;
+    final account = session is AuthSuccess ? session.user.id : _animal.ownerId;
+    return account.isEmpty ? null : 'genealogy.replacement.$account.$branchId';
+  }
+
+  SharedPreferences? get _preferences => di.sl.isRegistered<SharedPreferences>()
+      ? di.sl<SharedPreferences>()
+      : null;
+
+  Future<void> _setReplacement(String branchId, bool pending) async {
+    if (pending) {
+      _replacingPartners.add(branchId);
+    } else {
+      _replacingPartners.remove(branchId);
+    }
+    final key = _replacementKey(branchId);
+    if (key == null) return;
+    try {
+      if (pending) {
+        await _preferences?.setBool(key, true);
+      } else {
+        await _preferences?.remove(key);
+      }
+    } catch (_) {
+      // The branch can still be replaced during the current session.
+    }
+  }
+
+  Future<List<GenealogyRelative>> _load() async {
+    final version = ++_loadVersion;
+    if (widget.connectedRoot case final root?) {
+      final result = await widget.repository.connected(
+        root,
+        _animal.id,
+        via: widget.via,
+      );
+      if (mounted && version == _loadVersion) _savedBranches = result.branches;
+      return result.relatives;
+    }
+    if (_animal.isHistorical && _periodId == null) {
+      throw StateError('Missing ownership period');
+    }
+    final (relatives, branches) = await (
+      _reader(_animal.id, periodId: _periodId),
+      widget.repository.familyBranches(_animal.id, periodId: _periodId),
+    ).wait;
+    if (mounted && version == _loadVersion && _editable) {
+      final projected = projectGenealogyBranches(
+        _animal.id,
+        relatives,
+        branches,
+        {},
+      );
+      final parents = {
+        for (final relative in [...relatives, ...projected.items])
+          if (_isConfirmedRegistered(relative) &&
+              (relative.relationship.isParent ||
+                  relative.anchorId != null &&
+                      relative.relationship == GenealogyRelationship.partner))
+            relative.relativeAnimalId!: relative,
+      };
+      final owned = await Future.wait(
+        parents.values.map((parent) async {
+          final preview = await _registeredPreview(parent);
+          return preview.sameOwner == true && preview.animal?.canWrite != false
+              ? parent.relativeAnimalId
+              : null;
+        }),
+      );
+      if (mounted && version == _loadVersion) {
+        _ownedParents = owned.nonNulls.toSet();
+      }
+    }
+    if (mounted && version == _loadVersion) _savedBranches = branches;
+    return relatives;
+  }
+
+  void _refresh() => setState(() {
+    _photos.clear();
+    _registeredPreviews.clear();
+    _ownedParents = const {};
+    _renewedPhotos.clear();
+    _reader = widget.repository.beginTreeRead();
+    _tree = _load();
+    _branchParents = _loadBranchParents(_tree, _reader);
+  });
+
+  bool _isRegisteredChild(GenealogyRelative child) =>
+      child.relationship == GenealogyRelationship.child &&
+      child.relativeAnimalId != null &&
+      !child.pending;
+
+  bool _canAddRegisteredParent(
+    Iterable<GenealogyRelative> parents,
+    GenealogyRelationship role,
+  ) => parents.length < 2 && !parents.any((item) => item.relationship == role);
+
+  Future<Map<String, List<GenealogyRelative>>> _loadBranchParents(
+    Future<List<GenealogyRelative>> tree,
+    GenealogyTreeReader reader,
+  ) async {
+    List<GenealogyRelative> relatives;
+    try {
+      relatives = await tree;
+    } catch (_) {
+      return const {};
+    }
+    if (!mounted || _animal.isHistorical || widget.connectedRoot != null) {
+      return const {};
+    }
+    final persistentChildren = {
+      for (final branch in _savedBranches)
+        for (final child in branch.children) genealogyMemberId(child),
+    };
+    final partners = relatives
+        .where((item) => item.relationship == GenealogyRelationship.partner)
+        .toList();
+    final byId = indexGenealogyPartners(partners);
+    final unresolved = relatives
+        .where(
+          (child) =>
+              _isRegisteredChild(child) &&
+              !persistentChildren.contains(genealogyMemberId(child)) &&
+              child.familyPartnerId == null &&
+              child.familyPartner == null &&
+              !byId.containsKey(child.familyBranchId),
+        )
+        .toList();
+    final entries = await Future.wait([
+      for (final child in unresolved) _readChildParents(child, reader),
+    ]);
+    final childParents = Map.fromEntries(entries.nonNulls);
+    final externalChildren = {
+      for (final child in unresolved)
+        if (!childParents.containsKey(child.id))
+          child.relativeAnimalId!: child.id,
+    };
+    if (!mounted || externalChildren.isEmpty) return childParents;
+    final partnerChildren = await Future.wait([
+      for (final partner in partners)
+        if (!partner.pending && partner.relativeAnimalId != null)
+          _readPartnerChildren(partner),
+    ]);
+    for (final (partner, children) in partnerChildren) {
+      for (final childId in children) {
+        if (externalChildren[childId] case final id?) {
+          (childParents[id] ??= []).add(
+            GenealogyRelative(
+              id: partner.id,
+              name: partner.name,
+              relativeAnimalId: partner.relativeAnimalId,
+              relationship: GenealogyRelationship.parent,
+            ),
+          );
+        }
+      }
+    }
+    return childParents;
+  }
+
+  Future<(GenealogyRelative, Set<String>)> _readPartnerChildren(
+    GenealogyRelative partner,
+  ) async {
+    final preview = await _registeredPreview(partner);
+    if (!mounted || preview.sameOwner != true) {
+      return (partner, const <String>{});
+    }
+    try {
+      return (
+        partner,
+        await widget.repository.confirmedChildIds(partner.relativeAnimalId!),
+      );
+    } catch (_) {
+      return (partner, const <String>{});
+    }
+  }
+
+  Future<MapEntry<String, List<GenealogyRelative>>?> _readChildParents(
+    GenealogyRelative child,
+    GenealogyTreeReader reader,
+  ) async {
+    final preview = await _registeredPreview(child);
+    if (!mounted) return null;
+    final childId = child.relativeAnimalId!;
+    final inverseParents = _inverseParents[childId];
+    try {
+      if (preview.sameOwner == true) {
+        final links = await reader(childId);
+        return MapEntry(
+          child.id,
+          links
+              .where(
+                (link) => link.anchorId == null && link.relationship.isParent,
+              )
+              .toList(),
+        );
+      }
+      if (inverseParents != null) {
+        final parents = <GenealogyRelative>[];
+        for (final MapEntry(key: role, value: parent)
+            in inverseParents.entries) {
+          final links = await reader(parent.id, registeredOnly: true);
+          final link = links
+              .where(
+                (link) =>
+                    link.relativeAnimalId == childId &&
+                    link.relationship == GenealogyRelationship.child,
+              )
+              .firstOrNull;
+          if (link != null) {
+            parents.add(
+              GenealogyRelative(
+                id: link.id,
+                name: parent.name,
+                code: parent.code,
+                relativeAnimalId: parent.id,
+                relationship: role,
+                profilePictureUrl: parent.profilePictureUrl,
+                pending: link.pending,
+              ),
+            );
+          }
+        }
+        return MapEntry(child.id, parents);
+      }
+    } catch (_) {
+      // A linked animal's branch can still be drawn if its parents cannot be loaded.
+    }
+    return null;
+  }
+
+  Future<void> _reloadTree() async {
+    _refresh();
+    try {
+      await _tree;
+    } catch (_) {
+      // The tree shows the load error and its retry action.
+    }
+  }
+
+  Future<T?> _choose<T>(
+    Map<T, String> options, {
+    String? title,
+    T? destructive,
+    Set<T> disabled = const {},
+  }) => showModalBottomSheet<T>(
+    context: context,
+    backgroundColor: AppColors.white,
+    barrierColor: const Color(0x5209111C),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
+    builder: (sheetContext) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (title != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 12),
+                  child: Text(
+                    title,
+                    style: AppTypography.body2.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              for (final option in options.entries) ...[
+                if (option.key != options.keys.first)
+                  const Divider(height: 1, color: AppColors.border),
+                ListTile(
+                  minTileHeight: 48,
+                  enabled: !disabled.contains(option.key),
+                  title: Text(
+                    option.value,
+                    textAlign: TextAlign.center,
+                    style: AppTypography.body4.copyWith(
+                      color: disabled.contains(option.key)
+                          ? AppColors.greyMedio
+                          : option.key == destructive
+                          ? AppColors.error
+                          : AppColors.greyNegro,
+                    ),
+                  ),
+                  onTap: disabled.contains(option.key)
+                      ? null
+                      : () => Navigator.pop(sheetContext, option.key),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  bool _canAddParents(
+    Iterable<GenealogyRelative> parents,
+    GenealogyRelative? relative,
+  ) =>
+      _editable &&
+      (relative == null
+          ? !widget.parentsAlreadyAssigned
+          : relative.relationship != GenealogyRelationship.child) &&
+      parents.length < 2;
+
+  bool _isConfirmedRegistered(GenealogyRelative relative) =>
+      !relative.isManual &&
+      !relative.pending &&
+      !relative.readOnly &&
+      relative.relativeAnimalId != null;
+
+  bool _ownsManualRelative(GenealogyRelative? relative) =>
+      relative != null &&
+      relative.isManual &&
+      !relative.pending &&
+      !relative.readOnly &&
+      (relative.treeAnimalId == null || relative.treeAnimalId == _animal.id);
+
+  bool _canAddChild({
+    bool rootIsParent = false,
+    Iterable<GenealogyRelative> parents = const [],
+  }) =>
+      _editable &&
+      (rootIsParent && _animal.id.isNotEmpty ||
+          parents.any(
+            (parent) =>
+                _isConfirmedRegistered(parent) &&
+                _ownedParents.contains(parent.relativeAnimalId),
+          ));
+
+  bool _canAddCoupleChild(
+    GenealogyFamilyBranch branch,
+    GenealogyRelative? anchor,
+  ) =>
+      !branch.previousPartner &&
+      !branch.pending &&
+      (anchor == null || _ownsManualRelative(anchor)) &&
+      _canAddChild(
+        rootIsParent: anchor == null,
+        parents: [if (branch.partner case final partner?) partner],
+      );
+
+  Future<void> _addBranch(
+    List<GenealogyRelative> tree, {
+    GenealogyRelative? relative,
+    GenealogyFamilyBranch? couple,
+    GenealogyRelative? coupleAnchor,
+  }) async {
+    if (!_editable || relative != null && !_ownsManualRelative(relative)) {
+      return;
+    }
+    bool canAddChild() => couple == null
+        ? _canAddChild(rootIsParent: relative == null)
+        : _canAddCoupleChild(couple, coupleAnchor);
+    final parents = tree.where(
+      (item) => item.anchorId == relative?.id && item.relationship.isParent,
+    );
+    final branch = await _choose(
+      {
+        _Branch.parents: _Branch.parents.label,
+        _Branch.partner: _Branch.partner.label,
+        if (canAddChild()) _Branch.child: _Branch.child.label,
+        if (relative?.relationship == GenealogyRelationship.child &&
+            !_savedBranches.any(
+              (branch) => branch.id == relative?.familyBranchId,
+            ))
+          _Branch.assignFamily: _Branch.assignFamily.label,
+        if (relative?.isManual == true &&
+            relative?.relationship == GenealogyRelationship.child)
+          _Branch.removeChild: _Branch.removeChild.label,
+      },
+      title: relative?.name,
+      destructive: _Branch.removeChild,
+      disabled: {if (!_canAddParents(parents, relative)) _Branch.parents},
+    );
+    if (branch == null || !mounted || !_editable) return;
+    if (branch == _Branch.child) {
+      if (!canAddChild()) return;
+      if (couple != null) {
+        await _openCoupleChild(couple, coupleAnchor);
+        return;
+      }
+    }
+    if (branch == _Branch.removeChild && relative != null) {
+      await _unlink(relative);
+      return;
+    }
+    if (branch == _Branch.assignFamily && relative != null) {
+      await _assignChildFamily(relative);
+      return;
+    }
+    _showBranch(branch, relative);
+  }
+
+  Future<void> _addParentsChild(
+    GenealogyRelative? descendant,
+    Iterable<GenealogyRelative> parents,
+  ) async {
+    if (!_canAddChild(parents: parents)) return;
+    final action = await _choose({_Branch.child: _Branch.child.label});
+    if (action == null || !mounted) return;
+    await _openSlot(
+      'Cría',
+      GenealogyRelationship.sibling,
+      anchor: descendant,
+      parents: parents,
+    );
+  }
+
+  Future<void> _addCoupleChild(
+    GenealogyFamilyBranch branch, [
+    GenealogyRelative? anchor,
+  ]) async {
+    if (!_canAddCoupleChild(branch, anchor)) return;
+    final action = await _choose({_Branch.child: _Branch.child.label});
+    if (action == null || !mounted || !_canAddCoupleChild(branch, anchor)) {
+      return;
+    }
+    await _openCoupleChild(branch, anchor);
+  }
+
+  Future<void> _openCoupleChild(
+    GenealogyFamilyBranch branch,
+    GenealogyRelative? anchor,
+  ) => _openSlot(
+    'Cría',
+    GenealogyRelationship.child,
+    anchor: anchor,
+    familyPartner: branch.partner?.pending == true ? null : branch.partner,
+    familyBranchId: branch.id,
+  );
+
+  void _showBranch(_Branch branch, [GenealogyRelative? relative]) {
+    setState(() {
+      if (relative != null) {
+        final anchorIndex = _expandedAncestors.indexOf(relative.anchorId ?? '');
+        _expandedAncestors.removeRange(
+          anchorIndex + 1,
+          _expandedAncestors.length,
+        );
+        _expandedAncestors.add(relative.id);
+      }
+      final drafts = relative == null
+          ? _drafts
+          : _manualDrafts.putIfAbsent(relative.id, () => {});
+      _newDraftId = null;
+      if (branch == _Branch.child || branch == _Branch.partner) {
+        final id = const Uuid().v4();
+        _familyDrafts.putIfAbsent(
+          relative?.id,
+          () => {},
+        )[id] = branch == _Branch.child
+            ? GenealogyRelationship.child
+            : GenealogyRelationship.partner;
+        _newDraftId = id;
+      } else {
+        drafts.add(branch);
+      }
+      _newSlotAnchor = relative?.id;
+      _newSlotBranch = branch;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_newFamilySlot.currentContext case final slot?) {
+        Scrollable.ensureVisible(
+          slot,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
+      }
+    });
+  }
+
+  Future<void> _openSlot(
+    String label,
+    GenealogyRelationship relationship, {
+    GenealogyRelative? anchor,
+    GenealogyRelative? familyPartner,
+    String? familyBranchId,
+    List<GenealogyRelative?> branchChildren = const [],
+    Map<String, GenealogyRelative> manualMothers = const {},
+    Iterable<GenealogyRelative> parents = const [],
+  }) async {
+    if (!_editable || anchor != null && !_ownsManualRelative(anchor)) return;
+    if (relationship == GenealogyRelationship.sibling &&
+        !_canAddChild(parents: parents)) {
+      return;
+    }
+    if (relationship == GenealogyRelationship.child &&
+        !_canAddChild(
+          rootIsParent: anchor == null,
+          parents: [if (familyPartner != null) familyPartner],
+        )) {
+      return;
+    }
+    if (anchor == null && familyBranchId != null) {
+      final saved = _savedBranches
+          .where((branch) => branch.id == familyBranchId)
+          .firstOrNull;
+      final draft = _familyDrafts[null]?[familyBranchId];
+      if (saved != null || draft != null && familyPartner == null) {
+        await _openPersistentSlot(
+          label,
+          relationship,
+          familyBranchId,
+          saved: saved,
+          familyPartner: familyPartner,
+        );
+        return;
+      }
+    }
+    final registeredChildren = branchChildren.nonNulls
+        .where(_isRegisteredChild)
+        .toList();
+    final hasSavedChildren = branchChildren.any((child) => child != null);
+    final manualChildren = branchChildren.nonNulls
+        .where(
+          (child) =>
+              child.isManual &&
+              !child.readOnly &&
+              !manualMothers.containsKey(child.id),
+        )
+        .toList();
+    final childParents = registeredChildren.isEmpty
+        ? const <String, List<GenealogyRelative>>{}
+        : await _branchParents;
+    if (!mounted || !_editable) return;
+    final profiles = await Future.wait(
+      registeredChildren.map(_registeredPreview),
+    );
+    if (!mounted || !_editable) return;
+    final editableRegisteredChildren = [
+      for (final (index, child) in registeredChildren.indexed)
+        if (profiles[index].sameOwner == true &&
+            profiles[index].animal?.canWrite != false)
+          if (childParents[child.id] case final parents?)
+            if (_parentActions.any(
+              (action) => _canAddRegisteredParent(parents, action.parentRole!),
+            ))
+              child,
+    ];
+    Iterable<GenealogyRelative> availableChildren(GenealogyRelationship role) =>
+        registeredChildren.where(
+          (child) =>
+              _canAddRegisteredParent(childParents[child.id] ?? const [], role),
+        );
+    final action = await _choose(
+      {
+        if (anchor == null || relationship != GenealogyRelationship.child)
+          _RelativeAction.search: _RelativeAction.search.label,
+        _RelativeAction.manual: _RelativeAction.manual.label,
+      },
+      title: familyPartner == null
+          ? '${anchor?.name ?? _name} – $label'
+          : '${anchor?.name ?? _name} y ${familyPartner.name} – $label',
+    );
+    if (action == null || !mounted) return;
+    if (registeredChildren.isNotEmpty && action == _RelativeAction.search) {
+      final parentAction = await _choose(
+        {
+          _RelativeAction.addFather: 'Buscar ID del padre',
+          _RelativeAction.addMother: 'Buscar ID de la madre',
+        },
+        disabled: {
+          for (final action in _parentActions)
+            if (availableChildren(action.parentRole!).isEmpty) action,
+        },
+      );
+      if (!mounted || parentAction == null) return;
+      final role = parentAction.parentRole!;
+      final children = availableChildren(role).toList();
+      final child = children.length == 1
+          ? children.single
+          : await _choose({
+              for (final item in children) item: item.name,
+            }, title: 'Selecciona la cría');
+      if (child != null && mounted) await _addRegisteredParent(child, role);
+      return;
+    }
+    final fillingPartner =
+        action == _RelativeAction.manual &&
+        relationship == GenealogyRelationship.partner &&
+        branchChildren.nonNulls.length == 1;
+    final manualChild = fillingPartner ? manualChildren.singleOrNull : null;
+    final registeredChild = fillingPartner
+        ? editableRegisteredChildren.singleOrNull
+        : null;
+    if (registeredChild != null) {
+      final parents = childParents[registeredChild.id]!;
+      final role = _parentActions
+          .map((action) => action.parentRole!)
+          .where((role) => _canAddRegisteredParent(parents, role))
+          .singleOrNull;
+      if (role != null) {
+        await _addRegisteredParent(
+          registeredChild,
+          role,
+          searchById: false,
+          title: label,
+        );
+        return;
+      }
+    }
+    final partnerId = familyPartner == null || familyPartner.pending
+        ? null
+        : familyPartner.isManual
+        ? familyPartner.id
+        : familyPartner.relativeAnimalId;
+    final drafts = _familyDrafts[anchor?.id];
+    final draft = drafts?[familyBranchId];
+    final addingChild = relationship == GenealogyRelationship.child;
+    bool? partnerOwner;
+    if (addingChild && familyPartner?.relativeAnimalId != null) {
+      partnerOwner = (await _registeredPreview(familyPartner!)).sameOwner;
+      if (!mounted || !_editable) return;
+    }
+    final requestChild = addingChild && anchor == null && partnerOwner == false;
+    final searchUnavailable = anchor != null || hasSavedChildren
+        ? 'Puedes consultar el ID. Para guardar un vínculo por ID, el animal de origen debe estar registrado.'
+        : addingChild &&
+              familyBranchId != null &&
+              (partnerId == null || familyPartner?.isManual == true)
+        ? 'Esta rama antigua admite crías por detalles. Para agregar una cría por ID, la pareja debe estar en una rama persistente.'
+        : addingChild &&
+              familyPartner?.relativeAnimalId != null &&
+              partnerOwner == null
+        ? 'No se pudo verificar quién es el tutor de ${familyPartner!.name}.'
+        : null;
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => GenealogyRelativeForm(
+          animal: _animal,
+          repository: widget.repository,
+          relationship: manualChild != null
+              ? GenealogyRelationship.mother
+              : relationship,
+          title: familyPartner == null
+              ? label
+              : '$label con ${familyPartner.name}',
+          anchorId: manualChild?.id ?? anchor?.id,
+          familyPartnerId: partnerId,
+          onCreated: draft == null
+              ? null
+              : (id) {
+                  drafts!.remove(familyBranchId);
+                  if (draft == GenealogyRelationship.child &&
+                      relationship == GenealogyRelationship.partner) {
+                    drafts[id] = GenealogyRelationship.child;
+                  }
+                },
+          linkUnavailableReason: action == _RelativeAction.search
+              ? searchUnavailable
+              : null,
+          searchById: action == _RelativeAction.search,
+          canUploadPhoto: !requestChild,
+          validateCandidate: addingChild && partnerId != null
+              ? _validateOwnedBranchChild
+              : null,
+          saveRegistered: requestChild
+              ? (candidate, key) {
+                  return widget.repository.requestFamilyChild(
+                    _animal.id,
+                    GenealogyMemberInput.registered(candidate.id),
+                    key,
+                    partnerAnimalId: partnerId,
+                  );
+                }
+              : null,
+          saveManual: requestChild
+              ? (details, key) async {
+                  await widget.repository.requestFamilyChild(
+                    _animal.id,
+                    GenealogyMemberInput.manual(details),
+                    key,
+                    partnerAnimalId: partnerId,
+                  );
+                  return null;
+                }
+              : null,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (changed != false) _refresh();
+  }
+
+  String? _validateOwnedBranchChild(GenealogyCandidate candidate) =>
+      candidate.sameOwner
+      ? null
+      : 'El backend aún no permite agregar una cría de otro tutor a esta rama.';
+
+  Future<void> _openPersistentSlot(
+    String label,
+    GenealogyRelationship relationship,
+    String slotId, {
+    PersistentGenealogyBranch? saved,
+    GenealogyRelative? familyPartner,
+  }) async {
+    if (saved?.pendingPartner != null || saved?.partnershipEnded == true) {
+      return;
+    }
+    final partner = relationship == GenealogyRelationship.partner;
+    final action = await _choose(
+      {
+        _RelativeAction.search: _RelativeAction.search.label,
+        _RelativeAction.manual: _RelativeAction.manual.label,
+      },
+      title: familyPartner == null
+          ? '$_name – $label'
+          : '$_name y ${familyPartner.name} – $label',
+    );
+    if (!mounted || !_editable || action == null) return;
+    final repository = widget.repository;
+    final rootId = _animal.id;
+    final partnerOwner = familyPartner?.relativeAnimalId != null
+        ? (await _registeredPreview(familyPartner!)).sameOwner
+        : true;
+    if (!mounted || !_editable) return;
+    if (!partner && partnerOwner == null) {
+      _showMessage(
+        'No se pudo verificar quién es el tutor de ${familyPartner!.name}.',
+      );
+      return;
+    }
+    final replacementKey = saved == null ? null : _replacementKey(saved.id);
+    final replacement =
+        partner &&
+        saved != null &&
+        (_replacingPartners.contains(saved.id) ||
+            replacementKey != null &&
+                _preferences?.getBool(replacementKey) == true);
+    final showChildDraft =
+        partner && _familyDrafts[null]?[slotId] == GenealogyRelationship.child;
+    var branch = saved;
+    var created = false;
+    var directPartnerSaved = false;
+    Future<PersistentGenealogyBranch> saveMember(
+      GenealogyMemberInput member,
+      String key,
+    ) async {
+      if (branch == null && !partner) {
+        return repository.createBranch(rootId, key, child: member);
+      }
+      if (branch == null) {
+        branch = await repository.createBranch(rootId, slotId);
+        created = true;
+        _familyDrafts[null]?.remove(slotId);
+        if (!mounted || !_editable) throw GenealogyWriteFailure.forbidden;
+      }
+      final updated = await repository.addBranchMember(
+        rootId,
+        branch!.id,
+        member,
+        key,
+        partner: partner,
+      );
+      directPartnerSaved = partner;
+      return updated;
+    }
+
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => GenealogyRelativeForm(
+          animal: _animal,
+          repository: repository,
+          relationship: relationship,
+          title: familyPartner == null
+              ? label
+              : '$label con ${familyPartner.name}',
+          searchById: action == _RelativeAction.search,
+          canUploadPhoto: partnerOwner != false,
+          notice: action == _RelativeAction.search && replacement
+              ? 'Al confirmar la pareja, cada cría se aprobará por separado.'
+              : null,
+          validateCandidate: !partner && saved != null
+              ? _validateOwnedBranchChild
+              : null,
+          saveRegistered: (candidate, key) async {
+            final member = GenealogyMemberInput.registered(candidate.id);
+            if (partner && !candidate.sameOwner) {
+              if (branch == null) {
+                branch = await repository.createBranch(rootId, slotId);
+                created = true;
+                _familyDrafts[null]?.remove(slotId);
+                if (!mounted || !_editable) {
+                  throw GenealogyWriteFailure.forbidden;
+                }
+              }
+              await repository.requestBranchPartner(
+                rootId,
+                branch!.id,
+                candidate.id,
+                key,
+                inviteChildrenSeparately: replacement,
+              );
+            } else if (!partner && partnerOwner == false) {
+              await repository.requestFamilyChild(
+                rootId,
+                member,
+                key,
+                branchId: branch!.id,
+              );
+            } else if (!partner && !candidate.sameOwner) {
+              if (branch != null) {
+                throw GenealogyWriteFailure.invalidData;
+              }
+              await repository.link(rootId, candidate, relationship, key);
+            } else {
+              await saveMember(member, key);
+            }
+          },
+          saveManual: (details, key) async {
+            final member = GenealogyMemberInput.manual(details);
+            if (!partner && partnerOwner == false) {
+              await repository.requestFamilyChild(
+                rootId,
+                member,
+                key,
+                branchId: branch!.id,
+              );
+              return null;
+            }
+            final updated = await saveMember(member, key);
+            final previous =
+                branch?.children.map(genealogyMemberId).toSet() ??
+                const <String>{};
+            final relative = partner
+                ? updated.partner!
+                : updated.children.singleWhere(
+                    (child) => !previous.contains(genealogyMemberId(child)),
+                  );
+            return (animalId: relative.treeAnimalId ?? rootId, id: relative.id);
+          },
+          onCreated: (_) => _familyDrafts[null]?.remove(slotId),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (changed == true) {
+      final drafts = _familyDrafts[null];
+      drafts?.remove(slotId);
+      if (showChildDraft && branch != null) {
+        drafts?[branch!.id] = GenealogyRelationship.child;
+      }
+      if (replacement && branch != null && directPartnerSaved) {
+        await _setReplacement(branch!.id, false);
+      }
+    }
+    if (mounted && (changed != false || created)) _refresh();
+  }
+
+  Future<void> _addRegisteredParent(
+    GenealogyRelative child,
+    GenealogyRelationship role, {
+    bool searchById = true,
+    String? title,
+  }) async {
+    if (!_editable || !_isRegisteredChild(child)) return;
+    final preview = await _registeredPreview(child);
+    if (!mounted || !_editable) return;
+    final ownsChild = preview.sameOwner;
+    if (ownsChild == null) {
+      _showMessage('No se pudo verificar quién es el tutor de ${child.name}.');
+      return;
+    }
+    if (!searchById && !ownsChild) {
+      _showMessage(
+        'Solo el tutor de ${child.name} puede agregar estos detalles.',
+      );
+      return;
+    }
+    if (ownsChild && preview.animal?.canWrite == false) {
+      _showMessage(
+        'La genealogía de ${child.name} no está disponible para editar.',
+      );
+      return;
+    }
+    final childId = child.relativeAnimalId!;
+    if (ownsChild) {
+      final parents = (await _readChildParents(
+        child,
+        widget.repository.beginTreeRead(),
+      ))?.value;
+      if (!mounted || !_editable) return;
+      if (parents == null) {
+        _showMessage('No se pudo consultar la genealogía de ${child.name}.');
+        return;
+      }
+      if (parents.length >= 2) {
+        _showMessage('${child.name} ya tiene dos progenitores.');
+        return;
+      }
+      if (!_canAddRegisteredParent(parents, role)) {
+        final parent = role == GenealogyRelationship.father
+            ? 'un padre registrado'
+            : 'una madre registrada';
+        _showMessage('${child.name} ya tiene $parent o pendiente.');
+        return;
+      }
+    }
+    final searchAnimal = ownsChild
+        ? _ownedRelativeModel(child, preview)
+        : _animal;
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => GenealogyRelativeForm(
+          animal: searchAnimal,
+          repository: widget.repository,
+          relationship: role,
+          title: title ?? '${_parentLabel(role)} de ${child.name}',
+          searchById: searchById,
+          validateCandidate: ownsChild
+              ? null
+              : (parent) => _validateInverseParent(parent, role),
+          saveRegistered: (parent, key) async {
+            if (ownsChild) {
+              await widget.repository.link(childId, parent, role, key);
+            } else {
+              await widget.repository.link(
+                parent.id,
+                GenealogyCandidate(
+                  id: childId,
+                  name: child.name,
+                  code: child.code ?? '',
+                  sameOwner: false,
+                ),
+                GenealogyRelationship.child,
+                key,
+              );
+              (_inverseParents[childId] ??= {})[role] = parent;
+            }
+          },
+        ),
+      ),
+    );
+    if (!mounted || changed == false) return;
+    _refresh();
+    if (!ownsChild && changed == true) {
+      _showMessage('Solicitud enviada al tutor de ${child.name}.');
+    }
+  }
+
+  AnimalModel _ownedRelativeModel(
+    GenealogyRelative relative,
+    _RegisteredPreview preview,
+  ) =>
+      preview.animal ??
+      AnimalModel(
+        id: relative.relativeAnimalId!,
+        name: relative.name,
+        code: relative.code ?? '',
+        family: _animal.family,
+        species: _animal.species,
+        ownerId: _animal.ownerId,
+      );
+
+  Future<String?> _validateInverseParent(
+    GenealogyCandidate parent,
+    GenealogyRelationship role,
+  ) async {
+    final isFather = role == GenealogyRelationship.father;
+    final relative = isFather ? 'el padre' : 'la madre';
+    if (!parent.sameOwner) {
+      return 'La cría y $relative pertenecen a otros tutores. Comparte este caso con el equipo del backend.';
+    }
+    final unavailable = 'No se pudo verificar la ficha de ${parent.name}.';
+    if (!di.sl.isRegistered<GetAnimalByIdUseCase>()) return unavailable;
+    try {
+      final result = await di.sl<GetAnimalByIdUseCase>()(parent.id);
+      return result.fold<String?>((_) => unavailable, (animal) {
+        if (animal.id != parent.id || animal.ownerId != _animal.ownerId) {
+          return unavailable;
+        }
+        if (!animal.canWrite) {
+          return 'La genealogía de ${parent.name} no está disponible para editar.';
+        }
+        final sex = animal.sex.trim().toUpperCase();
+        return switch ((isFather, sex)) {
+          (true, 'MALE' || 'MACHO') || (false, 'FEMALE' || 'HEMBRA') => null,
+          (true, _) => 'Elige un macho registrado para vincularlo como padre.',
+          (false, _) =>
+            'Elige una hembra registrada para vincularla como madre.',
+        };
+      });
+    } catch (_) {
+      return unavailable;
+    }
+  }
+
+  Future<void> _openRelative(
+    String label,
+    GenealogyRelative relative, {
+    GenealogyRelative? registeredChild,
+  }) async {
+    final action = await _choose(
+      {
+        if (relative.pending)
+          _RelativeAction.cancel: 'Cancelar solicitud'
+        else ...{
+          _RelativeAction.details: 'Ver detalles',
+          if (widget.connectedRoot == null) _RelativeAction.unlink: 'Eliminar',
+        },
+      },
+      title: '$_name – $label',
+      disabled: {
+        if (!_editable || relative.readOnly) _RelativeAction.unlink,
+        if (!_editable || relative.readOnly) _RelativeAction.cancel,
+      },
+      destructive: relative.pending
+          ? _RelativeAction.cancel
+          : _RelativeAction.unlink,
+    );
+    if (!mounted || action == null) return;
+    if (action == _RelativeAction.cancel) {
+      await _cancel(relative);
+      return;
+    }
+    if (action == _RelativeAction.unlink) {
+      await _unlink(relative, animalId: registeredChild?.relativeAnimalId);
+      return;
+    }
+    if (relative.isManual && _editable && !relative.readOnly) {
+      var editorAnimal = _animal;
+      if (registeredChild != null) {
+        final preview = await _registeredPreview(registeredChild);
+        if (!mounted ||
+            !_editable ||
+            preview.sameOwner != true ||
+            preview.animal?.canWrite == false) {
+          return;
+        }
+        editorAnimal = _ownedRelativeModel(registeredChild, preview);
+      }
+      final changed = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => GenealogyRelativeForm(
+            animal: editorAnimal,
+            repository: widget.repository,
+            relationship: relative.relationship,
+            title: relative.name,
+            anchorId: relative.anchorId,
+            searchById: false,
+            editing: relative,
+            currentPhoto: _picture(relative, 120, animalId: editorAnimal.id),
+          ),
+        ),
+      );
+      if (mounted && changed != false) _refresh();
+      return;
+    }
+    await _showDetails(relative);
+  }
+
+  List<String>? _connectedPath(GenealogyRelative relative) {
+    final id = relative.relativeAnimalId;
+    final root = widget.connectedRoot ?? _animal.id;
+    final path = [...widget.via, if (widget.connectedRoot != null) _animal.id];
+    return id == null || id == root || path.contains(id) || path.length > 3
+        ? null
+        : path;
+  }
+
+  Future<void> _openConnected(GenealogyRelative relative) async {
+    final via = _connectedPath(relative);
+    if (via == null) return;
+    final root = widget.connectedRoot ?? _animal.id;
+    final currentSession = context.read<AuthBloc?>()?.state;
+    final account = currentSession is AuthSuccess
+        ? currentSession.user.id
+        : null;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (context) {
+          final session = context.watch<AuthBloc?>()?.state;
+          if (account != null &&
+              (session is! AuthSuccess || session.user.id != account)) {
+            return const SizedBox.shrink();
+          }
+          return _AnimalTree(
+            animal: AnimalModel(
+              id: relative.relativeAnimalId!,
+              name: relative.name,
+              code: relative.code ?? '',
+              family: animalFamilyFromCode(relative.code ?? ''),
+            ),
+            repository: widget.repository,
+            connectedRoot: root,
+            via: via,
+          );
+        },
+      ),
+    );
+    if (mounted && widget.connectedRoot == null) _refresh();
+  }
+
+  Future<void> _assignChildFamily(GenealogyRelative child) async {
+    if (!_editable || child.pending) return;
+    List<GenealogyRelative> tree;
+    try {
+      tree = await _tree;
+    } catch (_) {
+      if (mounted) {
+        _showMessage('No se pudo cargar el árbol. Intenta de nuevo.');
+      }
+      return;
+    }
+    if (!mounted) return;
+    final choices = {
+      for (final partner in tree)
+        if (partner.relationship == GenealogyRelationship.partner &&
+            partner.anchorId == child.anchorId &&
+            !partner.pending &&
+            (partner.familyBranchId ?? partner.id) != child.familyPartner?.id &&
+            partner.familyBranchId != childFamilyId(child) &&
+            (child.relativeAnimalId == null ||
+                partner.relativeAnimalId != child.relativeAnimalId))
+          partner.id: partner.name,
+    };
+    if (choices.isEmpty) {
+      _showMessage(
+        'Agrega o confirma una pareja en esta rama para poder asignar a ${child.name}.',
+      );
+      return;
+    }
+    final selected = await _choose(
+      choices,
+      title: 'Asignar pareja a ${child.name}',
+    );
+    if (!mounted || selected == null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.repository.assignChildFamily(_animal.id, child.id, selected);
+    } catch (_) {
+      if (mounted) {
+        _showMessage(
+          'No se pudo guardar la pareja de esta cría. Intenta de nuevo.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        _busy = false;
+        _refresh();
+      }
+    }
+  }
+
+  Future<void> _unlink(GenealogyRelative relative, {String? animalId}) async {
+    if (!_editable || relative.readOnly) return;
+    final manual = relative.isManual;
+    const label = 'Eliminar';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(label),
+        content: Text(
+          manual
+              ? '¿Quieres eliminar a ${relative.name} de esta genealogía?'
+              : '¿Quieres quitar el vínculo con ${relative.name} de ambos árboles?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(foregroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(label),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _busy = true);
+    try {
+      if (manual) {
+        await widget.repository.deleteManualRelative(
+          relative.treeAnimalId ?? animalId ?? _animal.id,
+          relative.id,
+        );
+        if (relative.relationship == GenealogyRelationship.partner) {
+          if (relative.familyBranchId case final branchId?) {
+            if (mounted) await _setReplacement(branchId, true);
+          }
+        }
+      } else {
+        final id = relative.relativeAnimalId;
+        if (id == null) throw GenealogyWriteFailure.missing;
+        await widget.repository.unlink(
+          animalId ?? _animal.id,
+          id,
+          relative.relationship,
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        _showMessage('No se pudo eliminar el vínculo. Intenta de nuevo.');
+      }
+    } finally {
+      if (mounted) {
+        _busy = false;
+        _refresh();
+      }
+    }
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String _birthDate(DateTime date) =>
+      MaterialLocalizations.of(context).formatShortDate(date);
+
+  Future<void> _showDetails(GenealogyRelative relative) {
+    final load =
+        !relative.isManual &&
+            !_animal.isHistorical &&
+            widget.connectedRoot == null
+        ? _registeredDetails(relative)
+        : Future.value(relative);
+    return Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (context) => FutureBuilder<GenealogyRelative>(
+          future: load,
+          builder: (context, snapshot) {
+            final item = snapshot.data ?? relative;
+            final sex = item.sex?.toUpperCase();
+            return ModalPageLayout(
+              title: item.name,
+              titleStyle: AppTypography.heading1,
+              titlePadding: const EdgeInsets.fromLTRB(24, 72, 24, 24),
+              showTopHandle: true,
+              panelTopRadius: 18,
+              trailingIcon: const SizedBox.shrink(),
+              headerChildren: [
+                Positioned(
+                  left: 20,
+                  top: 16,
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.arrow_back, size: 18),
+                    label: const Text('Atrás'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.textSecondary,
+                      textStyle: AppTypography.body4,
+                    ),
+                  ),
+                ),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: _picture(item, 120),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    if (snapshot.connectionState == ConnectionState.waiting)
+                      const Center(child: CircularProgressIndicator()),
+                    if (snapshot.hasError)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Text(
+                          'No se pudieron cargar todos los detalles.',
+                          style: AppTypography.body5,
+                        ),
+                      ),
+                    if (item.tutorName case final tutor?)
+                      _detailField('Nombre del tutor', tutor),
+                    if (item.birthDate case final date?)
+                      _detailField(
+                        'Fecha de nacimiento',
+                        _birthDateWithAge(context, date),
+                      )
+                    else if (_approximateAge(item) case final age?)
+                      _detailField('Edad aproximada', age),
+                    if (item.isAlive case final alive?)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 22),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.monitor_heart,
+                              size: 17,
+                              color: alive
+                                  ? AppColors.semanticAzulMedio
+                                  : AppColors.textSecondary,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              alive ? 'Está vivo/a' : 'Fallecido/a',
+                              style: AppTypography.body5,
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (sex == 'MALE' || sex == 'MACHO')
+                      _detailField('Sexo', 'Macho'),
+                    if (sex == 'FEMALE' || sex == 'HEMBRA')
+                      _detailField('Sexo', 'Hembra'),
+                    if (item.code case final code?)
+                      _detailField('ID AnimalRecord', code),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<T> _signedPicture<T>(
+    Map<String, ({DateTime expiresAt, Future<T> value})> cache,
+    String key,
+    Future<T> Function() load,
+  ) {
+    final now = DateTime.now();
+    final saved = cache[key];
+    if (saved != null && now.isBefore(saved.expiresAt)) return saved.value;
+    final value = load();
+    cache[key] = (
+      expiresAt: now.add(const Duration(seconds: 300)),
+      value: value,
+    );
+    return value;
+  }
+
+  Future<_RegisteredPreview> _registeredPreview(GenealogyRelative relative) =>
+      _signedPicture(
+        _registeredPreviews,
+        relative.id,
+        () => _loadRegisteredPreview(relative),
+      );
+
+  Future<_RegisteredPreview> _loadRegisteredPreview(
+    GenealogyRelative relative,
+  ) async {
+    GenealogyCandidate? candidate;
+    if (relative.code case final code?) {
+      try {
+        final match = await widget.repository.findAnimal(_animal.id, code);
+        if (match?.id == relative.relativeAnimalId ||
+            relative.relativeAnimalId == null) {
+          candidate = match;
+        }
+      } catch (_) {
+        // The link can still identify an owned animal if code lookup fails.
+      }
+    }
+
+    AnimalModel? owned;
+    final animalId = relative.relativeAnimalId ?? candidate?.id;
+    if (animalId != null &&
+        !relative.pending &&
+        candidate?.sameOwner != false &&
+        di.sl.isRegistered<GetAnimalByIdUseCase>()) {
+      try {
+        final result = await di.sl<GetAnimalByIdUseCase>()(animalId);
+        owned = result.fold(
+          (_) => null,
+          (entity) =>
+              entity.id == animalId &&
+                  (_animal.ownerId.isEmpty || entity.ownerId == _animal.ownerId)
+              ? AnimalModel.fromEntity(entity)
+              : null,
+        );
+      } catch (_) {
+        // The restricted profile endpoint may reject a relative from another owner.
+      }
+    }
+
+    return (
+      animal: owned,
+      sameOwner: owned != null ? true : candidate?.sameOwner,
+      imageUrl:
+          validAnimalImageUrl(owned?.imageUrl) ??
+          candidate?.profilePictureUrl ??
+          relative.profilePictureUrl,
+    );
+  }
+
+  Future<GenealogyRelative> _registeredDetails(GenealogyRelative link) async {
+    final root = _animal;
+    final repository = widget.repository;
+    final preview = await _registeredPreview(link);
+    final owned = preview.animal;
+    if (owned == null) {
+      return link.familyBranchId != null
+          ? link
+          : repository.registeredDetails(root.id, link.id);
+    }
+    return GenealogyRelative(
+      id: link.id,
+      relativeAnimalId: owned.id,
+      name: owned.name,
+      code: owned.code.isNotEmpty ? owned.code : link.code,
+      relationship: link.relationship,
+      birthDate: owned.unknownBirthDate
+          ? null
+          : DateTime.tryParse(owned.birthdate ?? '') ?? link.birthDate,
+      approximateAgeMinMonths: owned.approximateAgeMinMonths,
+      approximateAgeMaxMonths: owned.approximateAgeMaxMonths,
+      sex: owned.sex ?? link.sex,
+      isAlive: owned.isActive ? true : link.isAlive,
+      tutorName: owned.ownerName ?? root.ownerName ?? link.tutorName,
+      profilePictureUrl: preview.imageUrl,
+    );
+  }
+
+  String? _approximateAge(GenealogyRelative? relative, [AnimalModel? owned]) {
+    final min =
+        owned?.approximateAgeMinMonths ??
+        (relative == null
+            ? _animal.approximateAgeMinMonths
+            : relative.approximateAgeMinMonths);
+    final max =
+        owned?.approximateAgeMaxMonths ??
+        (relative == null
+            ? _animal.approximateAgeMaxMonths
+            : relative.approximateAgeMaxMonths);
+    if (min == null && max == null) return null;
+    return AnimalModel.approximateAgeLabel(min ?? max!, max ?? min!);
+  }
+
+  Widget _detailField(String name, String value) => Padding(
+    padding: const EdgeInsets.only(bottom: 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          name,
+          style: AppTypography.body6.copyWith(color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 4),
+        Text(value, style: AppTypography.body4),
+      ],
+    ),
+  );
+
+  String _birthDateWithAge(BuildContext context, DateTime birth) {
+    final now = DateTime.now();
+    final birthdayPassed =
+        now.month > birth.month ||
+        (now.month == birth.month && now.day >= birth.day);
+    final age = now.year - birth.year - (birthdayPassed ? 0 : 1);
+    final date = MaterialLocalizations.of(context).formatShortDate(birth);
+    return age > 0 ? '$date ($age ${age == 1 ? 'año' : 'años'})' : date;
+  }
+
+  Future<void> _cancel(GenealogyRelative relative) async {
+    if (!_editable || relative.readOnly) return;
+    setState(() => _busy = true);
+    try {
+      await widget.repository.cancel(relative.id);
+    } on Exception {
+      try {
+        await widget.repository.request(relative.id);
+      } catch (_) {
+        // Refresh the tree even if the request is no longer accessible.
+      }
+      if (mounted) _showMessage('No se pudo cancelar la solicitud.');
+    } finally {
+      if (mounted) {
+        _busy = false;
+        _refresh();
+      }
+    }
+  }
+
+  Future<String?> _photo(GenealogyRelative item, String? animalId) async {
+    try {
+      return await widget.repository.photo(
+        item.treeAnimalId ?? animalId ?? _animal.id,
+        item.id,
+        periodId: _periodId,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _picture(GenealogyRelative? item, double size, {String? animalId}) {
+    final code = item?.code ?? '';
+    final family = animalFamilyFromCode(code);
+    final fallback = AnimalFamilyIconBox(
+      family: family.isEmpty ? _animal.family : family,
+      species: family.isEmpty ? _animal.species : '',
+      code: family.isEmpty ? _animal.code : code,
+      size: size,
+      iconSize: size * .52,
+    );
+    if (item == null) {
+      return ColoredBox(
+        color: AppColors.bgHielo,
+        child: AnimalPicture(
+          animal: _animal,
+          width: size,
+          height: size,
+          iconSize: 34,
+        ),
+      );
+    }
+    if (widget.connectedRoot != null && item.profilePictureUrl == null) {
+      return fallback;
+    }
+    if (!item.isManual &&
+        !_animal.isHistorical &&
+        widget.connectedRoot == null) {
+      return FutureBuilder<_RegisteredPreview>(
+        future: _registeredPreview(item),
+        builder: (context, snapshot) {
+          final preview = snapshot.data;
+          final owned = preview?.animal;
+          if (owned != null && validAnimalImageUrl(owned.imageUrl) != null) {
+            return AnimalPicture(
+              animal: owned,
+              width: size,
+              height: size,
+              iconSize: size * .52,
+            );
+          }
+          final url = preview?.imageUrl ?? item.profilePictureUrl;
+          return _networkPicture(
+            item,
+            url,
+            size,
+            fallback,
+            () => _registeredPreviews.remove(item.id),
+          );
+        },
+      );
+    }
+    if (item.profilePictureUrl == null &&
+        item.photoRevision == null &&
+        !(item.isManual &&
+            !item.pending &&
+            item.familyBranchId != null &&
+            widget.connectedRoot == null)) {
+      return fallback;
+    }
+    final photoKey =
+        '${item.treeAnimalId ?? animalId ?? _animal.id}/${item.id}';
+    return FutureBuilder<String?>(
+      future: item.profilePictureUrl == null
+          ? _signedPicture(_photos, photoKey, () => _photo(item, animalId))
+          : null,
+      builder: (context, snapshot) => _networkPicture(
+        item,
+        item.profilePictureUrl ?? snapshot.data,
+        size,
+        fallback,
+        () => _photos.remove(photoKey),
+      ),
+    );
+  }
+
+  Widget _networkPicture(
+    GenealogyRelative item,
+    String? url,
+    double size,
+    Widget fallback,
+    VoidCallback renew,
+  ) {
+    if (url == null) return fallback;
+    return Image.network(
+      url,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) {
+        if (_renewedPhotos.add(item.id)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _renewedPhotos.contains(item.id)) setState(renew);
+          });
+        }
+        return fallback;
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    context.watch<AuthBloc?>();
+    return ModalPageLayout(
+      title: 'Genealogía',
+      titlePadding: const EdgeInsets.fromLTRB(24, 72, 24, 26),
+      titleStyle: AppTypography.heading1,
+      showTopHandle: true,
+      panelTopRadius: 18,
+      scrollBody: false,
+      trailingTop: 12,
+      trailingIcon: IconButton(
+        tooltip: 'Cerrar',
+        color: AppColors.greyMedio,
+        icon: const Icon(Icons.close),
+        onPressed: () => Navigator.pop(context),
+      ),
+      child: ColoredBox(
+        color: const Color(0xFFF7F8FA),
+        child: FutureBuilder<List<GenealogyRelative>>(
+          future: _tree,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('No se pudo cargar la genealogía.'),
+                    TextButton(
+                      onPressed: _refresh,
+                      child: const Text('Reintentar'),
+                    ),
+                  ],
+                ),
+              );
+            }
+            if (snapshot.connectionState == ConnectionState.waiting ||
+                !snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return FutureBuilder<Map<String, List<GenealogyRelative>>>(
+              future: _branchParents,
+              builder: (context, parents) =>
+                  !parents.hasData &&
+                      parents.connectionState == ConnectionState.waiting
+                  ? const Center(child: CircularProgressIndicator())
+                  : LayoutBuilder(
+                      builder: (context, constraints) => _diagram(
+                        snapshot.data!,
+                        parents.data ?? const {},
+                        constraints.maxWidth,
+                      ),
+                    ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _diagram(
+    List<GenealogyRelative> tree,
+    Map<String, List<GenealogyRelative>> childParents,
+    double viewportWidth,
+  ) {
+    final rootDrafts =
+        _familyDrafts[null] ?? const <String, GenealogyRelationship>{};
+    final (items: items, branches: displayedBranches) =
+        projectGenealogyBranches(_animal.id, tree, _savedBranches, rootDrafts);
+    final confirmedAnimals = {
+      for (final item in tree)
+        if (!item.pending && item.relativeAnimalId != null)
+          item.relativeAnimalId,
+    };
+    final fathers = _relatives(items, GenealogyRelationship.father);
+    final mothers = _relatives(items, GenealogyRelationship.mother);
+    final unspecified = _relatives(items, GenealogyRelationship.parent);
+    final rootPartners = _relatives(items, GenealogyRelationship.partner);
+    final children = _relatives(items, GenealogyRelationship.child);
+    final siblings = _relatives(items, GenealogyRelationship.sibling);
+    final showParents =
+        _drafts.contains(_Branch.parents) ||
+        fathers.isNotEmpty ||
+        mothers.isNotEmpty ||
+        unspecified.isNotEmpty;
+    final empty =
+        !showParents &&
+        rootDrafts.isEmpty &&
+        items.isEmpty &&
+        displayedBranches.isEmpty;
+    final nodes = <Positioned>[];
+    final lines = <(Offset, Offset)>[];
+    final circleClearances = <Rect>[];
+    final labelClearances = <Rect>[];
+    final locations = <String, (GenealogyRelative, Offset)>{};
+    const parentGap = 74.0;
+    const generationGap = 156.0;
+    const childSpacing = 106.0;
+    const childRailInset = 84.0;
+    const branchSpacing = generationGap + 112;
+    const nodeGutter = 44.0;
+    double childOverhang(int count) =>
+        count > 1 ? (count - 1) * childSpacing / 2 : 0;
+    final rootY =
+        (showParents
+            ? 242.0
+            : empty
+            ? 162.0
+            : 198.0) +
+        _expandedAncestors.length * generationGap;
+    final rootPosition = Offset(0, rootY);
+    var leftEdge = -52.0;
+    var rightEdge = 52.0;
+    var bottom = rootY + 76;
+    final manualMothers = {
+      for (final item in tree)
+        if (item.isManual && item.relationship == GenealogyRelationship.mother)
+          if (item.anchorId case final childId?) childId: item,
+    };
+
+    GenealogyRelative? parentForBranch(GenealogyFamilyBranch branch) {
+      if (branch.persistent ||
+          branch.partner != null ||
+          branch.children.isEmpty) {
+        return null;
+      }
+      final child = branch.children.singleOrNull;
+      if (child?.isManual == true) return manualMothers[child!.id];
+      final parents = branch.children.map(
+        (child) => childParents[child?.id]
+            ?.where(
+              (parent) =>
+                  parent.relationship.isParent &&
+                  parent.relationship != GenealogyRelationship.parent &&
+                  (parent.isManual || parent.relativeAnimalId != null) &&
+                  parent.relativeAnimalId != _animal.id,
+            )
+            .singleOrNull,
+      );
+      final parent = parents.first;
+      return parent != null &&
+              parents.every(
+                (other) =>
+                    (other?.relativeAnimalId ?? other?.id) ==
+                        (parent.relativeAnimalId ?? parent.id) &&
+                    other?.relationship == parent.relationship &&
+                    other?.pending == parent.pending,
+              )
+          ? parent
+          : null;
+    }
+
+    void node(
+      Offset position,
+      String label, {
+      GenealogyRelative? item,
+      GenealogyRelationship? relationship,
+      bool isRoot = false,
+      bool previousPartner = false,
+      GenealogyRelative? anchor,
+      String? familyBranchId,
+      bool isChildDraft = false,
+      bool projectedParent = false,
+      GenealogyRelative? familyPartner,
+      List<GenealogyRelative?> branchChildren = const [],
+      GenealogyRelative? registeredChild,
+      GenealogyFamilyBranch? couple,
+      GenealogyRelative? coupleAnchor,
+    }) {
+      final isPlaceholder = !isRoot && item == null;
+      final diameter = isRoot ? 68.0 : 60.0;
+      String? captionFor(AnimalModel? owned) {
+        if (previousPartner) return 'Pareja anterior';
+        if (item?.pending == true) return 'Confirmación pendiente';
+        final date = owned?.unknownBirthDate == true
+            ? null
+            : DateTime.tryParse(owned?.birthdate ?? '') ?? item?.birthDate;
+        if (date != null) return '(${_birthDate(date)})';
+        if (isRoot && !_animal.unknownBirthDate && _animal.birthdate != null) {
+          return null;
+        }
+        final age = _approximateAge(item, owned);
+        return age == null ? null : '($age aprox.)';
+      }
+
+      final caption = captionFor(null);
+      final loadProfile =
+          item != null &&
+          !item.isManual &&
+          !item.pending &&
+          !previousPartner &&
+          !_animal.isHistorical;
+      final action =
+          item == null || previousPartner || (projectedParent && !item.isManual)
+          ? null
+          : () => _openRelative(label, item, registeredChild: registeredChild);
+      final expand =
+          item != null &&
+              !item.pending &&
+              !item.isManual &&
+              !previousPartner &&
+              confirmedAnimals.contains(item.relativeAnimalId) &&
+              !_animal.isHistorical &&
+              _connectedPath(item) != null
+          ? () => _openConnected(item)
+          : null;
+      final clearance = Rect.fromCircle(center: position, radius: diameter / 2);
+      final isNewSlot =
+          isPlaceholder &&
+          familyBranchId == _newDraftId &&
+          anchor?.id == _newSlotAnchor &&
+          (isChildDraft && _newSlotBranch == _Branch.child ||
+              relationship == GenealogyRelationship.partner &&
+                  _newSlotBranch == _Branch.partner);
+      circleClearances.add(clearance.inflate(1));
+      if (item != null || isRoot && caption != null) {
+        labelClearances.add(
+          Rect.fromLTRB(
+            position.dx - 49,
+            clearance.top - (caption == null && !loadProfile ? 20 : 32),
+            position.dx + 49,
+            clearance.top + 1,
+          ),
+        );
+      }
+      nodes.add(
+        Positioned(
+          top: position.dy - diameter / 2,
+          left: position.dx - diameter / 2,
+          width: diameter,
+          height: diameter,
+          child: _GenealogyCircle(
+            key: isNewSlot ? _newFamilySlot : null,
+            label: isRoot ? _name : item?.name ?? label,
+            picture: isPlaceholder
+                ? null
+                : _picture(
+                    item,
+                    diameter,
+                    animalId: registeredChild?.relativeAnimalId,
+                  ),
+            root: isRoot,
+            pending: item?.pending == true,
+            onTap: isRoot && _editable
+                ? () => _addBranch(tree)
+                : isPlaceholder &&
+                      _editable &&
+                      relationship != null &&
+                      (!isChildDraft ||
+                          _canAddChild(
+                            rootIsParent: anchor == null,
+                            parents: [if (familyPartner != null) familyPartner],
+                          ))
+                ? () => _openSlot(
+                    label,
+                    relationship,
+                    anchor: anchor,
+                    familyPartner: familyPartner,
+                    familyBranchId: familyBranchId,
+                    branchChildren: branchChildren,
+                    manualMothers: manualMothers,
+                  )
+                : action,
+            onLongPress: expand,
+            onBadge: isRoot
+                ? (_editable ? () => _addBranch(tree) : null)
+                : (!_editable
+                      ? null
+                      : item?.readOnly == true
+                      ? null
+                      : registeredChild != null
+                      ? null
+                      : _ownsManualRelative(item) && !previousPartner
+                      ? () => _addBranch(
+                          tree,
+                          relative: item,
+                          couple: couple,
+                          coupleAnchor: coupleAnchor,
+                        )
+                      : item?.isManual == true
+                      ? null
+                      : action),
+            showMore: item != null && !item.isManual,
+          ),
+        ),
+      );
+      if (item != null || isRoot && caption != null) {
+        if (!previousPartner && item != null) {
+          locations[item.id] = (item, position);
+        }
+        Widget labelFor(AnimalModel? owned) {
+          final name = owned?.name ?? item?.name ?? _name;
+          final text = captionFor(owned);
+          return Text(
+            text == null ? name : '$name\n$text',
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppTypography.body6.copyWith(
+              fontSize: 9,
+              height: 1.25,
+              color: AppColors.textSecondary,
+            ),
+          );
+        }
+
+        nodes.add(
+          Positioned(
+            top: position.dy - diameter / 2 - 33,
+            left: position.dx - 49,
+            width: 98,
+            height: 30,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: loadProfile
+                  ? FutureBuilder<_RegisteredPreview>(
+                      future: _registeredPreview(item),
+                      builder: (_, snapshot) => labelFor(snapshot.data?.animal),
+                    )
+                  : labelFor(null),
+            ),
+          ),
+        );
+      }
+      if (position.dx - 52 < leftEdge) leftEdge = position.dx - 52;
+      if (position.dx + 52 > rightEdge) rightEdge = position.dx + 52;
+      if (position.dy + 58 > bottom) bottom = position.dy + 58;
+    }
+
+    void childrenRow(
+      Offset junction,
+      double y,
+      List<GenealogyRelative?> children, {
+      GenealogyRelative? anchor,
+      GenealogyRelative? partner,
+      String? familyBranchId,
+      Offset? rootPosition,
+      Offset? partnerPosition,
+      bool partnershipEnded = false,
+    }) {
+      if (children.isEmpty) return;
+      final railY = y - childRailInset;
+      final firstX = junction.dx - childOverhang(children.length);
+      final lastX = junction.dx + childOverhang(children.length);
+      final sharedRail =
+          rootPosition == null ||
+          !partnershipEnded &&
+              partner?.pending != true &&
+              children.every(
+                (child) => child?.parentIds == null && child?.pending != true,
+              );
+      if (sharedRail) {
+        lines.add((junction, Offset(junction.dx, railY)));
+        if (firstX != lastX) {
+          lines.add((Offset(firstX, railY), Offset(lastX, railY)));
+        }
+      }
+      for (final (index, child) in children.indexed) {
+        final x = firstX + index * childSpacing;
+        final position = Offset(x, y);
+        if (sharedRail) {
+          lines.add((Offset(x, railY), position));
+        } else if (child?.pending != true) {
+          final ids = child?.parentIds;
+          final fromRoot = ids == null || ids.contains(_animal.id);
+          final fromPartner =
+              partner != null &&
+              !partner.pending &&
+              (ids == null || ids.contains(genealogyMemberId(partner)));
+          final start = fromRoot && fromPartner
+              ? junction
+              : fromRoot
+              ? rootPosition
+              : fromPartner
+              ? partnerPosition!
+              : null;
+          if (start != null) {
+            final y =
+                railY +
+                (fromRoot && !fromPartner
+                    ? -6
+                    : fromPartner && !fromRoot
+                    ? 6
+                    : 0);
+            if (partnershipEnded && fromRoot && fromPartner) {
+              for (final parent in [rootPosition, partnerPosition!]) {
+                lines.addAll([
+                  (parent, Offset(parent.dx, y)),
+                  (Offset(parent.dx, y), Offset(start.dx, y)),
+                ]);
+              }
+            } else {
+              lines.add((start, Offset(start.dx, y)));
+            }
+            lines.addAll([
+              (Offset(start.dx, y), Offset(x, y)),
+              (Offset(x, y), position),
+            ]);
+          }
+        }
+        node(
+          position,
+          'Cría ${index + 1}',
+          item: child,
+          relationship: GenealogyRelationship.child,
+          anchor: anchor,
+          familyPartner: partner,
+          familyBranchId: familyBranchId,
+          isChildDraft: child == null,
+        );
+      }
+    }
+
+    void parentRow(
+      Offset descendant,
+      double rowY,
+      List<GenealogyRelative> relatives, {
+      GenealogyRelative? anchor,
+    }) {
+      final fathers = _relatives(relatives, GenealogyRelationship.father);
+      final mothers = _relatives(relatives, GenealogyRelationship.mother);
+      final parents = relatives.where((item) => item.relationship.isParent);
+      final father = fathers.firstOrNull;
+      final mother = mothers.firstOrNull;
+      final remaining = parents.where(
+        (item) => item != father && item != mother,
+      );
+      final left = father ?? remaining.firstOrNull;
+      final right =
+          mother ?? remaining.where((item) => item != left).firstOrNull;
+      final canAddParent = _canAddParents(parents, anchor);
+      final needsSideLane =
+          anchor != null &&
+          circleClearances.any(
+            (circle) =>
+                circle.center != descendant &&
+                circle.bottom > rowY &&
+                circle.top < descendant.dy &&
+                descendant.dx > circle.left &&
+                descendant.dx < circle.right,
+          );
+      final side = needsSideLane && descendant.dx >= rootPosition.dx ? 1 : -1;
+      final junction = Offset(
+        needsSideLane
+            ? side == 1
+                  ? rightEdge + parentGap + 52
+                  : leftEdge - parentGap - 52
+            : descendant.dx,
+        rowY,
+      );
+      final leftPosition = junction.translate(-parentGap, 0);
+      final rightPosition = junction.translate(parentGap, 0);
+      final siblings = _relatives(relatives, GenealogyRelationship.sibling);
+      if (needsSideLane) {
+        final attachment = descendant.translate(0, nodeGutter);
+        final elbow = Offset(junction.dx, attachment.dy);
+        lines.addAll([
+          (junction, elbow),
+          (elbow, attachment),
+          (attachment, descendant),
+        ]);
+      } else if (siblings.isEmpty) {
+        lines.add((junction, descendant));
+      }
+      if (siblings.isNotEmpty) {
+        final railY = descendant.dy - childRailInset;
+        final railStart = Offset(junction.dx, railY);
+        final railEnd = railStart.translate(
+          side * siblings.length * childSpacing,
+          0,
+        );
+        lines.addAll([
+          (junction, railStart),
+          (railStart, railEnd),
+          if (!needsSideLane) (railStart, descendant),
+        ]);
+        for (final (index, sibling) in siblings.indexed) {
+          final x = junction.dx + side * (index + 1) * childSpacing;
+          final position = Offset(x, descendant.dy);
+          lines.add((Offset(x, railY), position));
+          node(position, 'Cría ${index + 2}', item: sibling, anchor: anchor);
+        }
+      }
+      if (canAddParent || left != null) {
+        lines.add((leftPosition, junction));
+        node(
+          leftPosition,
+          'Progenitor 1',
+          item: left,
+          relationship: GenealogyRelationship.father,
+          anchor: anchor,
+        );
+      }
+      if (canAddParent || right != null) {
+        lines.add((junction, rightPosition));
+        node(
+          rightPosition,
+          'Progenitor 2',
+          item: right,
+          relationship: GenealogyRelationship.mother,
+          anchor: anchor,
+        );
+      }
+      if (_canAddChild(parents: parents)) {
+        nodes.add(
+          _junction(
+            junction,
+            () => _addParentsChild(anchor, parents),
+            label:
+                'Agregar cría de los progenitores de ${anchor?.name ?? _name}',
+          ),
+        );
+      }
+      final additionalParents = parents
+          .where((item) => item != left && item != right)
+          .toList();
+      if (additionalParents.isNotEmpty) {
+        final rail = Offset(junction.dx, rowY - 86);
+        lines.add((junction, rail));
+        lines.add((
+          rail,
+          Offset(
+            rightPosition.dx + childSpacing * additionalParents.length,
+            rail.dy,
+          ),
+        ));
+        for (final (index, item) in additionalParents.indexed) {
+          final position = rightPosition.translate(
+            childSpacing * (index + 1),
+            -22,
+          );
+          lines.add((Offset(position.dx, rail.dy), position));
+          node(position, 'Progenitor ${index + 3}', item: item, anchor: anchor);
+        }
+      }
+    }
+
+    if (showParents) {
+      parentRow(rootPosition, rootY - generationGap, items);
+    }
+
+    final legacyBranches = buildGenealogyBranches(
+      rootPartners,
+      children,
+      tree,
+      rootId: _animal.id,
+      drafts: {
+        for (final entry in rootDrafts.entries)
+          if (!displayedBranches.any((branch) => branch.id == entry.key))
+            entry.key: entry.value,
+      },
+      childParents: childParents,
+    );
+    final familyBranches = [
+      ...legacyBranches.where((branch) => branch.partner?.createdAt != null),
+      ...displayedBranches,
+      ...legacyBranches.where((branch) => branch.partner?.createdAt == null),
+    ];
+    var laneY = rootY;
+    for (final (index, branch) in familyBranches.indexed) {
+      final partner = branch.partner;
+      final parent = parentForBranch(branch);
+      final halfSpan = parentGap + childOverhang(branch.children.length);
+      final start = Offset(rootPosition.dx, laneY);
+      final junction = start.translate(halfSpan, 0);
+      final position = start.translate(2 * halfSpan, 0);
+      if (!branch.persistent || !branch.previousPartner) {
+        lines.add((start, position));
+      }
+      node(
+        position,
+        parent == null
+            ? 'Pareja ${index + 1}'
+            : _parentLabel(parent.relationship),
+        item: partner ?? parent,
+        relationship: GenealogyRelationship.partner,
+        previousPartner: branch.previousPartner,
+        familyBranchId: branch.id,
+        projectedParent: parent != null,
+        couple: partner == null ? null : branch,
+        branchChildren: branch.children,
+        registeredChild:
+            parent?.isManual == true &&
+                branch.children.singleOrNull?.isManual == false
+            ? branch.children.single
+            : null,
+      );
+      if (_canAddCoupleChild(branch, null)) {
+        nodes.add(
+          _junction(
+            junction,
+            () => _addCoupleChild(branch),
+            label: 'Agregar cría de Pareja ${index + 1}',
+          ),
+        );
+      }
+      final children = branch.children;
+      childrenRow(
+        junction,
+        laneY + generationGap,
+        children,
+        partner: partner,
+        familyBranchId: branch.id,
+        rootPosition: branch.persistent ? start : null,
+        partnerPosition: branch.persistent ? position : null,
+        partnershipEnded: branch.persistent && branch.previousPartner,
+      );
+      laneY += branchSpacing;
+    }
+    if (familyBranches.length > 1) {
+      lines.add((rootPosition, Offset(rootPosition.dx, laneY - branchSpacing)));
+    }
+    for (final (index, sibling)
+        in (showParents ? const <GenealogyRelative>[] : siblings).indexed) {
+      final position = Offset(
+        rootPosition.dx - (index + 1) * childSpacing,
+        rootY,
+      );
+      node(position, 'Cría ${index + 2}', item: sibling);
+    }
+    node(rootPosition, _name, isRoot: true);
+    for (final (index, id) in _expandedAncestors.indexed) {
+      final location = locations[id];
+      if (location == null) break;
+      final (anchor, position) = location;
+      final branches = _manualDrafts[id] ?? const <_Branch>{};
+      final relatives = tree
+          .where(
+            (item) =>
+                item.anchorId == id &&
+                !(item.relationship == GenealogyRelationship.mother &&
+                    locations.containsKey(item.id)),
+          )
+          .toList();
+      if (branches.contains(_Branch.parents) ||
+          relatives.any(
+            (item) =>
+                item.relationship == GenealogyRelationship.father ||
+                item.relationship == GenealogyRelationship.mother ||
+                item.relationship == GenealogyRelationship.parent,
+          )) {
+        parentRow(
+          position,
+          rootY - (index + (showParents ? 2 : 1)) * generationGap,
+          relatives,
+          anchor: anchor,
+        );
+      }
+      final partners = _relatives(relatives, GenealogyRelationship.partner);
+      final isLegacyPartner =
+          anchor.relationship == GenealogyRelationship.partner;
+      final children = _relatives(relatives, GenealogyRelationship.child)
+          .where(
+            (child) =>
+                !isLegacyPartner ||
+                child.familyPartner != null ||
+                child.familyPartnerId != null ||
+                child.familyBranchId != null,
+          )
+          .toList();
+      final drafts =
+          _familyDrafts[id] ?? const <String, GenealogyRelationship>{};
+      if (partners.isEmpty && children.isEmpty && drafts.isEmpty) {
+        continue;
+      }
+
+      final familyBranches = buildGenealogyBranches(
+        partners,
+        children,
+        tree,
+        rootId: _animal.id,
+        drafts: drafts,
+        childParents: childParents,
+      );
+      final direction = position.dx < rootPosition.dx ? -1 : 1;
+      final trunk = Offset(
+        direction < 0 ? leftEdge - 42 : rightEdge + 42,
+        position.dy + nodeGutter,
+      );
+      var rowY = trunk.dy;
+      final elbow = Offset(position.dx, trunk.dy);
+      lines.addAll([(position, elbow), (elbow, trunk)]);
+      for (final (slot, branch) in familyBranches.indexed) {
+        final partner = branch.partner;
+        final parent = parentForBranch(branch);
+        final start = Offset(trunk.dx, rowY);
+        final familyChildren = branch.children;
+        final halfSpan =
+            direction * (parentGap + childOverhang(familyChildren.length));
+        final junction = start.translate(halfSpan, 0);
+        final target = start.translate(2 * halfSpan, 0);
+        lines.add((start, target));
+        node(
+          target,
+          parent == null
+              ? 'Pareja ${slot + 1}'
+              : _parentLabel(parent.relationship),
+          item: partner ?? parent,
+          relationship: GenealogyRelationship.partner,
+          anchor: anchor,
+          previousPartner: branch.previousPartner,
+          familyBranchId: branch.id,
+          projectedParent: parent != null,
+          couple: partner == null ? null : branch,
+          coupleAnchor: anchor,
+          branchChildren: branch.children,
+          registeredChild:
+              parent?.isManual == true &&
+                  branch.children.singleOrNull?.isManual == false
+              ? branch.children.single
+              : null,
+        );
+        if (_canAddCoupleChild(branch, anchor)) {
+          nodes.add(
+            _junction(
+              junction,
+              () => _addCoupleChild(branch, anchor),
+              label: 'Agregar cría de Pareja ${slot + 1} de ${anchor.name}',
+            ),
+          );
+        }
+        childrenRow(
+          junction,
+          rowY + generationGap,
+          familyChildren,
+          anchor: anchor,
+          partner: partner,
+          familyBranchId: branch.id,
+        );
+        rowY += branchSpacing;
+      }
+      if (familyBranches.length > 1) {
+        lines.add((trunk, Offset(trunk.dx, rowY - branchSpacing)));
+      }
+    }
+
+    return RefreshIndicator(
+      onRefresh: _reloadTree,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: Column(
+          children: [
+            const SizedBox(height: 4),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: viewportWidth),
+                child: Center(
+                  child: SizedBox(
+                    width: rightEdge - leftEdge,
+                    height: bottom,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: CustomPaint(
+                            painter: _GenealogyLines(
+                              lines,
+                              circleClearances,
+                              labelClearances,
+                              -leftEdge,
+                            ),
+                          ),
+                        ),
+                        for (final node in nodes)
+                          Positioned(
+                            left: node.left! - leftEdge,
+                            top: node.top,
+                            width: node.width,
+                            height: node.height,
+                            child: node.child,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (empty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(36, 12, 36, 32),
+                child: Text(
+                  _editable
+                      ? 'Toca el "+" de $_name para empezar a llenar su árbol generacional'
+                      : '$_name aún no tiene parentescos registrados.',
+                  textAlign: TextAlign.center,
+                  style: AppTypography.body4.copyWith(
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<GenealogyRelative> _relatives(
+    List<GenealogyRelative> items,
+    GenealogyRelationship relationship,
+  ) => items.where((item) => item.relationship == relationship).toList();
+
+  Positioned _junction(
+    Offset position,
+    VoidCallback onPressed, {
+    String label = 'Agregar parentesco',
+  }) => Positioned(
+    left: position.dx - 22,
+    top: position.dy - 22,
+    child: SizedBox.square(
+      dimension: 44,
+      child: _GenealogyBadge(onPressed: onPressed, label: label),
+    ),
+  );
+}
+
+class _GenealogyLines extends CustomPainter {
+  final List<(Offset, Offset)> lines;
+  final List<Rect> circleClearances;
+  final List<Rect> labelClearances;
+  final double horizontalOffset;
+  const _GenealogyLines(
+    this.lines,
+    this.circleClearances,
+    this.labelClearances,
+    this.horizontalOffset,
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = AppColors.greyMedio;
+    final originalJunctions = {
+      for (final (start, end) in lines) ...[start, end],
+    };
+    final horizontal = _mergeLines(horizontal: true);
+    final vertical = _mergeLines(horizontal: false);
+    canvas.save();
+    canvas.translate(horizontalOffset, 0);
+    final circles = Path();
+    for (final circle in circleClearances) {
+      circles.addOval(circle);
+    }
+    canvas.clipPath(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRect(
+          Rect.fromLTWH(-horizontalOffset, 0, size.width, size.height),
+        ),
+        circles,
+      ),
+    );
+    for (final clearance in labelClearances) {
+      canvas.clipRect(clearance, clipOp: ClipOp.difference, doAntiAlias: false);
+    }
+    for (final (start, end) in horizontal) {
+      canvas.drawLine(start, end, paint);
+    }
+    // Break only the vertical stroke where two unrelated lines cross.
+    for (final (left, right) in horizontal) {
+      for (final (top, bottom) in vertical) {
+        final crossing = Offset(top.dx, left.dy);
+        if (crossing.dx > left.dx &&
+            crossing.dx < right.dx &&
+            crossing.dy > top.dy &&
+            crossing.dy < bottom.dy &&
+            !originalJunctions.contains(crossing)) {
+          canvas.clipRect(
+            Rect.fromCenter(center: crossing, width: 8, height: 8),
+            clipOp: ClipOp.difference,
+            doAntiAlias: false,
+          );
+        }
+      }
+    }
+    for (final (start, end) in vertical) {
+      canvas.drawLine(start, end, paint);
+    }
+    canvas.restore();
+  }
+
+  List<(Offset, Offset)> _mergeLines({required bool horizontal}) {
+    final lanes = <double, List<(double, double)>>{};
+    for (final (start, end) in lines) {
+      final lane = horizontal ? start.dy : start.dx;
+      if (lane != (horizontal ? end.dy : end.dx) || start == end) continue;
+      final from = horizontal ? start.dx : start.dy;
+      final to = horizontal ? end.dx : end.dy;
+      (lanes[lane] ??= []).add(from < to ? (from, to) : (to, from));
+    }
+    final result = <(Offset, Offset)>[];
+    for (final entry in lanes.entries) {
+      final ranges = entry.value..sort((a, b) => a.$1.compareTo(b.$1));
+      Offset point(double value) =>
+          horizontal ? Offset(value, entry.key) : Offset(entry.key, value);
+      var (start, end) = ranges.first;
+      for (final (from, to) in ranges.skip(1)) {
+        if (from > end) {
+          result.add((point(start), point(end)));
+          start = from;
+          end = to;
+        } else if (to > end) {
+          end = to;
+        }
+      }
+      result.add((point(start), point(end)));
+    }
+    return result;
+  }
+
+  @override
+  bool shouldRepaint(_GenealogyLines oldDelegate) =>
+      oldDelegate.lines != lines ||
+      oldDelegate.circleClearances != circleClearances ||
+      oldDelegate.labelClearances != labelClearances ||
+      oldDelegate.horizontalOffset != horizontalOffset;
+}
+
+class _GenealogyCircle extends StatelessWidget {
+  final String label;
+  final Widget? picture;
+  final bool root;
+  final bool pending;
+  final bool showMore;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback? onBadge;
+
+  const _GenealogyCircle({
+    super.key,
+    required this.label,
+    required this.picture,
+    required this.root,
+    required this.pending,
+    required this.showMore,
+    required this.onTap,
+    this.onLongPress,
+    required this.onBadge,
+  });
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    fit: StackFit.expand,
+    children: [
+      Semantics(
+        label: label,
+        child: Material(
+          color: picture == null ? AppColors.primaryFrances : AppColors.bgHielo,
+          shape: CircleBorder(
+            side: root
+                ? const BorderSide(color: Color(0xFFCDE7F7), width: 4)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: picture == null
+                ? Center(
+                    child: Text(
+                      label.replaceFirst('Progenitor', 'Prog.'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white, fontSize: 10),
+                    ),
+                  )
+                : Padding(
+                    padding: EdgeInsets.all(root ? 4 : 0),
+                    child: ClipOval(child: picture),
+                  ),
+          ),
+        ),
+      ),
+      if (onBadge != null || pending)
+        Positioned(
+          right: -8,
+          bottom: -8,
+          child: SizedBox.square(
+            dimension: 36,
+            child: _GenealogyBadge(
+              pending: pending,
+              showMore: showMore,
+              onPressed: onBadge,
+              label: pending
+                  ? 'Confirmación pendiente'
+                  : showMore
+                  ? 'Opciones de $label'
+                  : 'Agregar parentesco de $label',
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+class _GenealogyBadge extends StatelessWidget {
+  final VoidCallback? onPressed;
+  final bool pending;
+  final bool showMore;
+  final String label;
+
+  const _GenealogyBadge({
+    required this.onPressed,
+    this.pending = false,
+    this.showMore = false,
+    this.label = 'Agregar parentesco',
+  });
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: label,
+    onPressed: onPressed,
+    padding: EdgeInsets.zero,
+    icon: Material(
+      color: pending ? AppColors.greyBordes : AppColors.white,
+      shape: const CircleBorder(),
+      elevation: 3,
+      child: SizedBox.square(
+        dimension: 24,
+        child: Icon(
+          showMore ? Icons.more_horiz : Icons.add,
+          color: pending ? AppColors.white : AppColors.primaryFrances,
+          size: 18,
+        ),
+      ),
+    ),
+  );
+}

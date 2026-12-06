@@ -1,0 +1,803 @@
+import 'dart:io';
+
+import 'package:animal_record/core/network/api_client.dart';
+import 'package:animal_record/core/network/api_exception.dart';
+import 'package:animal_record/core/services/media_file_service.dart';
+import 'package:animal_record/core/utils/animal_image_url.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
+import 'package:dio/dio.dart';
+
+class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
+  final ApiClient _api;
+  final MediaFileService _media;
+
+  const AnimalGenealogyRepositoryImpl(this._api, this._media);
+
+  String _base(String animalId, [String? periodId]) => periodId == null
+      ? '/animals/${Uri.encodeComponent(animalId)}/genealogy'
+      : '/animal-ownership-history/${Uri.encodeComponent(periodId)}/genealogy';
+
+  static const _requests = '/animal-genealogy/requests';
+
+  GenealogyFamilyPartner? _familyPartner(Map<String, dynamic> item) {
+    final partner = item['familyPartner'];
+    if (partner is! Map ||
+        partner['id'] is! String ||
+        partner['name'] is! String) {
+      return null;
+    }
+    return GenealogyFamilyPartner(
+      id: partner['id'] as String,
+      name: partner['name'] as String,
+      createdAt: DateTime.tryParse(partner['createdAt'] as String? ?? ''),
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> _list(
+    String path, {
+    Map<String, String> query = const {},
+  }) async {
+    final items = <Map<String, dynamic>>[];
+    final seenCursors = <String>{};
+    String? cursor;
+    do {
+      final response = await _api.get<Map<String, dynamic>>(
+        path,
+        queryParameters: {...query, if (cursor != null) 'cursor': cursor},
+      );
+      final data = response.data!;
+      items.addAll((data['items'] as List).cast<Map<String, dynamic>>());
+      cursor = data['nextCursor'] as String?;
+      if (cursor != null && !seenCursors.add(cursor)) {
+        throw const FormatException('Invalid genealogy pagination');
+      }
+    } while (cursor != null && cursor.isNotEmpty);
+    return items;
+  }
+
+  @override
+  Future<List<GenealogyRelative>> tree(
+    String animalId, {
+    String? periodId,
+  }) async {
+    return beginTreeRead()(animalId, periodId: periodId);
+  }
+
+  @override
+  GenealogyTreeReader beginTreeRead() {
+    Future<List<Map<String, dynamic>>>? outgoing;
+    return (String animalId, {String? periodId, bool registeredOnly = false}) {
+      return _tree(
+        animalId,
+        periodId,
+        registeredOnly,
+        periodId != null
+            ? null
+            : outgoing ??= _list(_requests, query: {'direction': 'OUTGOING'}),
+      );
+    };
+  }
+
+  Future<List<GenealogyRelative>> _tree(
+    String animalId,
+    String? periodId,
+    bool registeredOnly,
+    Future<List<Map<String, dynamic>>>? outgoing,
+  ) async {
+    final base = _base(animalId, periodId);
+    final lists = await Future.wait([
+      registeredOnly ? Future.value(<Map<String, dynamic>>[]) : _list(base),
+      _list('$base/registered-links'),
+      if (outgoing != null) outgoing,
+    ]);
+    final links = lists[1];
+    return [
+      for (final item in lists[0]) _manual(item, animalId),
+      for (final item in links) _registeredLink(item),
+      for (final item in links)
+        if (item['manualCoparent'] case {
+          'id': final String id,
+          'name': final String name,
+        })
+          GenealogyRelative(
+            id: id,
+            name: name,
+            relationship: GenealogyRelationship.parent,
+            isManual: true,
+            readOnly: true,
+          ),
+      if (outgoing != null)
+        for (final item in lists[2])
+          if (item['status'] == 'PENDING' &&
+              (item['source'] as Map)['animalId'] == animalId)
+            if (item['familyChild'] case final Map<String, dynamic> child)
+              _member(
+                child['child'] as Map<String, dynamic>,
+                GenealogyRelationship.child,
+                branchId:
+                    child['familyBranchId'] as String? ??
+                    item['familyBranchId'] as String?,
+                requestId: item['id'] as String,
+              )
+            else if (!links.any(
+              (link) =>
+                  link['relativeAnimalId'] ==
+                      (item['target'] as Map)['animalId'] &&
+                  _sameRelationship(link['relationship'], item['relationship']),
+            ))
+              _pendingLink(item),
+    ];
+  }
+
+  bool _sameRelationship(Object? actual, Object? requested) {
+    final link = GenealogyRelationship.parse(actual);
+    final request = GenealogyRelationship.parse(requested);
+    return link == request ||
+        request == GenealogyRelationship.parent && link.isParent;
+  }
+
+  GenealogyRelative _manual(
+    Map<String, dynamic> item,
+    String animalId, {
+    bool readOnly = false,
+  }) => GenealogyRelative(
+    id: item['id'] as String,
+    name: item['name'] as String,
+    relationship: GenealogyRelationship.parse(item['relationship']),
+    anchorId: item['anchorId'] == animalId ? null : item['anchorId'] as String?,
+    birthDate: DateTime.tryParse(item['birthDate'] as String? ?? ''),
+    deathDate: DateTime.tryParse(item['deathDate'] as String? ?? ''),
+    sex: item['sex'] as String?,
+    isAlive: item['isAlive'] as bool?,
+    photoRevision: item['photoRevision']?.toString(),
+    treeAnimalId: item['treeAnimalId'] as String?,
+    createdAt: DateTime.tryParse(item['createdAt'] as String? ?? ''),
+    familyPartner: _familyPartner(item),
+    familyPartnerId: item['familyPartnerId'] as String?,
+    familyBranchId: item['familyBranchId'] as String?,
+    approximateAgeMinMonths: item['approximateAgeMonths'] as int?,
+    approximateAgeMaxMonths: item['approximateAgeMonths'] as int?,
+    isManual: true,
+    readOnly: readOnly,
+  );
+
+  GenealogyRelative _registeredLink(
+    Map<String, dynamic> item, {
+    bool readOnly = false,
+  }) => GenealogyRelative(
+    id: item['id'] as String,
+    relativeAnimalId:
+        item['relativeAnimalId'] as String? ??
+        (item['animal'] as Map?)?['id'] as String?,
+    name:
+        (item['animal'] as Map?)?['name'] as String? ??
+        (item['animal'] as Map?)?['code'] as String? ??
+        'Animal registrado',
+    relationship: GenealogyRelationship.parse(item['relationship']),
+    code: (item['animal'] as Map?)?['code'] as String?,
+    createdAt: DateTime.tryParse(item['createdAt'] as String? ?? ''),
+    familyPartner: _familyPartner(item),
+    familyPartnerId: item['familyPartnerId'] as String?,
+    familyBranchId: item['familyBranchId'] as String?,
+    readOnly: readOnly,
+    birthDate: _registeredBirthDate(item['animal'] as Map?),
+    approximateAgeMinMonths:
+        (item['animal'] as Map?)?['approximateAgeMinMonths'] as int?,
+    approximateAgeMaxMonths:
+        (item['animal'] as Map?)?['approximateAgeMaxMonths'] as int?,
+    profilePictureUrl: validAnimalImageUrl(
+      (item['animal'] as Map?)?['profilePictureUrl'] as String?,
+      allowInsecureHttp: false,
+    ),
+  );
+
+  GenealogyRelative _pendingLink(Map<String, dynamic> item) =>
+      GenealogyRelative(
+        id: item['id'] as String,
+        relativeAnimalId: (item['target'] as Map)['animalId'] as String?,
+        name: (item['target'] as Map)['name'] as String,
+        code: (item['target'] as Map)['code'] as String?,
+        profilePictureUrl: validAnimalImageUrl(
+          (item['target'] as Map)['profilePictureUrl'] as String?,
+          allowInsecureHttp: false,
+        ),
+        relationship: GenealogyRelationship.parse(item['relationship']),
+        pending: true,
+        createdAt: DateTime.tryParse(item['createdAt'] as String? ?? ''),
+        familyPartner: _familyPartner(item),
+        familyPartnerId: item['familyPartnerId'] as String?,
+        familyBranchId:
+            (item['familyPartner'] as Map?)?['familyBranchId'] as String? ??
+            item['familyBranchId'] as String?,
+      );
+
+  GenealogyRelative _member(
+    Map<String, dynamic> item,
+    GenealogyRelationship relationship, {
+    String? branchId,
+    String? requestId,
+    bool pending = false,
+    bool readOnly = false,
+  }) {
+    final details = item['details'] as Map? ?? item;
+    final id =
+        item['id'] as String? ??
+        item['animalId'] as String? ??
+        item['candidateAnimalId'] as String?;
+    final manual = item['type'] == 'MANUAL';
+    return GenealogyRelative(
+      id: requestId ?? id ?? (throw const FormatException('Missing member ID')),
+      relativeAnimalId: manual ? null : id,
+      name:
+          details['name'] as String? ??
+          item['code'] as String? ??
+          'Animal registrado',
+      relationship: relationship,
+      code: item['code'] as String?,
+      isManual: manual,
+      pending: pending || requestId != null,
+      readOnly: readOnly,
+      treeAnimalId: item['treeAnimalId'] as String?,
+      parentIds: (item['parentIds'] as List?)?.cast<String>(),
+      familyBranchId: branchId,
+      birthDate: DateTime.tryParse(details['birthDate'] as String? ?? ''),
+      deathDate: DateTime.tryParse(details['deathDate'] as String? ?? ''),
+      sex: details['sex'] as String?,
+      isAlive: details['isAlive'] as bool?,
+      photoRevision: details['photoRevision']?.toString(),
+      profilePictureUrl: validAnimalImageUrl(
+        item['profilePictureUrl'] as String?,
+        allowInsecureHttp: false,
+      ),
+    );
+  }
+
+  PersistentGenealogyBranch _branch(
+    Map<String, dynamic> item, {
+    bool readOnly = false,
+  }) {
+    final id = item['id'] as String;
+    final pending = item['pendingPartner'] as Map<String, dynamic>?;
+    final partner = item['partner'] as Map<String, dynamic>?;
+    return PersistentGenealogyBranch(
+      id: id,
+      revision: item['revision'].toString(),
+      root: _member(
+        item['root'] as Map<String, dynamic>,
+        GenealogyRelationship.partner,
+        branchId: id,
+        readOnly: readOnly,
+      ),
+      partner: partner != null
+          ? _member(
+              partner,
+              GenealogyRelationship.partner,
+              branchId: id,
+              readOnly: readOnly,
+            )
+          : null,
+      pendingPartner: pending == null
+          ? null
+          : _member(
+              (pending['candidate'] as Map<String, dynamic>?) ??
+                  (pending['animal'] as Map<String, dynamic>?) ??
+                  pending,
+              GenealogyRelationship.partner,
+              branchId: id,
+              requestId: pending['requestId'] as String?,
+              pending: true,
+              readOnly: readOnly || pending['requestId'] == null,
+            ),
+      partnershipEnded: item['partnershipEnded'] == true,
+      confirmedPartnerRequestId: item['confirmedPartnerRequestId'] as String?,
+      children: (item['children'] as List)
+          .cast<Map<String, dynamic>>()
+          .map(
+            (child) => _member(
+              child,
+              GenealogyRelationship.child,
+              branchId: id,
+              readOnly: readOnly,
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  @override
+  Future<List<PersistentGenealogyBranch>> familyBranches(
+    String animalId, {
+    String? periodId,
+  }) async => (await _list(
+    '${_base(animalId, periodId)}/family-branches',
+  )).map((item) => _branch(item, readOnly: periodId != null)).toList();
+
+  @override
+  Future<ConnectedGenealogy> connected(
+    String rootId,
+    String relativeId, {
+    List<String> via = const [],
+  }) async {
+    if (via.length > 3 ||
+        {...via, rootId, relativeId}.length != via.length + 2) {
+      throw ArgumentError.value(via, 'via');
+    }
+    final path =
+        '${_base(rootId)}/connected/${Uri.encodeComponent(relativeId)}';
+    Future<List<Map<String, dynamic>>> section(String name) => _list(
+      path,
+      query: {'section': name, if (via.isNotEmpty) 'via': via.join(',')},
+    );
+    final sections = await Future.wait([
+      section('manual-relatives'),
+      section('registered-links'),
+      section('family-branches'),
+    ]);
+    return (
+      relatives: [
+        for (final item in sections[0])
+          _manual(item, relativeId, readOnly: true),
+        for (final item in sections[1]) _registeredLink(item, readOnly: true),
+      ],
+      branches: [for (final item in sections[2]) _branch(item, readOnly: true)],
+    );
+  }
+
+  @override
+  Future<Set<String>> confirmedChildIds(String animalId) async {
+    final links = await _list('${_base(animalId)}/registered-links');
+    return {
+      for (final link in links)
+        if (link['relationship'] == 'CHILD')
+          if (link['relativeAnimalId'] case final String id) id,
+    };
+  }
+
+  @override
+  Future<GenealogyCandidate?> findAnimal(String animalId, String code) async {
+    try {
+      final response = await _api.get<Map<String, dynamic>>(
+        '${_base(animalId)}/registered-animals',
+        queryParameters: {'code': code},
+      );
+      return _candidate(response.data!);
+    } on ApiException catch (error) {
+      if (error.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<List<GenealogyCandidate>> suggestAnimals(
+    String animalId,
+    String query,
+  ) async {
+    final response = await _api.get<Map<String, dynamic>>(
+      '${_base(animalId)}/registered-animals',
+      queryParameters: {'q': query},
+    );
+    return (response.data!['items'] as List)
+        .cast<Map<String, dynamic>>()
+        .map(_candidate)
+        .toList();
+  }
+
+  GenealogyCandidate _candidate(Map<String, dynamic> item) =>
+      GenealogyCandidate(
+        id: item['id'] as String,
+        name: item['name'] as String,
+        code: item['code'] as String,
+        sameOwner: item['sameOwner'] as bool,
+        profilePictureUrl: validAnimalImageUrl(
+          item['profilePictureUrl'] as String?,
+          allowInsecureHttp: false,
+        ),
+      );
+
+  DateTime? _registeredBirthDate(Map? animal) =>
+      animal?['unknownBirthDate'] == true
+      ? null
+      : DateTime.tryParse(animal?['birthDate'] as String? ?? '');
+
+  Future<T> _write<T>(Future<T> operation) async {
+    try {
+      return await operation;
+    } on ApiException catch (error) {
+      final reason = switch (error.statusCode ?? 0) {
+        403 => GenealogyWriteFailure.forbidden,
+        404 => GenealogyWriteFailure.missing,
+        409
+            when error.backendMessage ==
+                'This animal already has two parents' =>
+          GenealogyWriteFailure.parentLimit,
+        409 => GenealogyWriteFailure.conflict,
+        400
+            when error.backendMessage?.contains(
+                  'property familyPartnerId should not exist',
+                ) ==
+                true =>
+          GenealogyWriteFailure.unsupportedPartner,
+        400 || 422 => GenealogyWriteFailure.invalidData,
+        >= 400 && < 500 => GenealogyWriteFailure.rejected,
+        _ => null,
+      };
+      if (reason == null) rethrow;
+      throw reason;
+    }
+  }
+
+  @override
+  Future<String> createManual(
+    String animalId,
+    ManualGenealogyRelative relative,
+    String intentId,
+  ) async {
+    final data = {
+      ..._manualDetails(relative),
+      'relationship': relative.relationship.apiValue,
+      if (relative.anchorId != null) 'anchorId': relative.anchorId,
+      if (relative.familyPartnerId != null)
+        'familyPartnerId': relative.familyPartnerId,
+    };
+    final response = await _write(
+      _api.post<Map<String, dynamic>>(
+        '${_base(animalId)}/manual-relatives',
+        data: data,
+        options: Options(headers: {'Idempotency-Key': intentId}),
+      ),
+    );
+    return response.data!['id'] as String;
+  }
+
+  Map<String, Object> _manualDetails(ManualGenealogyRelative relative) => {
+    'name': relative.name,
+    if (relative.sex case final sex?) 'sex': sex.name.toUpperCase(),
+    if (relative.birthDate case final date?)
+      'birthDate': date.toIso8601String().split('T').first,
+    'isAlive': relative.isAlive,
+    if (!relative.isAlive && relative.deathDate != null)
+      'deathDate': relative.deathDate!.toIso8601String().split('T').first,
+  };
+
+  Map<String, Object?> _memberBody(GenealogyMemberInput member) {
+    if (member.manual case final details?) {
+      return {'type': 'MANUAL', 'details': _manualDetails(details)};
+    }
+    return {'type': 'REGISTERED', 'animalId': member.animalId};
+  }
+
+  Future<Map<String, dynamic>> _postIntent(
+    String path,
+    Map<String, Object?> body,
+    String intentId,
+  ) async {
+    final response = await _write(
+      _api.post<Map<String, dynamic>>(
+        path,
+        data: body,
+        options: Options(headers: {'Idempotency-Key': intentId}),
+      ),
+    );
+    return response.data!;
+  }
+
+  String _branchPath(String animalId, String branchId) =>
+      '${_base(animalId)}/family-branches/${Uri.encodeComponent(branchId)}';
+
+  @override
+  Future<PersistentGenealogyBranch> createBranch(
+    String animalId,
+    String intentId, {
+    GenealogyMemberInput? child,
+  }) async => _branch(
+    await _postIntent('${_base(animalId)}/family-branches', {
+      if (child != null) 'child': _memberBody(child),
+    }, intentId),
+  );
+
+  @override
+  Future<PersistentGenealogyBranch> addBranchMember(
+    String animalId,
+    String branchId,
+    GenealogyMemberInput member,
+    String intentId, {
+    required bool partner,
+  }) async => _branch(
+    await _postIntent(
+      '${_branchPath(animalId, branchId)}/${partner ? 'partner' : 'children'}',
+      _memberBody(member),
+      intentId,
+    ),
+  );
+
+  @override
+  Future<void> requestBranchPartner(
+    String animalId,
+    String branchId,
+    String candidateId,
+    String intentId, {
+    required bool inviteChildrenSeparately,
+  }) async {
+    await _postIntent('${_branchPath(animalId, branchId)}/partner-requests', {
+      'candidateAnimalId': candidateId,
+      if (inviteChildrenSeparately) 'inviteChildrenSeparately': true,
+    }, intentId);
+  }
+
+  @override
+  Future<void> requestFamilyChild(
+    String animalId,
+    GenealogyMemberInput child,
+    String intentId, {
+    String? branchId,
+    String? partnerAnimalId,
+  }) async {
+    if ((branchId == null) == (partnerAnimalId == null)) {
+      throw ArgumentError('A branch or a legacy partner is required');
+    }
+    await _postIntent('${_base(animalId)}/family-child-requests', {
+      if (branchId != null) 'familyBranchId': branchId,
+      if (partnerAnimalId != null) 'partnerAnimalId': partnerAnimalId,
+      'child': _memberBody(child),
+    }, intentId);
+  }
+
+  @override
+  Future<void> updateManual(
+    String animalId,
+    String relativeId,
+    ManualGenealogyRelative relative,
+  ) async {
+    await _write(
+      _api.patch<dynamic>(
+        '${_base(animalId)}/manual-relatives/${Uri.encodeComponent(relativeId)}',
+        data: _manualDetails(relative),
+      ),
+    );
+  }
+
+  @override
+  Future<GenealogyRelative> registeredDetails(
+    String animalId,
+    String linkId,
+  ) async {
+    final response = await _api.get<Map<String, dynamic>>(
+      '${_base(animalId)}/registered-links/${Uri.encodeComponent(linkId)}',
+    );
+    final item = response.data!;
+    return GenealogyRelative(
+      id: linkId,
+      relativeAnimalId: item['id'] as String?,
+      name: item['name'] as String,
+      code: item['code'] as String?,
+      tutorName: item['tutorName'] as String?,
+      relationship: GenealogyRelationship.parse(item['relationship']),
+      birthDate: _registeredBirthDate(item),
+      approximateAgeMinMonths: item['approximateAgeMinMonths'] as int?,
+      approximateAgeMaxMonths: item['approximateAgeMaxMonths'] as int?,
+      sex: item['sex'] as String?,
+      isAlive: item['isAlive'] as bool?,
+      profilePictureUrl: validAnimalImageUrl(
+        item['profilePictureUrl'] as String?,
+        allowInsecureHttp: false,
+      ),
+    );
+  }
+
+  @override
+  Future<void> deleteManualRelative(String animalId, String relativeId) async {
+    await _write(
+      _api.delete<dynamic>(
+        '${_base(animalId)}/manual-relatives/${Uri.encodeComponent(relativeId)}',
+      ),
+    );
+  }
+
+  @override
+  Future<void> unlink(
+    String animalId,
+    String relativeAnimalId,
+    GenealogyRelationship relationship,
+  ) async {
+    await _write(
+      _api.delete<dynamic>(
+        '${_base(animalId)}/registered-links/${Uri.encodeComponent(relativeAnimalId)}',
+        queryParameters: {'relationship': relationship.apiValue},
+      ),
+    );
+  }
+
+  @override
+  Future<void> assignChildFamily(
+    String animalId,
+    String childId,
+    String familyPartnerId,
+  ) async {
+    await _api.put<dynamic>(
+      '${_base(animalId)}/children/${Uri.encodeComponent(childId)}/family',
+      data: {'familyPartnerId': familyPartnerId},
+    );
+  }
+
+  @override
+  Future<String> uploadPhoto(
+    String animalId,
+    String relativeId,
+    String path,
+    String intentId, {
+    String? photoRevision,
+  }) async {
+    const maxBytes = 2 * 1024 * 1024;
+    final oversized = await File(path).length() > maxBytes;
+    final extension = path.split('.').last.toLowerCase();
+    final sourceFormat = switch (extension) {
+      'jpg' || 'jpeg' => 'jpeg',
+      'png' || 'webp' => extension,
+      _ => throw const ApiException(
+        message: 'Selecciona una foto JPEG, PNG o WebP.',
+      ),
+    };
+    final format = oversized ? 'jpeg' : sourceFormat;
+    final bytes = oversized
+        ? await _media.compressImage(
+            path,
+            minWidth: 1200,
+            minHeight: 600,
+            quality: 85,
+          )
+        : await _media.readBytes(path);
+    if (bytes == null || bytes.length > maxBytes) {
+      throw const ApiException(message: 'La foto debe pesar como máximo 2 MB.');
+    }
+    final response = await _write(
+      _api.put<Map<String, dynamic>>(
+        '${_base(animalId)}/manual-relatives/${Uri.encodeComponent(relativeId)}/photo',
+        data: FormData.fromMap({
+          'file': MultipartFile.fromBytes(
+            bytes,
+            filename: 'photo.$format',
+            contentType: DioMediaType('image', format),
+          ),
+        }),
+        options: Options(
+          headers: {
+            'Idempotency-Key': intentId,
+            'If-Match': '"${photoRevision ?? '0'}"',
+          },
+        ),
+      ),
+    );
+    return response.data!['photoRevision'].toString();
+  }
+
+  @override
+  Future<String?> photo(
+    String animalId,
+    String relativeId, {
+    String? periodId,
+  }) async {
+    final response = await _api.get<Map<String, dynamic>>(
+      '${_base(animalId, periodId)}/manual-relatives/'
+      '${Uri.encodeComponent(relativeId)}/photo/download-url',
+    );
+    return validAnimalImageUrl(response.data?['downloadUrl'] as String?);
+  }
+
+  @override
+  Future<void> link(
+    String animalId,
+    GenealogyCandidate candidate,
+    GenealogyRelationship relationship,
+    String intentId, {
+    String? familyPartnerId,
+  }) async {
+    if (!candidate.sameOwner && familyPartnerId != null) {
+      throw GenealogyWriteFailure.unsupportedPartner;
+    }
+    await _write(
+      _api.post<dynamic>(
+        candidate.sameOwner ? '${_base(animalId)}/registered-links' : _requests,
+        data: {
+          if (!candidate.sameOwner) 'animalId': animalId,
+          'relativeAnimalId': candidate.id,
+          'relationship': relationship.apiValue,
+          if (familyPartnerId != null) 'familyPartnerId': familyPartnerId,
+        },
+        options: candidate.sameOwner
+            ? null
+            : Options(headers: {'Idempotency-Key': intentId}),
+      ),
+    );
+  }
+
+  @override
+  Future<void> cancel(String requestId) async {
+    await _api.post<dynamic>(
+      '$_requests/${Uri.encodeComponent(requestId)}/cancel',
+    );
+  }
+
+  @override
+  Future<GenealogyRequest> request(String requestId) async {
+    final response = await _api.get<Map<String, dynamic>>(
+      '$_requests/${Uri.encodeComponent(requestId)}',
+    );
+    final item = response.data!;
+    if (item['id'] != requestId) {
+      throw const FormatException('Invalid request ID');
+    }
+    return _request(item);
+  }
+
+  @override
+  Future<List<GenealogyRequest>> requests({required bool incoming}) async =>
+      (await _list(
+        _requests,
+        query: {'direction': incoming ? 'INCOMING' : 'OUTGOING'},
+      )).map(_request).toList();
+
+  GenealogyRequest _request(Map<String, dynamic> item) {
+    final source = item['source'] as Map;
+    final target = item['target'] as Map;
+    final partner = item['familyPartner'] as Map?;
+    final child = item['familyChild'] as Map?;
+    return GenealogyRequest(
+      id: item['id'] as String,
+      sourceName: source['name'] as String,
+      sourceAnimalId: source['animalId'] as String?,
+      targetName: target['name'] as String,
+      targetAnimalId: target['animalId'] as String,
+      sourceCode: source['code'] as String? ?? '',
+      targetCode: target['code'] as String? ?? '',
+      senderName: item['senderName'] as String?,
+      relationship: GenealogyRelationship.parse(item['relationship']),
+      status: item['status'] as String,
+      incoming: item['direction'] == 'INCOMING',
+      closureReason: item['closureReason'] as String?,
+      createdAt: DateTime.tryParse(item['createdAt'] as String? ?? ''),
+      expiresAt: DateTime.tryParse(item['expiresAt'] as String? ?? ''),
+      resolvedAt: DateTime.tryParse(item['resolvedAt'] as String? ?? ''),
+      linkId: item['linkId'] as String?,
+      familyPartner: partner == null
+          ? null
+          : (
+              children: [
+                for (final member in (partner['children'] as List? ?? const []))
+                  _member(
+                    member as Map<String, dynamic>,
+                    GenealogyRelationship.child,
+                    requestId:
+                        member['id'] == null && member['animalId'] == null
+                        ? item['id'] as String
+                        : null,
+                  ),
+              ],
+              inviteChildrenSeparately:
+                  partner['inviteChildrenSeparately'] == true,
+              childRequestIds: (partner['childRequestIds'] as List? ?? const [])
+                  .cast<String>(),
+            ),
+      familyChild: child == null
+          ? null
+          : (
+              child: _member(
+                child['child'] as Map<String, dynamic>,
+                GenealogyRelationship.child,
+                requestId: item['id'] as String,
+              ),
+              partnerRequestId: child['partnerRequestId'] as String?,
+              familyBranchId:
+                  child['familyBranchId'] as String? ??
+                  item['familyBranchId'] as String?,
+            ),
+    );
+  }
+
+  @override
+  Future<void> decide(String requestId, {required bool accept}) async {
+    await _api.post<dynamic>(
+      '$_requests/${Uri.encodeComponent(requestId)}/decision',
+      data: {'decision': accept ? 'ACCEPT' : 'REJECT'},
+    );
+  }
+}

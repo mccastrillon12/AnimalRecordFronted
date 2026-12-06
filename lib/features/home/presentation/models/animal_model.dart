@@ -178,7 +178,7 @@ class AnimalModel {
     if (entity.unknownBirthDate &&
         entity.approximateAgeMinMonths != null &&
         entity.approximateAgeMaxMonths != null) {
-      calculatedAgeDisplay = _approximateAgeLabel(
+      calculatedAgeDisplay = approximateAgeLabel(
         entity.approximateAgeMinMonths!,
         entity.approximateAgeMaxMonths!,
       );
@@ -304,7 +304,14 @@ class AnimalModel {
   }
 
   /// Reverse-maps (min, max) months to a human-readable approximate age label.
-  static String _approximateAgeLabel(int min, int max) {
+  static String approximateAgeLabel(int min, int max) {
+    if (min == max) {
+      if (min >= 12 && min % 12 == 0) {
+        final years = min ~/ 12;
+        return '$years ${years == 1 ? 'año' : 'años'}';
+      }
+      return '$min ${min == 1 ? 'mes' : 'meses'}';
+    }
     const ranges = {
       '0-6 meses': (0, 6),
       '7-11 meses': (7, 11),

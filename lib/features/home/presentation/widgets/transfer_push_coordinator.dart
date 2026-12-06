@@ -11,6 +11,7 @@ import 'package:animal_record/features/home/presentation/navigation/transfer_pus
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
+import 'package:animal_record/features/home/presentation/pages/genealogy_request_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -149,6 +150,17 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       if (!sameSession()) return;
       widget.notifications?.invalidate();
       if (!target.matches(notice)) throw const FormatException();
+      if (target.genealogyRequestId case final requestId?) {
+        _loading.hide();
+        final navigation = GenealogyRequestScreen.open(
+          navigator,
+          requestId,
+          animalId: notice.animalId,
+        );
+        if (notice.readAt == null) await _markRead(notice.id);
+        await navigation;
+        return;
+      }
       final detail = await widget.repository.getDetail(notice.transferId);
       if (!sameSession()) return;
       if (detail.request.id != notice.transferId) throw const FormatException();

@@ -10,7 +10,7 @@ void main() {
     'transferId': '22222222-2222-4222-8222-222222222222',
   };
 
-  test('solo la recepción de transferencias se abre desde push', () {
+  test('rechaza los pushes que no son solicitudes recibidas', () {
     expect(TransferPushTarget.parse(valid), isNotNull);
     for (final changes in [
       {'type': 'ANIMAL_TRANSFER_ACCEPTED'},
@@ -20,6 +20,43 @@ void main() {
       {'notificationId': 123},
     ]) {
       expect(TransferPushTarget.parse({...valid, ...changes}), isNull);
+    }
+  });
+
+  test('valida la solicitud de genealogía contra el aviso del servidor', () {
+    const requestId = '33333333-3333-4333-8333-333333333333';
+    final data = {
+      'schemaVersion': '1',
+      'type': NotificationItem.genealogyReceived,
+      'notificationId': valid['notificationId'],
+      'genealogyRequestId': requestId,
+    };
+    final target = TransferPushTarget.parse(data)!;
+    expect(
+      target.matches(
+        NotificationItem(
+          id: valid['notificationId'] as String,
+          transferId: '',
+          genealogyRequestId: requestId,
+          type: NotificationItem.genealogyReceived,
+          title: '',
+          text: '',
+        ),
+      ),
+      isTrue,
+    );
+    expect(
+      TransferPushTarget.parse({...data, 'genealogyRequestId': '../other'}),
+      isNull,
+    );
+    for (final type in [
+      NotificationItem.genealogyAccepted,
+      'ANIMAL_GENEALOGY_REJECTED',
+      'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED',
+      'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
+      'ANIMAL_GENEALOGY_EXPIRED',
+    ]) {
+      expect(TransferPushTarget.parse({...data, 'type': type}), isNull);
     }
   });
 

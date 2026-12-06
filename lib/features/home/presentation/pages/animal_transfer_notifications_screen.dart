@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:animal_record/core/injection_container.dart' as di;
+import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_notification_feedback.dart';
 
@@ -13,12 +15,16 @@ import 'package:animal_record/core/widgets/feedback/empty_state_message.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
+import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
+import 'package:animal_record/features/home/presentation/pages/genealogy_request_screen.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_partial_result_text.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_notification_row.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -75,6 +81,9 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
   bool _active = true;
   bool _opening = false;
   final _loading = AppLoadingOverlay(barrierColor: Colors.black26);
+  final _genealogyRequests = <String, Future<GenealogyRequest>>{};
+  final _animalIcons = <String, Future<({String code, String species})?>>{};
+  final _decisionsInProgress = <String>{};
   String? _ownerId;
 
   late final TransferNotificationsCubit _cubit;
@@ -101,7 +110,10 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     _lifecycle = AppLifecycleListener(
       onResume: () {
         _active = true;
-        if (_sameAccount) unawaited(_cubit.checkForUpdates());
+        if (_sameAccount) {
+          setState(_genealogyRequests.clear);
+          unawaited(_cubit.checkForUpdates());
+        }
       },
       onHide: () => _active = false,
       onInactive: () => _active = false,
@@ -133,6 +145,12 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     if (mounted && _sameAccount) unawaited(_cubit.refresh());
   }
 
+  Future<void> _refreshInbox() async {
+    if (!_sameAccount) return;
+    setState(_genealogyRequests.clear);
+    await _cubit.refresh();
+  }
+
   Future<void> _markRead(Iterable<String> ids) async {
     for (final id in ids) {
       if (!mounted || !_sameAccount) return;
@@ -143,6 +161,42 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
   Future<void> _open(NotificationItem item, List<String> unreadIds) async {
     if (_opening || !_sameAccount) return;
     _opening = true;
+    final requestId = item.genealogyRequestId;
+    if (item.type == NotificationItem.genealogyReceived && requestId != null) {
+      try {
+        final navigation = GenealogyRequestScreen.open(
+          Navigator.of(context),
+          requestId,
+          animalId: item.animalId,
+        );
+        await _markRead(unreadIds);
+        await navigation;
+      } finally {
+        if (mounted && _sameAccount) {
+          setState(() {
+            _genealogyRequests.remove(requestId);
+          });
+          _refresh();
+        }
+        _opening = false;
+      }
+      return;
+    }
+    if (item.isGenealogy) {
+      try {
+        await _markRead(unreadIds);
+        final animalId = item.animalId;
+        if (item.type == NotificationItem.genealogyAccepted &&
+            animalId != null &&
+            mounted &&
+            _sameAccount) {
+          await _openGenealogy(animalId);
+        }
+      } finally {
+        _opening = false;
+      }
+      return;
+    }
     final sentPending = item.type == 'ANIMAL_TRANSFER_PENDING';
     final sentExpired = item.type == 'ANIMAL_TRANSFER_EXPIRED';
     if (!item.isTransferInvitation && !sentPending && !sentExpired) {
@@ -202,6 +256,150 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       if (navigated) _refresh();
     }
   }
+
+  Future<void> _openGenealogy(String animalId) async {
+    try {
+      if (await GenealogyRequestScreen.openGenealogy(
+        context,
+        di.sl<AnimalGenealogyRepository>(),
+        animalId,
+        canNavigate: () => _sameAccount,
+      )) {
+        return;
+      }
+    } catch (_) {
+      // The confirmed decision stays recorded if the animal can't be loaded.
+    }
+    if (mounted && _sameAccount) {
+      ErrorDisplay.showError(
+        context,
+        'No se pudo abrir la genealogía del animal.',
+      );
+    }
+  }
+
+  Future<void> _decideGenealogy(
+    GenealogyRequest request,
+    List<String> unreadIds,
+    bool accept,
+  ) async {
+    if (!_sameAccount ||
+        !request.incoming ||
+        request.status != 'PENDING' ||
+        !_decisionsInProgress.add(request.id)) {
+      return;
+    }
+    setState(() {});
+    final genealogy = di.sl<AnimalGenealogyRepository>();
+    try {
+      await genealogy.decide(request.id, accept: accept);
+      if (!mounted || !_sameAccount) return;
+      await _markRead(unreadIds);
+      if (accept && mounted && _sameAccount) {
+        await _openGenealogy(request.targetAnimalId);
+      }
+    } catch (error) {
+      if (mounted && _sameAccount) {
+        if (error is ApiException &&
+            error.statusCode == 409 &&
+            (request.familyChild != null || request.familyPartner != null)) {
+          try {
+            await genealogy.familyBranches(request.targetAnimalId);
+          } catch (_) {
+            // The inbox still reloads the current request below.
+          }
+        }
+        if (!mounted || !_sameAccount) return;
+        ErrorDisplay.showError(context, 'No se pudo registrar la decisión.');
+      }
+    } finally {
+      _decisionsInProgress.remove(request.id);
+      if (mounted && _sameAccount) {
+        setState(() {
+          _genealogyRequests.remove(request.id);
+        });
+        _refresh();
+      }
+    }
+  }
+
+  Future<({String code, String species})?> _loadAnimalIcon(String id) async {
+    if (!di.sl.isRegistered<GetAnimalByIdUseCase>()) return null;
+    try {
+      final result = await di.sl<GetAnimalByIdUseCase>()(id);
+      return result.fold(
+        (_) => null,
+        (animal) => animal.id == id
+            ? (code: animal.code ?? '', species: animal.species)
+            : null,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _genealogyRow(NotificationItem item, List<String> unreadIds) =>
+      Builder(
+        key: ValueKey(item.id),
+        builder: (context) {
+          final id = item.genealogyRequestId;
+          final animalId = item.animalId;
+          return FutureBuilder<GenealogyRequest>(
+            future: id == null
+                ? null
+                : _genealogyRequests.putIfAbsent(
+                    id,
+                    () => di.sl<AnimalGenealogyRepository>().request(id),
+                  ),
+            builder: (context, snapshot) {
+              final request = snapshot.data;
+              final code = request == null
+                  ? ''
+                  : request.incoming
+                  ? request.targetCode
+                  : request.sourceCode;
+              final received = item.type == NotificationItem.genealogyReceived;
+              final pending =
+                  received &&
+                  request?.incoming == true &&
+                  request?.status == 'PENDING';
+              return FutureBuilder<({String code, String species})?>(
+                future:
+                    code.isEmpty &&
+                        animalId != null &&
+                        snapshot.connectionState != ConnectionState.waiting
+                    ? _animalIcons.putIfAbsent(
+                        animalId,
+                        () => _loadAnimalIcon(animalId),
+                      )
+                    : null,
+                builder: (context, icon) => GenealogyNotificationRow(
+                  item: item,
+                  request: request,
+                  code: code.isEmpty ? icon.data?.code ?? '' : code,
+                  species: code.isEmpty ? icon.data?.species ?? '' : '',
+                  onOpen: () {
+                    if (_decisionsInProgress.contains(id)) return;
+                    if (received && request != null && !pending) {
+                      unawaited(_markRead(unreadIds));
+                    } else {
+                      unawaited(_open(item, unreadIds));
+                    }
+                  },
+                  showActions: pending,
+                  onDecide:
+                      pending &&
+                          snapshot.connectionState == ConnectionState.done &&
+                          !_decisionsInProgress.contains(request?.id)
+                      ? (accept) =>
+                            _decideGenealogy(request!, unreadIds, accept)
+                      : null,
+                ),
+              );
+            },
+          );
+        },
+      );
 
   @override
   void dispose() {
@@ -309,7 +507,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                   ),
                   Expanded(
                     child: RefreshIndicator(
-                      onRefresh: _cubit.refresh,
+                      onRefresh: _refreshInbox,
                       child: CustomScrollView(
                         physics: const AlwaysScrollableScrollPhysics(),
                         slivers: [
@@ -344,16 +542,19 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                                 for (final row in _notificationRows(
                                   state.items,
                                 )) ...[
-                                  _NotificationRow(
-                                    item: row.item,
-                                    onOpen: () =>
-                                        _open(row.item, row.unreadIds),
-                                    onRead:
-                                        row.unreadIds.isNotEmpty &&
-                                            !state.loading
-                                        ? () => _markRead(row.unreadIds)
-                                        : null,
-                                  ),
+                                  if (row.item.isGenealogy)
+                                    _genealogyRow(row.item, row.unreadIds)
+                                  else
+                                    _NotificationRow(
+                                      item: row.item,
+                                      onOpen: () =>
+                                          _open(row.item, row.unreadIds),
+                                      onRead:
+                                          row.unreadIds.isNotEmpty &&
+                                              !state.loading
+                                          ? () => _markRead(row.unreadIds)
+                                          : null,
+                                    ),
                                   const Divider(height: 1),
                                 ],
                                 if (state.cursor != null)

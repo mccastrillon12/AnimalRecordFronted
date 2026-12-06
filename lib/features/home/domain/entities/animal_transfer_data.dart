@@ -233,6 +233,8 @@ class HistoricalEntry extends Equatable {
 
 class NotificationItem extends Equatable {
   static const transferReceived = 'ANIMAL_TRANSFER_RECEIVED';
+  static const genealogyReceived = 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
+  static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
   static const recipientMixedResult = 'ANIMAL_TRANSFER_RECIPIENT_MIXED_RESULT';
 
   bool get changesOwnedAnimals => switch (type) {
@@ -245,12 +247,16 @@ class NotificationItem extends Equatable {
   };
   final String id;
   final String transferId;
+  final String? genealogyRequestId;
+  final String? animalId;
   final String title;
   final String text;
   final DateTime? readAt;
   final DateTime? createdAt;
   final String? type;
   final List<String> itemIds;
+
+  bool get isGenealogy => type?.startsWith('ANIMAL_GENEALOGY_') ?? false;
 
   bool get isTransferInvitation =>
       type == transferReceived || type == 'TRANSFER_REQUEST_RECEIVED';
@@ -265,6 +271,8 @@ class NotificationItem extends Equatable {
   const NotificationItem({
     required this.id,
     required this.transferId,
+    this.genealogyRequestId,
+    this.animalId,
     required this.title,
     required this.text,
     this.readAt,
@@ -276,6 +284,8 @@ class NotificationItem extends Equatable {
   NotificationItem withReadAt(DateTime value) => NotificationItem(
     id: id,
     transferId: transferId,
+    genealogyRequestId: genealogyRequestId,
+    animalId: animalId,
     title: title,
     text: text,
     readAt: value,
@@ -288,6 +298,8 @@ class NotificationItem extends Equatable {
   List<Object?> get props => [
     id,
     transferId,
+    genealogyRequestId,
+    animalId,
     title,
     text,
     readAt,

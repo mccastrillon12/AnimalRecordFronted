@@ -20,6 +20,8 @@ import 'package:animal_record/features/home/presentation/widgets/animal_card.dar
 import 'package:animal_record/features/home/presentation/widgets/animal_creation_modal.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_photo_edit.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_empty_feature_screen.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_state.dart';
@@ -424,39 +426,42 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
   // ── Action Buttons ────────────────────────────────────────────
 
   Widget _buildActionButtons(AnimalModel currentAnimal) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildActionButton(
-          iconPath: 'assets/icons/vuesax-bold-book-1.svg',
-          label: 'Diario',
-          enabled: currentAnimal.isActive || currentAnimal.isHistorical,
-          onTap: () => _openModalPage(AnimalDiaryScreen(animal: currentAnimal)),
+    final actions = [
+      _buildActionButton(
+        iconPath: 'assets/icons/vuesax-bold-book-1.svg',
+        label: 'Diario',
+        enabled: currentAnimal.isActive || currentAnimal.isHistorical,
+        onTap: () => _openModalPage(AnimalDiaryScreen(animal: currentAnimal)),
+      ),
+      _buildActionButton(
+        iconPath: 'assets/icons/vuesax-bold-send-sqaure-2.svg',
+        label: 'Transferir',
+        enabled: currentAnimal.canTransfer,
+        onTap: () async {
+          if (_isOptionNavigationInProgress) return;
+          _isOptionNavigationInProgress = true;
+          try {
+            await openAnimalTransfer(context, animal: currentAnimal);
+          } finally {
+            _isOptionNavigationInProgress = false;
+          }
+        },
+      ),
+      _buildActionButton(
+        iconPath: 'assets/icons/vuesax-bold-scan-barcode.svg',
+        label: 'Compartir',
+        enabled: currentAnimal.isActive,
+        onTap: () {},
+      ),
+    ];
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 450),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [for (final action in actions) Expanded(child: action)],
         ),
-        const SizedBox(width: 74),
-        _buildActionButton(
-          iconPath: 'assets/icons/vuesax-bold-send-sqaure-2.svg',
-          label: 'Transferir',
-          enabled: currentAnimal.canTransfer,
-          onTap: () async {
-            if (_isOptionNavigationInProgress) return;
-            _isOptionNavigationInProgress = true;
-            try {
-              await openAnimalTransfer(context, animal: currentAnimal);
-            } finally {
-              _isOptionNavigationInProgress = false;
-            }
-          },
-        ),
-        const SizedBox(width: 74),
-        _buildActionButton(
-          iconPath: 'assets/icons/vuesax-bold-scan-barcode.svg',
-          label: 'Compartir',
-          enabled: currentAnimal.isActive,
-          onTap: () {},
-        ),
-      ],
+      ),
     );
   }
 
@@ -522,7 +527,7 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
                 ),
                 textAlign: TextAlign.center,
                 maxLines: 1,
-                overflow: TextOverflow.visible,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
@@ -617,6 +622,13 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
                     subText:
                         'Aquí podrá encontrar todos los resultados de '
                         'laboratorio que se suban del animal.',
+                  );
+                } else if (entry.value == 'Genealogía') {
+                  await _openModalPage(
+                    AnimalGenealogyScreen(
+                      animal: animal,
+                      repository: di.sl<AnimalGenealogyRepository>(),
+                    ),
                   );
                 }
               } finally {

@@ -9,12 +9,18 @@ class AnimalRecordApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
+            val transfers = NotificationChannel(
                 getString(R.string.animal_transfers_channel_id),
                 getString(R.string.animal_transfers_channel_name),
                 NotificationManager.IMPORTANCE_HIGH,
             )
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+            val genealogy = NotificationChannel(
+                getString(R.string.animal_genealogy_channel_id),
+                getString(R.string.animal_genealogy_channel_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+            getSystemService(NotificationManager::class.java)
+                .createNotificationChannels(listOf(transfers, genealogy))
         }
     }
 }

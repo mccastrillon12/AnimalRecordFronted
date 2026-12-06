@@ -95,6 +95,121 @@ void main() {
   );
 
   test(
+    'muestra el payload enviado y el error de una solicitud de genealogía',
+    () async {
+      final interceptor = ApiLogInterceptor(logger: logger);
+      final request = RequestOptions(
+        path: '/animal-genealogy/requests',
+        method: 'POST',
+        headers: {
+          'Authorization': 'Bearer SENSITIVE_BEARER',
+          'Idempotency-Key': 'SENSITIVE_INTENT',
+        },
+        data: {
+          'animalId': 'parent-id',
+          'relativeAnimalId': 'child-id',
+          'relationship': 'CHILD',
+          'familyPartnerId': 'partner-id',
+        },
+      );
+      interceptor.onRequest(request, RequestInterceptorHandler());
+      final handler = _ErrorHandler();
+      final handled = expectLater(handler.completion, throwsA(anything));
+      interceptor.onError(
+        DioException.badResponse(
+          statusCode: 400,
+          requestOptions: request,
+          response: Response(
+            requestOptions: request,
+            statusCode: 400,
+            data: {
+              'message': [
+                'El parentesco ya existe',
+                'Valida la relación del animal con otro tutor',
+              ],
+              'error': 'Bad Request',
+              'details': {
+                'field': 'relationship',
+                'requestId': 'genealogy-trace-1',
+                'refreshToken': 'SENSITIVE_REFRESH',
+                'attachment':
+                    'https://example.com/photo?X-Amz-Signature=SENSITIVE_URL',
+                'note': 'Recibido SENSITIVE_INTENT por private@example.com',
+              },
+            },
+          ),
+        ),
+        handler,
+      );
+      await handled;
+      final logs = output.lines.join('\n');
+      expect(logs, contains('Payload: {'));
+      expect(logs, contains('Payload enviado: {'));
+      expect(logs, contains('"relationship": "CHILD"'));
+      expect(logs, contains('"familyPartnerId": "partner-id"'));
+      expect(logs, contains('"relativeAnimalId": "child-id"'));
+      expect(logs, contains('Status: 400'));
+      expect(logs, contains(RegExp(r'Hora UTC: \d{4}-\d{2}-\d{2}T[^\s]+Z')));
+      expect(logs, contains('Message: El parentesco ya existe'));
+      expect(logs, contains('Valida la relación del animal con otro tutor'));
+      expect(logs, contains('Bad Request'));
+      expect(logs, contains('genealogy-trace-1'));
+      expect(logs, contains('field: relationship'));
+      expect(logs, isNot(contains('SENSITIVE_')));
+      expect(logs, isNot(contains('private@example.com')));
+    },
+  );
+
+  test(
+    'muestra los campos de registro manual y de asignación de rama sin valores privados',
+    () {
+      final interceptor = ApiLogInterceptor(logger: logger);
+      interceptor.onRequest(
+        RequestOptions(
+          path: '/animals/parent-id/genealogy/manual-relatives',
+          method: 'POST',
+          data: {
+            'idempotencyKey': 'SENSITIVE_BODY_KEY',
+            'name': 'SENSITIVE_NAME',
+            'birthDate': '2026-04-10',
+            'relationship': 'CHILD',
+            'anchorId': 'manual-parent',
+          },
+        ),
+        RequestInterceptorHandler(),
+      );
+      interceptor.onRequest(
+        RequestOptions(
+          path: '/animals/parent-id/genealogy/registered-links',
+          method: 'POST',
+          data: {
+            'relationship': 'CHILD',
+            'relativeAnimalId': 'registered-child',
+            'familyBranchId': 'branch-id',
+          },
+        ),
+        RequestInterceptorHandler(),
+      );
+      interceptor.onRequest(
+        RequestOptions(
+          path: '/animals/parent-id/genealogy/children/child-id/family',
+          method: 'PUT',
+          data: {'familyPartnerId': 'family-partner'},
+        ),
+        RequestInterceptorHandler(),
+      );
+      final logs = output.lines.join('\n');
+      expect(logs, contains('"anchorId": "manual-parent"'));
+      expect(logs, contains('"familyBranchId": "branch-id"'));
+      expect(logs, contains('"familyPartnerId": "family-partner"'));
+      expect(logs, contains('"name": "[redacted]"'));
+      expect(logs, contains('"birthDate": "[redacted]"'));
+      expect(logs, isNot(contains('2026-04-10')));
+      expect(logs, isNot(contains('SENSITIVE_')));
+    },
+  );
+
+  test(
     'el interceptor conserva la autorización sin registrar el token ni el cuerpo del error',
     () async {
       final tokens = _Tokens();

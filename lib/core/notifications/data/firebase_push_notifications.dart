@@ -112,10 +112,12 @@ class FirebasePushNotifications implements PushNotifications {
   @override
   Future<void> presentForeground(ForegroundPush message) async {
     if (!_android || !_active || _account == null) return;
+    final genealogy = message.data['type'] == 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
     try {
       await _androidChannel.invokeMethod<void>('show', {
         'data': message.data,
-        'title': message.title ?? 'Te acaban de transferir animales.',
+        'title': message.title ??
+            (genealogy ? 'Nueva solicitud de parentesco' : 'Te acaban de transferir animales.'),
         'body': message.body ?? 'Revisa la solicitud en Animal Record.',
       });
     } on PlatformException {

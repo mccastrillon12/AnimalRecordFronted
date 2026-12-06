@@ -14,7 +14,11 @@ import io.flutter.plugin.common.MethodChannel
 
 internal class ForegroundPushAlerts(private val activity: MainActivity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "com.animalrecord/push_alerts")
-    private val routingFields = listOf("schemaVersion", "type", "notificationId", "transferId")
+    private val genealogyType = "ANIMAL_GENEALOGY_REQUEST_RECEIVED"
+    private fun routingFields(type: String?) = listOf(
+        "schemaVersion", "type", "notificationId",
+        if (type == genealogyType) "genealogyRequestId" else "transferId",
+    )
     private val openAction = "com.animalrecord.OPEN_FOREGROUND_PUSH"
     private var pendingOpen: Map<String, String>? = null
 
@@ -39,6 +43,7 @@ internal class ForegroundPushAlerts(private val activity: MainActivity, messenge
 
     fun receiveIntent(intent: Intent, notifyFlutter: Boolean) {
         if (intent.action != openAction) return
+        val routingFields = routingFields(intent.getStringExtra("type"))
         val data = routingFields.mapNotNull { key -> intent.getStringExtra(key)?.let { key to it } }.toMap()
         if (data.size != routingFields.size) return
         pendingOpen = data
@@ -50,6 +55,7 @@ internal class ForegroundPushAlerts(private val activity: MainActivity, messenge
 
     private fun show(data: Map<String, String>, title: String, body: String) {
         val id = data["notificationId"] ?: return
+        val type = data["type"]
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
@@ -59,10 +65,15 @@ internal class ForegroundPushAlerts(private val activity: MainActivity, messenge
             action = openAction
             setData(Uri.fromParts("animalrecord-push", id, null))
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            routingFields.forEach { key -> putExtra(key, data[key]) }
+            routingFields(type).forEach { key -> putExtra(key, data[key]) }
         }
         val tap = PendingIntent.getActivity(activity, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val notification = NotificationCompat.Builder(activity, activity.getString(R.string.animal_transfers_channel_id))
+        val channelId = if (type == genealogyType) {
+            R.string.animal_genealogy_channel_id
+        } else {
+            R.string.animal_transfers_channel_id
+        }
+        val notification = NotificationCompat.Builder(activity, activity.getString(channelId))
             .setSmallIcon(R.drawable.ic_push_notification)
             .setColor(ContextCompat.getColor(activity, R.color.push_brand_blue))
             .setContentTitle(title)

@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:animal_record/core/constants/app_routes.dart';
+import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/layout/top_menu_overlay.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_state.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
@@ -22,7 +24,56 @@ import 'package:mocktail/mocktail.dart';
 
 class _MockAnimalCubit extends Mock implements AnimalCubit {}
 
+class _MockGenealogyRepository extends Mock
+    implements AnimalGenealogyRepository {
+  _MockGenealogyRepository() {
+    when(
+      () => familyBranches(any(), periodId: any(named: 'periodId')),
+    ).thenAnswer((_) async => []);
+  }
+
+  @override
+  GenealogyTreeReader beginTreeRead() =>
+      (animalId, {periodId, registeredOnly = false}) =>
+          tree(animalId, periodId: periodId);
+}
+
 void main() {
+  testWidgets('opens genealogy from the last option in the animal profile', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(400, 850));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final cubit = _MockAnimalCubit();
+    when(() => cubit.state).thenReturn(AnimalInitial());
+    when(() => cubit.stream).thenAnswer((_) => const Stream.empty());
+    final genealogy = _MockGenealogyRepository();
+    when(() => genealogy.tree(_animal.id)).thenAnswer((_) async => []);
+    di.sl.registerSingleton<AnimalGenealogyRepository>(genealogy);
+    addTearDown(() => di.sl.unregister<AnimalGenealogyRepository>());
+
+    await tester.pumpWidget(
+      BlocProvider<AnimalCubit>.value(
+        value: cubit,
+        child: const MaterialApp(home: AnimalDetailScreen(animal: _animal)),
+      ),
+    );
+    final item = find.text('Genealogía');
+    await tester.ensureVisible(item);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(item).dy,
+      greaterThan(tester.getTopLeft(find.text('Resultados de laboratorio')).dy),
+    );
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(
+      find.byTooltip('Agregar parentesco de ${_animal.name}'),
+      findsOneWidget,
+    );
+    verify(() => genealogy.tree(_animal.id)).called(1);
+  });
+
   testWidgets('active animal shows photo edit button and photo sources', (
     tester,
   ) async {
