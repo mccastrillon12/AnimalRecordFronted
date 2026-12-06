@@ -15,6 +15,7 @@ class CustomDateField extends StatefulWidget {
   final ValueChanged<DateTime>? onChanged;
   final bool enabled;
   final bool showAge;
+  final TextStyle? valueStyle;
 
   const CustomDateField({
     super.key,
@@ -24,6 +25,7 @@ class CustomDateField extends StatefulWidget {
     this.onChanged,
     this.enabled = true,
     this.showAge = false,
+    this.valueStyle,
   });
 
   @override
@@ -286,11 +288,12 @@ class _CustomDateFieldState extends State<CustomDateField>
                 Expanded(
                   child: Text(
                     value != null ? _formatDate(value) : widget.hint,
-                    style: AppTypography.body4.copyWith(
-                      color: value != null
-                          ? AppColors.greyNegroV2
-                          : AppColors.greyBordes,
-                    ),
+                    style: value == null
+                        ? AppTypography.body4.copyWith(
+                            color: AppColors.greyBordes,
+                          )
+                        : widget.valueStyle ??
+                              AppTypography.inputValue(enabled: true),
                   ),
                 ),
                 SvgPicture.asset(

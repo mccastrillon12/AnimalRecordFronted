@@ -315,11 +315,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
               onEditingComplete: widget.onEditingComplete,
               textInputAction: widget.textInputAction,
               textAlignVertical: TextAlignVertical.center,
-              style: AppTypography.body4.copyWith(
-                color: (widget.enabled ?? true)
-                    ? AppColors.greyNegroV2
-                    : const Color(0xFF2E3949).withValues(alpha: 0.3),
-              ),
+              style: AppTypography.inputValue(enabled: widget.enabled ?? true),
               decoration: InputDecoration(
                 filled: true,
                 fillColor: (widget.enabled ?? true)

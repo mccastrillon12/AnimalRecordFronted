@@ -32,6 +32,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:logger/logger.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Repository extends Mock implements AnimalGenealogyRepository {
   _Repository() {
@@ -1904,14 +1905,8 @@ void main() {
       expect(find.text('Está vivo/a'), findsOneWidget);
       await tester.enterText(find.byType(EditableText).first, 'Madera');
       await tester.pump();
-      expect(
-        tester
-            .widget<ElevatedButton>(
-              find.widgetWithText(ElevatedButton, 'Guardar'),
-            )
-            .onPressed,
-        isNotNull,
-      );
+      final saveButton = find.widgetWithText(ElevatedButton, 'Guardar');
+      expect(tester.widget<ElevatedButton>(saveButton).onPressed, isNull);
       tester.view.viewInsets = const FakeViewPadding(bottom: 260);
       addTearDown(tester.view.resetViewInsets);
       await tester.pumpAndSettle();
@@ -1941,11 +1936,28 @@ void main() {
       expect(find.text('Seleccionar fecha'), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
+      expect(tester.widget<ElevatedButton>(saveButton).onPressed, isNotNull);
+      Color? birthTextColor() => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byType(CustomDateField).first,
+              matching: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Text && widget.data?.contains(' (') == true,
+              ),
+            ),
+          )
+          .style
+          ?.color;
+      Color? nameTextColor() => tester
+          .widget<EditableText>(find.byType(EditableText).first)
+          .style
+          .color;
+      expect(birthTextColor(), nameTextColor());
       final alive = find.text('Está vivo/a');
       await tester.ensureVisible(alive);
       await tester.tap(alive);
       await tester.pumpAndSettle();
-      final saveButton = find.widgetWithText(ElevatedButton, 'Guardar');
       expect(tester.widget<ElevatedButton>(saveButton).onPressed, isNotNull);
       final birth = tester
           .widget<CustomDateField>(find.byType(CustomDateField).first)
@@ -1990,6 +2002,7 @@ void main() {
         tester.widget<EditableText>(find.byType(EditableText).first).readOnly,
         isTrue,
       );
+      expect(birthTextColor(), nameTextColor());
       expect(
         find.widgetWithText(ElevatedButton, 'Guardar cambios'),
         findsOneWidget,
@@ -2550,6 +2563,16 @@ void main() {
   testWidgets(
     'keeps children with their recorded family after adding a partner or a child',
     (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      di.sl.registerSingleton(await SharedPreferences.getInstance());
+      addTearDown(() => di.sl.unregister<SharedPreferences>());
+      const animal = AnimalModel(
+        id: 'root',
+        name: 'Thor',
+        code: 'AR-F001',
+        family: 'Felino',
+        ownerId: 'tutor',
+      );
       final repository = _Repository();
       final family = _FamilyFixture(repository);
       registerFallbackValue(
@@ -2600,7 +2623,7 @@ void main() {
         );
         return 'new-child';
       });
-      await openTree(tester, repository);
+      await openTree(tester, repository, animal: animal);
 
       Finder node(String name) => find.byWidgetPredicate(
         (widget) => widget is Semantics && widget.properties.label == name,
@@ -2640,9 +2663,9 @@ void main() {
       expect(center('Sol').dy, lessThan(center('Luna').dy));
       expect(family.partner?.name, 'Luna');
 
-      final secondJunction = find.byTooltip('Agregar cría de Pareja 2');
-      await tester.ensureVisible(secondJunction);
-      await tester.tap(secondJunction);
+      final newJunction = find.byTooltip('Agregar cría de Pareja 3');
+      await tester.ensureVisible(newJunction);
+      await tester.tap(newJunction);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cría'));
       await tester.pumpAndSettle();
@@ -2660,7 +2683,7 @@ void main() {
       checkExistingFamily();
       expect(
         center('Mango').dx,
-        closeTo(action('Agregar cría de Pareja 2').center.dx, 1),
+        closeTo(action('Agregar cría de Pareja 3').center.dx, 1),
       );
       expect(center('Mango').dy, greaterThan(center('Luna').dy));
 
@@ -2688,11 +2711,11 @@ void main() {
       expect(center('Pino').dy, center('Sol').dy);
       expect(center('Pino').dy, lessThan(center('Mango').dy));
       await tester.pumpWidget(const SizedBox.shrink());
-      await openTree(tester, repository);
+      await openTree(tester, repository, animal: animal);
       expect(center('Pino').dy, center('Sol').dy);
       expect(
         center('Mango').dx,
-        closeTo(action('Agregar cría de Pareja 2').center.dx, 1),
+        closeTo(action('Agregar cría de Pareja 3').center.dx, 1),
       );
       expect(find.text('Pareja 4'), findsNothing);
     },
@@ -3260,7 +3283,7 @@ void main() {
     },
   );
 
-  testWidgets('tree nodes offer details without opening another genealogy', (
+  testWidgets('draws authorized relatives automatically in the same tree', (
     tester,
   ) async {
     final repository = _Repository();
@@ -3273,18 +3296,94 @@ void main() {
     );
     family.partner = kiara;
     when(() => repository.tree('root')).thenAnswer((_) async => []);
-
-    await openTree(tester, repository);
-    final circle = find.byWidgetPredicate(
-      (widget) => widget is Semantics && widget.properties.label == 'Kiara',
+    const thor = GenealogyRelative(
+      id: 'thor-link',
+      relativeAnimalId: 'root',
+      name: 'Thor',
+      relationship: GenealogyRelationship.partner,
     );
-    final target = find.descendant(of: circle, matching: find.byType(InkWell));
-    expect(tester.widget<InkWell>(target).onLongPress, isNull);
-    await tester.tap(circle);
-    await tester.pumpAndSettle();
-    expect(find.text('Ver detalles'), findsOneWidget);
-    expect(find.text('Explorar genealogía'), findsNothing);
-    verifyNever(() => repository.connected('root', 'kiara'));
+    const parent = GenealogyRelative(
+      id: 'parent-link',
+      relativeAnimalId: 'madera',
+      name: 'Madera',
+      relationship: GenealogyRelationship.father,
+    );
+    const sol = GenealogyRelative(
+      id: 'sol-link',
+      relativeAnimalId: 'sol',
+      name: 'Sol',
+      relationship: GenealogyRelationship.partner,
+    );
+    const mango = GenealogyRelative(
+      id: 'mango-link',
+      relativeAnimalId: 'mango',
+      name: 'Mango',
+      relationship: GenealogyRelationship.child,
+      parentIds: ['kiara', 'sol'],
+    );
+    when(() => repository.connected('root', 'kiara')).thenAnswer(
+      (_) async => (
+        relatives: [thor, parent],
+        branches: [
+          PersistentGenealogyBranch(
+            id: 'kiara-family',
+            root: kiara,
+            partner: sol,
+            children: [mango],
+            revision: '1',
+          ),
+        ],
+      ),
+    );
+    await openTree(tester, repository);
+    verify(() => repository.connected('root', 'kiara')).called(1);
+    verifyNever(() => repository.tree('kiara'));
+    expect(find.text('Genealogía'), findsOneWidget);
+    expect(find.text('Familia de Kiara'), findsNothing);
+    Finder circle(String name) => find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.label == name,
+    );
+    expect(circle('Thor'), findsOneWidget);
+    expect(circle('Kiara'), findsOneWidget);
+    expect(circle('Madera'), findsOneWidget);
+    final main = tester.getCenter(circle('Thor'));
+    final related = tester.getCenter(circle('Kiara'));
+    final relatedParent = tester.getCenter(circle('Madera'));
+    final relatedPartner = tester.getCenter(circle('Sol'));
+    final relatedChild = tester.getCenter(circle('Mango'));
+    expect(relatedParent.dy, related.dy - 156);
+    expect(relatedPartner.dy, related.dy);
+    expect(relatedPartner.dx - related.dx, related.dx - main.dx);
+    expect(relatedChild.dx, (related.dx + relatedPartner.dx) / 2);
+    expect(relatedChild.dy, related.dy + 156);
+    final diagram = find.byWidgetPredicate(
+      (widget) =>
+          widget is CustomPaint &&
+          widget.painter?.runtimeType.toString() == '_GenealogyLines',
+    );
+    expect(diagram, findsOneWidget);
+    final dynamic painter = tester.widget<CustomPaint>(diagram).painter;
+    final lines = painter.lines as List<(Offset, Offset)>;
+    final offset =
+        tester.getTopLeft(diagram) +
+        Offset(painter.horizontalOffset as double, 0);
+    expect(
+      lines.any(
+        (line) => line.$1 + offset == tester.getCenter(circle('Kiara')),
+      ),
+      isTrue,
+    );
+    final junction = (related + relatedPartner) / 2;
+    expect(
+      lines.any(
+        (line) =>
+            line.$1 + offset == junction &&
+            line.$2.dx + offset.dx == junction.dx,
+      ),
+      isTrue,
+    );
+    expect(find.byTooltip('Agregar parentesco de Kiara'), findsNothing);
+    expect(find.text('Ver árbol familiar'), findsNothing);
   });
 
   testWidgets('filling the blue slot keeps the original child line centered', (
@@ -3540,6 +3639,68 @@ void main() {
       },
     );
   }
+
+  testWidgets('new partners stay below existing partners after reopening', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    di.sl.registerSingleton(await SharedPreferences.getInstance());
+    addTearDown(() => di.sl.unregister<SharedPreferences>());
+    final repository = _Repository();
+    const animal = AnimalModel(
+      id: 'root',
+      name: 'Thor',
+      code: 'AR-F001',
+      family: 'Felino',
+      ownerId: 'tutor',
+    );
+    PersistentGenealogyBranch branch(String id, String name) =>
+        PersistentGenealogyBranch(
+          id: id,
+          root: const GenealogyRelative(
+            id: 'root',
+            name: 'Thor',
+            relationship: GenealogyRelationship.partner,
+          ),
+          partner: GenealogyRelative(
+            id: id,
+            name: name,
+            relationship: GenealogyRelationship.partner,
+            isManual: true,
+          ),
+          children: const [],
+          revision: '1',
+        );
+    final branches = [branch('first', 'Luna')];
+    when(() => repository.tree('root')).thenAnswer((_) async => []);
+    when(
+      () => repository.familyBranches('root'),
+    ).thenAnswer((_) async => [...branches]);
+    await openTree(tester, repository, animal: animal);
+    Offset center(String name) => tester.getCenter(
+      find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.label == name,
+      ),
+    );
+    final first = center('Luna');
+
+    branches.insert(0, branch('second', 'Sol'));
+    final refresh = tester
+        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .onRefresh();
+    await tester.pumpAndSettle();
+    await refresh;
+    expect(center('Luna'), first);
+    final second = center('Sol');
+    expect(second.dy, greaterThan(first.dy));
+
+    branches.insert(0, branch('third', 'Mica'));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await openTree(tester, repository, animal: animal);
+    expect(center('Luna'), first);
+    expect(center('Sol'), second);
+    expect(center('Mica').dy, greaterThan(second.dy));
+  });
 
   testWidgets(
     'stacked partners keep their own branches and a gap above a child name',

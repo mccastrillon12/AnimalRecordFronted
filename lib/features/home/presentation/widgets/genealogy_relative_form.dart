@@ -275,20 +275,19 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     ),
   );
 
-  bool get _canSave =>
-      !_requiresReload &&
-      widget.linkUnavailableReason == null &&
-      (widget.searchById
-          ? _selectedCandidate != null
-          : widget.editing != null
-          ? _photoPath != null
-          : _input.text.trim().isNotEmpty &&
-                (_isAlive ||
-                    _deathDate == null ||
-                    _birthDate == null ||
-                    !DateUtils.dateOnly(
-                      _deathDate!,
-                    ).isBefore(DateUtils.dateOnly(_birthDate!))));
+  bool get _canSave {
+    if (_requiresReload || widget.linkUnavailableReason != null) return false;
+    if (widget.searchById) return _selectedCandidate != null;
+    if (widget.editing != null) return _photoPath != null;
+
+    final birth = _birthDate;
+    final death = _deathDate;
+    return _input.text.trim().isNotEmpty &&
+        birth != null &&
+        (_isAlive ||
+            death == null ||
+            !DateUtils.dateOnly(death).isBefore(DateUtils.dateOnly(birth)));
+  }
 
   Future<void> _save() async {
     if (!_canSave ||
@@ -783,6 +782,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         value: _birthDate,
         showAge: true,
         enabled: editable,
+        valueStyle: AppTypography.inputValue(enabled: editable),
         onChanged: (date) => setState(() {
           _birthDate = date;
           _intentId = _uuid.v4();
@@ -826,6 +826,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           label: 'Fecha de fallecimiento',
           value: _deathDate,
           enabled: editable,
+          valueStyle: AppTypography.inputValue(enabled: editable),
           onChanged: (date) => setState(() {
             _deathDate = date;
             _intentId = _uuid.v4();
