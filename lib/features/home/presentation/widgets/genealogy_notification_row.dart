@@ -1,7 +1,6 @@
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
-import 'package:animal_record/core/widgets/display/app_user_avatar.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
@@ -131,10 +130,6 @@ class GenealogyNotificationRow extends StatelessWidget {
     final details = request;
     final outcome = _outcome(details);
     final decision = details == null ? null : _viewerDecision(details, outcome);
-    final tutorName = _tutorName;
-    final tutorPhoto = details?.incoming == true
-        ? details?.senderProfilePictureUrl
-        : details?.responderProfilePictureUrl;
     final date = item.createdAt?.toLocal();
     final subtitle = date == null
         ? 'Genealogía'
@@ -165,23 +160,15 @@ class GenealogyNotificationRow extends StatelessWidget {
           children: [
             Stack(
               children: [
-                if (tutorName != null || tutorPhoto != null)
-                  AppUserAvatar(
-                    name: tutorName ?? '',
-                    imageUrl: tutorPhoto,
+                ClipOval(
+                  child: AnimalFamilyIconBox(
+                    family: '',
+                    species: species,
+                    code: code,
                     size: 42,
-                    borderRadius: 21,
-                  )
-                else
-                  ClipOval(
-                    child: AnimalFamilyIconBox(
-                      family: '',
-                      species: species,
-                      code: code,
-                      size: 42,
-                      iconSize: 24,
-                    ),
+                    iconSize: 24,
                   ),
+                ),
                 if (item.readAt == null)
                   const Positioned(
                     top: 2,
