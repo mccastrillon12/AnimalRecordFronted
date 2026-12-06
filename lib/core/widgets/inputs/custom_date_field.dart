@@ -6,6 +6,7 @@ import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_borders.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 
 class CustomDateField extends StatefulWidget {
   final String label;
@@ -67,23 +68,10 @@ class _CustomDateFieldState extends State<CustomDateField>
   }
 
   String _formatDate(DateTime date) {
-    const months = [
-      'Enero',
-      'Febrero',
-      'Marzo',
-      'Abril',
-      'Mayo',
-      'Junio',
-      'Julio',
-      'Agosto',
-      'Septiembre',
-      'Octubre',
-      'Noviembre',
-      'Diciembre',
-    ];
-    final monthName = months[date.month - 1];
-    final dayStr = date.day.toString().padLeft(2, '0');
-    final formattedDate = '$monthName $dayStr, ${date.year}';
+    final formattedDate = StringFormatters.formatSpanishDate(
+      date,
+      padDay: true,
+    );
 
     if (!widget.showAge) return formattedDate;
 

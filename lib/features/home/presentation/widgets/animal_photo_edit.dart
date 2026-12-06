@@ -5,6 +5,45 @@ import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/widgets/media/animal_photo_cropper.dart';
 
+class AnimalPhotoEditPreview extends StatelessWidget {
+  const AnimalPhotoEditPreview({
+    super.key,
+    required this.child,
+    required this.onEditPhoto,
+    this.showEditButton = true,
+  });
+
+  static const size = 96.0;
+  static const iconHeight = 35.0;
+
+  final Widget child;
+  final VoidCallback? onEditPhoto;
+  final bool showEditButton;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: AppColors.bgHielo,
+          borderRadius: AppBorders.medium(),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+      if (showEditButton)
+        Positioned(
+          top: AppSpacing.xs,
+          right: AppSpacing.xs,
+          child: AnimalPhotoEditButton(onTap: onEditPhoto),
+        ),
+    ],
+  );
+}
+
 /// The edit affordance shown over an animal photo.
 class AnimalPhotoEditButton extends StatelessWidget {
   final VoidCallback? onTap;

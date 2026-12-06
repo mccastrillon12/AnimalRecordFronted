@@ -4,7 +4,10 @@ import 'dart:ui' as ui;
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/network/api_client.dart';
 import 'package:animal_record/core/services/media_file_service.dart';
+import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
+import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
 import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
@@ -15,8 +18,10 @@ import 'package:animal_record/features/home/domain/entities/genealogy_family_bra
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
-import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_photo_edit.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_picture.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_record_search_field.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_page_layout.dart';
 import 'package:animal_record/features/home/presentation/widgets/genealogy_relative_form.dart';
 import 'package:dio/dio.dart';
 import 'package:dartz/dartz.dart' show Right;
@@ -24,6 +29,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:logger/logger.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -895,6 +901,66 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('aligns the genealogy close icon with the standard modal', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    when(() => repository.tree('root')).thenAnswer((_) async => []);
+    await openTree(tester, repository);
+    final closeIcon = find.byIcon(Icons.close);
+    final genealogyClose = tester.getRect(closeIcon);
+    expect(find.byTooltip('Cerrar'), findsOneWidget);
+    expect(
+      tester
+          .widget<GenealogyPageLayout>(find.byType(GenealogyPageLayout))
+          .showHeaderShadow,
+      isTrue,
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ModalPageLayout(
+          title: 'Subir archivo',
+          fixedTitle: true,
+          fixedHeaderHeight: 126,
+          bottomChild: SizedBox.shrink(),
+          child: SizedBox.shrink(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(closeIcon), genealogyClose);
+  });
+
+  testWidgets('shows the root without a visible name or birth date', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    when(() => repository.tree('root')).thenAnswer((_) async => []);
+    await openTree(
+      tester,
+      repository,
+      animal: const AnimalModel(
+        id: 'root',
+        name: 'Thor',
+        code: 'AR-F001',
+        family: 'Felino',
+        birthdate: '2017-10-10',
+      ),
+    );
+    expect(find.text('Thor - AR-F001', findRichText: true), findsOneWidget);
+    expect(find.text('Thor'), findsNothing);
+    expect(find.textContaining('Oct 10, 2017'), findsNothing);
+    expect(find.byTooltip('Agregar parentesco de Thor'), findsOneWidget);
+    final message = find.text(
+      'Toca el "+" de Thor para empezar a llenar su árbol generacional',
+    );
+    expect(
+      tester.widget<Text>(message).style,
+      AppTypography.body4.copyWith(color: AppColors.greyMedio),
+    );
+  });
+
   const motherRole = GenealogyRelationship.mother;
   const fatherRole = GenealogyRelationship.father;
   for (final (role, ownsChild, ownsParent, parentSex) in [
@@ -1466,9 +1532,10 @@ void main() {
         code: 'AR-F012',
         sameOwner: false,
         profilePictureUrl: 'https://photos.example.invalid/berlin-preview',
-        ownerName: 'Lorena Villa',
+        ownerName: 'Lorena',
         ownerEmail: 'lorena@example.com',
       );
+      const longTutorName = 'María Alejandra de los Ángeles Rodríguez Vélez';
       when(
         () => repository.tree('root'),
       ).thenAnswer((_) async => List.of(relatives));
@@ -1479,7 +1546,9 @@ void main() {
             id: 'other',
             name: 'Luna',
             code: 'AR-F013',
-            sameOwner: true,
+            sameOwner: false,
+            ownerName: longTutorName,
+            ownerEmail: 'alejandra@example.com',
           ),
         ],
       );
@@ -1510,7 +1579,30 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Buscar ID'));
       await tester.pumpAndSettle();
-      expect(find.text('Progenitor 2'), findsOneWidget);
+      final title = find.text('Progenitor 2');
+      final subtitle = find.text(
+        'Ingresa el ID de AnimalRecord del animal que deseas agregar',
+      );
+      final searchField = find.byType(AnimalRecordSearchField);
+      expect(tester.widget<Text>(title).style, AppTypography.body1);
+      expect(
+        tester
+            .widget<GenealogyPageLayout>(find.byType(GenealogyPageLayout))
+            .showHeaderShadow,
+        isFalse,
+      );
+      expect(
+        tester.getTopLeft(subtitle).dy - tester.getBottomLeft(title).dy,
+        24,
+      );
+      expect(
+        tester.getTopLeft(searchField).dy - tester.getBottomLeft(subtitle).dy,
+        24,
+      );
+      expect(
+        tester.widget<Text>(find.text('AR -')).style,
+        AppTypography.body4.copyWith(color: AppColors.greyMedio),
+      );
       await tester.enterText(find.byType(EditableText), '0');
       await tester.pump(const Duration(milliseconds: 300));
       verifyNever(() => repository.suggestAnimals('root', any()));
@@ -1530,19 +1622,58 @@ void main() {
       verify(() => repository.suggestAnimals('root', 'AR-F')).called(1);
       expect(find.text('Berlín'), findsOneWidget);
       expect(find.text('Luna'), findsOneWidget);
+      final prefix = tester.getRect(find.text('AR -'));
+      final input = tester.getRect(find.byType(EditableText));
+      final searchCenter = tester.getCenter(searchField).dy;
+      expect(input.left - prefix.right, 4);
+      expect(prefix.center.dy, closeTo(searchCenter, 1));
+      expect(input.center.dy, closeTo(searchCenter, 1));
+      expect(
+        tester.getCenter(find.byTooltip('Limpiar búsqueda')).dy,
+        closeTo(searchCenter, 1),
+      );
       final resultImage = find.descendant(
         of: find.widgetWithText(ListTile, 'Berlín'),
         matching: find.byType(AnimalPicture),
       );
       final card = find.widgetWithText(ListTile, 'Berlín');
-      final owner = find.descendant(
-        of: card,
-        matching: find.text('Lorena Villa'),
+      final longCard = tester.getRect(find.widgetWithText(ListTile, 'Luna'));
+      final tutor = tester.getRect(find.text(longTutorName));
+      final maskedEmail = tester.getRect(find.text('alej***@exam***'));
+      expect(
+        tutor.height,
+        greaterThan(tester.getSize(find.text('Luna')).height),
       );
+      expect(longCard.height, greaterThan(tester.getSize(card).height));
+      expect(tutor.right, lessThan(longCard.right));
+      expect(maskedEmail.bottom, lessThan(longCard.bottom));
+      final owner = find.descendant(of: card, matching: find.text('Lorena'));
       final code = find.descendant(of: card, matching: find.text('AR-F012'));
       final email = find.descendant(
         of: card,
         matching: find.text('lore***@exam***'),
+      );
+      final resultsTitle = find.text('Animales encontrados');
+      expect(tester.widget<Text>(resultsTitle).style, AppTypography.body3);
+      expect(tester.widget<Text>(code).style, AppTypography.body4);
+      for (final tutorField in [owner, email]) {
+        expect(
+          tester.widget<Text>(tutorField).style,
+          AppTypography.body4.copyWith(color: AppColors.greyBordes),
+        );
+      }
+      expect(
+        tester.getTopLeft(resultsTitle).dy -
+            tester.getBottomLeft(searchField).dy,
+        24,
+      );
+      expect(
+        tester.getTopLeft(card).dy - tester.getBottomLeft(resultsTitle).dy,
+        16,
+      );
+      expect(
+        tester.getTopLeft(resultImage).dx,
+        tester.getTopLeft(resultsTitle).dx,
       );
       expect(
         tester.getCenter(owner).dy,
@@ -1572,6 +1703,10 @@ void main() {
       await tester.tap(find.text('Berlín'));
       await tester.pumpAndSettle();
       expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(
+        tester.element(card).findAncestorWidgetOfExactType<Material>()?.type,
+        MaterialType.transparency,
+      );
       await tester.tap(find.text('Agregar'));
       await tester.pumpAndSettle();
       expect(find.text('Berlín\nConfirmación pendiente'), findsOneWidget);
@@ -1676,11 +1811,19 @@ void main() {
       await tester.tap(find.text('Agregar detalles'));
       await tester.pumpAndSettle();
       expect(find.text('Pareja 1'), findsOneWidget);
+      expect(find.text('Atrás'), findsOneWidget);
+      expect(find.byTooltip('Cerrar'), findsNothing);
+      final photoPreview = find.byType(AnimalPhotoEditPreview);
+      final photo = tester.widget<AnimalPicture>(
+        find.descendant(of: photoPreview, matching: find.byType(AnimalPicture)),
+      );
+      expect(tester.getSize(photoPreview), const Size.square(96));
+      expect(photo.animal.species, 'CAT');
+      expect(photo.animal.imageUrl, isNull);
+      expect(find.text('Ingresa el nombre'), findsOneWidget);
       expect(
-        tester
-            .widget<AnimalFamilyIconBox>(find.byType(AnimalFamilyIconBox))
-            .species,
-        'CAT',
+        tester.widget<CustomDateField>(find.byType(CustomDateField)).showAge,
+        isTrue,
       );
       expect(find.text('Está vivo/a'), findsOneWidget);
       await tester.enterText(find.byType(EditableText).first, 'Madera');
@@ -1698,9 +1841,19 @@ void main() {
       await tester.pumpAndSettle();
       final save = find.text('Guardar');
       expect(save, findsNothing);
-      final dateInput = find.text('dd/mm/yyyy');
-      await tester.ensureVisible(dateInput);
-      await tester.tap(dateInput);
+      expect(find.text('month dd, yyyy'), findsOneWidget);
+      final birthCalendarIcon = find.descendant(
+        of: find.byType(CustomDateField),
+        matching: find.byType(SvgPicture),
+      );
+      expect(
+        (tester.widget<SvgPicture>(birthCalendarIcon).bytesLoader
+                as SvgAssetLoader)
+            .assetName,
+        'assets/icons/calendar.svg',
+      );
+      await tester.ensureVisible(birthCalendarIcon);
+      await tester.tap(birthCalendarIcon);
       await tester.pump();
       expect(find.byType(CalendarDatePicker), findsNothing);
       tester.view.viewInsets = const FakeViewPadding(bottom: 80);
@@ -1709,6 +1862,7 @@ void main() {
       tester.view.resetViewInsets();
       await tester.pumpAndSettle();
       expect(find.byType(CalendarDatePicker), findsOneWidget);
+      expect(find.text('Seleccionar fecha'), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       final alive = find.text('Está vivo/a');
@@ -1724,6 +1878,16 @@ void main() {
         find.byType(CustomDateField).last,
       );
       expect(death.label, 'Fecha de fallecimiento');
+      final deathCalendarIcon = find.descendant(
+        of: find.byType(CustomDateField).last,
+        matching: find.byType(SvgPicture),
+      );
+      await tester.ensureVisible(deathCalendarIcon);
+      await tester.tap(deathCalendarIcon);
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarDatePicker), findsOneWidget);
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
       death.onChanged!(birth.subtract(const Duration(days: 1)));
       await tester.pump();
       expect(tester.widget<ElevatedButton>(saveButton).onPressed, isNull);
@@ -1846,12 +2010,19 @@ void main() {
       expect(find.text('Lorena Villa'), findsOneWidget);
       expect(find.text('Hembra'), findsOneWidget);
       expect(find.text('Fecha de nacimiento'), findsOneWidget);
+      expect(find.textContaining('Agosto 4, 2020 ('), findsOneWidget);
+      expect(find.text('Está vivo'), findsOneWidget);
+      expect(find.text('Fecha de fallecimiento'), findsNothing);
+      expect(find.byTooltip('Cerrar'), findsNothing);
       expect(tester.widget<AnimalPicture>(picture).animal.imageUrl, photo);
       expect(
         requests,
         isNot(contains('/animals/root/genealogy/registered-links/link')),
       );
       verify(() => animalLookup('owned-animal')).called(1);
+      await tester.tap(find.text('Atrás'));
+      await tester.pumpAndSettle();
+      expect(find.text('Genealogía'), findsOneWidget);
     },
   );
 
@@ -1868,11 +2039,14 @@ void main() {
             isManual: true,
             birthDate: DateTime(2017, 10, 10),
           ),
-          const GenealogyRelative(
+          GenealogyRelative(
             id: 'mother',
             name: 'Berlín',
             code: 'AR-F012',
             relationship: GenealogyRelationship.mother,
+            deathDate: DateTime(2024, 7, 9),
+            isAlive: false,
+            sex: 'MALE',
           ),
           const GenealogyRelative(
             id: 'partner',
@@ -1898,6 +2072,8 @@ void main() {
         ),
       );
       await openTree(tester, repository);
+      expect(find.byTooltip('Cerrar'), findsOneWidget);
+      final mainTitleTop = tester.getTopLeft(find.text('Genealogía')).dy;
 
       Finder circle(String name) => find.byWidgetPredicate(
         (widget) => widget is Semantics && widget.properties.label == name,
@@ -1926,10 +2102,15 @@ void main() {
       await tester.tap(find.text('Ver detalles'));
       await tester.pumpAndSettle();
       expect(find.text('Guardar cambios'), findsOneWidget);
+      final manualTitle = find.byWidgetPredicate(
+        (widget) => widget is Text && widget.data == 'Madera',
+      );
+      expect(tester.getTopLeft(manualTitle).dy, mainTitleTop);
       expect(
         tester.widget<EditableText>(find.byType(EditableText)).controller.text,
         'Madera',
       );
+      expect(find.byTooltip('Cerrar'), findsNothing);
       await tester.tap(find.text('Atrás'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Agregar parentesco de Madera'));
@@ -1949,9 +2130,23 @@ void main() {
       expect(find.text('Agregar progenitores'), findsNothing);
       await tester.tap(find.text('Ver detalles'));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('Cerrar'), findsNothing);
+      expect(tester.getTopLeft(find.text('Berlín')).dy, mainTitleTop);
       expect(find.text('AR-F012'), findsOneWidget);
       expect(find.text('Lorena Villa'), findsOneWidget);
+      expect(find.text('Octubre 10, 2017'), findsOneWidget);
+      expect(find.text('Fecha de fallecimiento'), findsOneWidget);
+      expect(find.text('Julio 9, 2024 (6 años)'), findsOneWidget);
+      expect(find.text('Macho'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('ID AnimalRecord')).dy,
+        greaterThan(tester.getBottomLeft(find.text('Macho')).dy),
+      );
+      expect(find.text('Está vivo'), findsNothing);
       expect(find.text('Ir a la historia clínica'), findsNothing);
+      await tester.tap(find.text('Atrás'));
+      await tester.pumpAndSettle();
+      expect(find.text('Genealogía'), findsOneWidget);
     },
   );
 

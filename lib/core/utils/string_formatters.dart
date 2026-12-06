@@ -1,4 +1,23 @@
 class StringFormatters {
+  static String formatSpanishDate(DateTime date, {bool padDay = false}) {
+    const months = [
+      'Enero',
+      'Febrero',
+      'Marzo',
+      'Abril',
+      'Mayo',
+      'Junio',
+      'Julio',
+      'Agosto',
+      'Septiembre',
+      'Octubre',
+      'Noviembre',
+      'Diciembre',
+    ];
+    final day = date.day.toString().padLeft(padDay ? 2 : 1, '0');
+    return '${months[date.month - 1]} $day, ${date.year}';
+  }
+
   static String formatName(String name) {
     if (name.isEmpty) return '';
 

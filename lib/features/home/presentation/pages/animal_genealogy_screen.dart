@@ -4,7 +4,6 @@ import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/utils/animal_image_url.dart';
-import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/entities/genealogy_family_branch.dart';
@@ -14,7 +13,9 @@ import 'package:animal_record/features/home/presentation/models/animal_model.dar
 import 'package:animal_record/features/home/presentation/utils/animal_family_label.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_picture.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_page_layout.dart';
 import 'package:animal_record/features/home/presentation/widgets/genealogy_relative_form.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_registered_detail.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1558,29 +1559,19 @@ class _AnimalTreeState extends State<_AnimalTree> {
           future: load,
           builder: (context, snapshot) {
             final item = snapshot.data ?? relative;
+            if (!item.isManual) {
+              return GenealogyRegisteredDetail(
+                animal: item,
+                photo: _picture(item, GenealogyRegisteredDetail.photoSize),
+                approximateAge: _approximateAge(item),
+                loading: snapshot.connectionState == ConnectionState.waiting,
+                hasError: snapshot.hasError,
+              );
+            }
             final sex = item.sex?.toUpperCase();
-            return ModalPageLayout(
+            return GenealogyPageLayout(
               title: item.name,
-              titleStyle: AppTypography.heading1,
-              titlePadding: const EdgeInsets.fromLTRB(24, 72, 24, 24),
-              showTopHandle: true,
-              panelTopRadius: 18,
-              trailingIcon: const SizedBox.shrink(),
-              headerChildren: [
-                Positioned(
-                  left: 20,
-                  top: 16,
-                  child: TextButton.icon(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.arrow_back, size: 18),
-                    label: const Text('Atrás'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.textSecondary,
-                      textStyle: AppTypography.body4,
-                    ),
-                  ),
-                ),
-              ],
+              useBackButton: true,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Column(
@@ -1734,12 +1725,13 @@ class _AnimalTreeState extends State<_AnimalTree> {
       code: owned != null && owned.code.isNotEmpty ? owned.code : link.code,
       relationship: link.relationship,
       birthDate: preview.birthDate,
+      deathDate: link.deathDate,
       approximateAgeMinMonths:
           owned?.approximateAgeMinMonths ?? link.approximateAgeMinMonths,
       approximateAgeMaxMonths:
           owned?.approximateAgeMaxMonths ?? link.approximateAgeMaxMonths,
       sex: owned?.sex ?? link.sex,
-      isAlive: owned?.isActive == true ? true : link.isAlive,
+      isAlive: link.isAlive ?? (owned?.isActive == true ? true : null),
       tutorName:
           preview.ownerName ??
           link.tutorName ??
@@ -1917,65 +1909,66 @@ class _AnimalTreeState extends State<_AnimalTree> {
   @override
   Widget build(BuildContext context) {
     context.watch<AuthBloc?>();
-    return ModalPageLayout(
+    return GenealogyPageLayout(
       title: 'Genealogía',
-      titlePadding: const EdgeInsets.fromLTRB(24, 72, 24, 26),
-      titleStyle: AppTypography.heading1,
-      showTopHandle: true,
-      panelTopRadius: 18,
       scrollBody: false,
-      trailingTop: 12,
-      trailingIcon: IconButton(
-        tooltip: 'Cerrar',
-        color: AppColors.greyMedio,
-        icon: const Icon(Icons.close),
-        onPressed: () => Navigator.pop(context),
-      ),
-      child: ColoredBox(
-        color: const Color(0xFFF7F8FA),
-        child: FutureBuilder<List<GenealogyRelative>>(
-          future: _tree,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _animal.isHistorical
-                          ? 'Histórico de genealogía no disponible.'
-                          : widget.connectedRoot != null
-                          ? 'El árbol conectado no está disponible.'
-                          : 'No se pudo cargar la genealogía.',
-                    ),
-                    TextButton(
-                      onPressed: _refresh,
-                      child: const Text('Reintentar'),
-                    ),
-                  ],
-                ),
-              );
-            }
-            if (snapshot.connectionState == ConnectionState.waiting ||
-                !snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            return FutureBuilder<Map<String, List<GenealogyRelative>>>(
-              future: _branchParents,
-              builder: (context, parents) =>
-                  !parents.hasData &&
-                      parents.connectionState == ConnectionState.waiting
-                  ? const Center(child: CircularProgressIndicator())
-                  : LayoutBuilder(
-                      builder: (context, constraints) => _diagram(
-                        snapshot.data!,
-                        parents.data ?? const {},
-                        constraints.maxWidth,
-                      ),
-                    ),
-            );
-          },
+      showHeaderShadow: true,
+      subtitle: Text.rich(
+        TextSpan(
+          text: _name,
+          children: [
+            if (_animal.code.isNotEmpty)
+              TextSpan(
+                text: ' - ${_animal.code}',
+                style: const TextStyle(color: AppColors.greyMedio),
+              ),
+          ],
         ),
+        style: AppTypography.body4.copyWith(color: AppColors.greyTextos),
+        textAlign: TextAlign.center,
+      ),
+      child: FutureBuilder<List<GenealogyRelative>>(
+        future: _tree,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _animal.isHistorical
+                        ? 'Histórico de genealogía no disponible.'
+                        : widget.connectedRoot != null
+                        ? 'El árbol conectado no está disponible.'
+                        : 'No se pudo cargar la genealogía.',
+                  ),
+                  TextButton(
+                    onPressed: _refresh,
+                    child: const Text('Reintentar'),
+                  ),
+                ],
+              ),
+            );
+          }
+          if (snapshot.connectionState == ConnectionState.waiting ||
+              !snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          return FutureBuilder<Map<String, List<GenealogyRelative>>>(
+            future: _branchParents,
+            builder: (context, parents) =>
+                !parents.hasData &&
+                    parents.connectionState == ConnectionState.waiting
+                ? const Center(child: CircularProgressIndicator())
+                : LayoutBuilder(
+                    builder: (context, constraints) => _diagram(
+                      snapshot.data!,
+                      parents.data ?? const {},
+                      constraints.maxWidth,
+                    ),
+                  ),
+          );
+        },
       ),
     );
   }
@@ -2092,7 +2085,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       final isPlaceholder = !isRoot && item == null;
       final diameter = isRoot ? 68.0 : 60.0;
       String? captionFor(_RegisteredPreview? preview) {
-        final profile = isRoot ? _animal : preview?.animal;
+        final profile = preview?.animal;
         final date = profile?.unknownBirthDate == true
             ? null
             : DateTime.tryParse(profile?.birthdate ?? '') ??
@@ -2135,7 +2128,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       final extraCaptionLine =
           item?.pending == true &&
           (loadProfile || caption?.contains('\n') == true);
-      if (item != null || isRoot && caption != null) {
+      if (item != null) {
         labelClearances.add(
           Rect.fromLTRB(
             position.dx - 49,
@@ -2211,12 +2204,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
           ),
         ),
       );
-      if (item != null || isRoot && caption != null) {
-        if (item != null) {
-          locations[item.id] = (item, position);
-        }
+      if (item != null) {
+        locations[item.id] = (item, position);
         Widget labelFor(_RegisteredPreview? preview) {
-          final name = preview?.animal?.name ?? item?.name ?? _name;
+          final name = preview?.animal?.name ?? item.name;
           final text = captionFor(preview);
           return Text(
             text == null ? name : '$name\n$text',
@@ -2715,7 +2706,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
                       : '$_name aún no tiene parentescos registrados.',
                   textAlign: TextAlign.center,
                   style: AppTypography.body4.copyWith(
-                    color: AppColors.textSecondary,
+                    color: AppColors.greyMedio,
                   ),
                 ),
               ),

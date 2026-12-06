@@ -6,13 +6,11 @@ import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
-import 'package:animal_record/core/widgets/buttons/app_close_button.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/core/widgets/buttons/custom_checkbox.dart';
 import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
-import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
@@ -21,6 +19,8 @@ import 'package:animal_record/features/home/presentation/models/animal_model.dar
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_photo_edit.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_picture.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_record_search_field.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_page_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -75,6 +75,8 @@ class GenealogyRelativeForm extends StatefulWidget {
 }
 
 class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
+  static const _candidatePhotoSize = 52.0;
+
   final _input = TextEditingController();
   final _searchFocus = FocusNode();
   final _uuid = const Uuid();
@@ -243,7 +245,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     builder: (context, snapshot) => ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: SizedBox.square(
-        dimension: 52,
+        dimension: _candidatePhotoSize,
         child: ColoredBox(
           color: AppColors.greyDelineante,
           child: AnimalPicture(
@@ -255,8 +257,8 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
               ownerId: candidate.sameOwner ? widget.animal.ownerId : '',
               imageUrl: snapshot.data ?? candidate.profilePictureUrl,
             ),
-            width: 52,
-            height: 52,
+            width: _candidatePhotoSize,
+            height: _candidatePhotoSize,
             iconSize: 25,
             onImageError: candidate.profilePictureUrl == null
                 ? null
@@ -442,39 +444,23 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     if (_accountId != _account(context.watch<AuthBloc?>()?.state)) {
       return const SizedBox.shrink();
     }
+    final messageInset = widget.searchById ? AppSpacing.l : 0.0;
+    final creatingManualRelative = !widget.searchById && widget.editing == null;
     return PopScope(
       canPop: !_saving,
-      child: ModalPageLayout(
+      child: GenealogyPageLayout(
         title: widget.title,
-        showTopHandle: true,
-        panelTopRadius: 18,
-        titleStyle: AppTypography.heading1,
-        titlePadding: const EdgeInsets.fromLTRB(24, 74, 24, 24),
-        trailingTop: 26,
-        trailingIcon: widget.editing != null
-            ? const SizedBox.shrink()
-            : AppCloseButton(
-                contentColor: AppColors.greyMedio,
-                onClose: _saving ? () {} : _close,
-              ),
-        headerChildren: widget.editing == null
-            ? null
-            : [
-                Positioned(
-                  top: 16,
-                  left: 20,
-                  child: TextButton.icon(
-                    onPressed: _saving ? null : _close,
-                    icon: const Icon(Icons.arrow_back, size: 18),
-                    label: const Text('Atrás'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.textSecondary,
-                      textStyle: AppTypography.body4,
-                    ),
-                  ),
-                ),
-              ],
-        bottomPadding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+        useBackButton: !widget.searchById,
+        titleStyle: widget.searchById ? AppTypography.body1 : null,
+        headerBottomSpacing: widget.searchById ? AppSpacing.l : AppSpacing.m,
+        onClose: _saving ? () {} : _close,
+        bottomPadding: creatingManualRelative
+            ? const EdgeInsets.only(
+                left: AppSpacing.l,
+                top: AppSpacing.l,
+                right: AppSpacing.l,
+              )
+            : const EdgeInsets.fromLTRB(24, 8, 24, 16),
         bottomChild: widget.searchById && _candidates.isEmpty
             ? const SizedBox.shrink()
             : CustomButton(
@@ -487,21 +473,36 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
                 onPressed: _canSave ? _save : null,
               ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.searchById ? 0 : AppSpacing.l,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (widget.notice case final notice?)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 16),
+                  padding: EdgeInsets.fromLTRB(
+                    messageInset,
+                    0,
+                    messageInset,
+                    AppSpacing.m,
+                  ),
                   child: Text(notice, style: AppTypography.body4),
                 ),
               if (widget.searchById) ..._searchFields() else ..._manualFields(),
               if (widget.linkUnavailableReason case final reason?)
-                Text(reason, style: AppTypography.body4),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: messageInset),
+                  child: Text(reason, style: AppTypography.body4),
+                ),
               if (_error case final message?)
                 Padding(
-                  padding: const EdgeInsets.only(top: 16),
+                  padding: EdgeInsets.fromLTRB(
+                    messageInset,
+                    AppSpacing.m,
+                    messageInset,
+                    0,
+                  ),
                   child: Text(
                     message,
                     style: AppTypography.body6.copyWith(color: AppColors.error),
@@ -518,47 +519,46 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       Navigator.pop(context, _writeStarted || _requiresReload ? null : false);
 
   List<Widget> _searchFields() => [
-    Text(
-      'Empieza con la letra del ID de AnimalRecord, por ejemplo F.',
-      style: AppTypography.body3,
-    ),
-    const SizedBox(height: 16),
-    CustomTextField(
-      label: '',
-      controller: _input,
-      focusNode: _searchFocus,
-      prefixText: 'AR-',
-      prefixIcon: const Icon(Icons.search),
-      enabled: !_writeStarted,
-      inputFormatters: [
-        FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9-]')),
-      ],
-      textCapitalization: TextCapitalization.characters,
-      textInputAction: TextInputAction.search,
-      onChanged: _search,
-      onSubmitted: (value) => _search(value, immediate: true),
-      suffixIcon: _input.text.isEmpty
-          ? null
-          : IconButton(
-              tooltip: 'Limpiar búsqueda',
-              onPressed: _writeStarted
-                  ? null
-                  : () {
-                      _input.clear();
-                      _search('');
-                      _searchFocus.requestFocus();
-                    },
-              icon: const Icon(Icons.close),
-            ),
-    ),
-    if (_searching)
-      const Padding(
-        padding: EdgeInsets.all(24),
-        child: Center(child: CircularProgressIndicator()),
+    Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Ingresa el ID de AnimalRecord del animal que deseas agregar',
+            style: AppTypography.body4.copyWith(color: AppColors.greyTextos),
+          ),
+          const SizedBox(height: AppSpacing.l),
+          AnimalRecordSearchField(
+            controller: _input,
+            focusNode: _searchFocus,
+            prefixText: 'AR -',
+            hintText: null,
+            enabled: !_writeStarted,
+            maxLength: 50,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9-]')),
+            ],
+            textCapitalization: TextCapitalization.characters,
+            textInputAction: TextInputAction.search,
+            onChanged: _search,
+            onSubmitted: (value) => _search(value, immediate: true),
+            onClear: _input.text.isEmpty || _writeStarted
+                ? null
+                : () {
+                    _input.clear();
+                    _search('');
+                    _searchFocus.requestFocus();
+                  },
+          ),
+        ],
       ),
+    ),
+    const SizedBox(height: AppSpacing.l),
+    if (_searching) const Center(child: CircularProgressIndicator()),
     if (_searched && _candidates.isEmpty && _error == null)
       Padding(
-        padding: const EdgeInsets.only(top: 120),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
         child: Text(
           'No hay coincidencias para la búsqueda.\nRevisa que el identificador sea correcto.',
           textAlign: TextAlign.center,
@@ -566,13 +566,21 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         ),
       ),
     if (_candidates.isNotEmpty) ...[
-      const SizedBox(height: 26),
-      Text(
-        _candidates.length == 1 ? 'Animal encontrado' : 'Animales encontrados',
-        style: AppTypography.body5,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+        child: Text(
+          _candidates.length == 1
+              ? 'Animal encontrado'
+              : 'Animales encontrados',
+          style: AppTypography.body3,
+        ),
       ),
-      const SizedBox(height: 12),
-      for (final candidate in _candidates) _candidateTile(candidate),
+      const SizedBox(height: AppSpacing.m),
+      for (final candidate in _candidates)
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
+          child: _candidateTile(candidate),
+        ),
     ],
   ];
 
@@ -588,60 +596,44 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             ?.trim();
     final email = _maskOwnerEmail(candidate.ownerEmail ?? owner?.email);
     final selected = _selectedCandidate?.id == candidate.id;
-    return ListTile(
-      tileColor: AppColors.background,
-      selectedTileColor: AppColors.bgHielo,
-      selected: selected,
-      isThreeLine: email != null,
-      onTap: _writeStarted
-          ? null
-          : () {
-              _searchFocus.unfocus();
-              setState(() {
-                if (!selected) _intentId = _uuid.v4();
-                _selectedCandidate = candidate;
-              });
-            },
-      leading: _searchPicture(candidate),
-      title: Row(
-        children: [
-          Flexible(
-            child: Text(
-              candidate.name,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.body3,
-            ),
-          ),
-          if (ownerName != null && ownerName.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                ownerName,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.body4.copyWith(
-                  color: AppColors.textSecondary,
-                ),
-              ),
-            ),
+    final tutorStyle = AppTypography.body4.copyWith(
+      color: AppColors.greyBordes,
+    );
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+        minVerticalPadding: AppSpacing.m,
+        minTileHeight: _candidatePhotoSize + 2 * AppSpacing.m,
+        selected: selected,
+        onTap: _writeStarted
+            ? null
+            : () {
+                _searchFocus.unfocus();
+                setState(() {
+                  if (!selected) _intentId = _uuid.v4();
+                  _selectedCandidate = candidate;
+                });
+              },
+        leading: _searchPicture(candidate),
+        title: Wrap(
+          spacing: AppSpacing.xs,
+          children: [
+            Text(candidate.name, style: AppTypography.body4),
+            if (ownerName != null && ownerName.isNotEmpty)
+              Text(ownerName, style: tutorStyle),
           ],
-        ],
+        ),
+        subtitle: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(candidate.code, style: AppTypography.body4),
+            if (email != null) Text(email, style: tutorStyle),
+          ],
+        ),
+        trailing: selected ? const Icon(Icons.check_circle) : null,
       ),
-      subtitle: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(candidate.code, style: AppTypography.body4Bold),
-          if (email != null)
-            Text(
-              email,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.body5.copyWith(
-                color: AppColors.textSecondary,
-              ),
-            ),
-        ],
-      ),
-      trailing: selected ? const Icon(Icons.check_circle) : null,
     );
   }
 
@@ -662,47 +654,71 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   }
 
   List<Widget> _manualFields() {
-    final editable = !_writeStarted && widget.editing == null;
+    final creating = widget.editing == null;
+    final editable = !_writeStarted && creating;
     final fixedSex =
-        widget.editing == null &&
+        creating &&
         (widget.relationship == GenealogyRelationship.father ||
             widget.relationship == GenealogyRelationship.mother);
     return [
-      Center(
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Stack(
-            children: [
-              if (_photoPath case final path?)
-                Image.file(
-                  File(path),
-                  width: 120,
-                  height: 120,
-                  fit: BoxFit.cover,
-                )
-              else
-                widget.currentPhoto ??
-                    AnimalFamilyIconBox(
-                      family: widget.animal.family,
-                      species: widget.animal.species,
-                      code: widget.animal.code,
-                      size: 120,
-                      iconSize: 56,
-                    ),
-              Positioned(
-                top: 8,
-                right: 8,
-                child: AnimalPhotoEditButton(
-                  onTap: !_saving ? _editPhoto : null,
+      if (creating)
+        Center(
+          child: AnimalPhotoEditPreview(
+            onEditPhoto: !_saving ? _editPhoto : null,
+            child: switch (_photoPath) {
+              final String path => Image.file(File(path), fit: BoxFit.cover),
+              null => AnimalPicture(
+                animal: AnimalModel(
+                  id: widget.animal.id,
+                  name: '',
+                  code: widget.animal.code,
+                  family: widget.animal.family,
+                  species: widget.animal.species,
                 ),
+                iconSize: AppSpacing.iconSizeMedium,
+                iconHeight: AnimalPhotoEditPreview.iconHeight,
+                iconColor: null,
               ),
-            ],
+            },
+          ),
+        )
+      else
+        Center(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Stack(
+              children: [
+                if (_photoPath case final path?)
+                  Image.file(
+                    File(path),
+                    width: 120,
+                    height: 120,
+                    fit: BoxFit.cover,
+                  )
+                else
+                  widget.currentPhoto ??
+                      AnimalFamilyIconBox(
+                        family: widget.animal.family,
+                        species: widget.animal.species,
+                        code: widget.animal.code,
+                        size: 120,
+                        iconSize: 56,
+                      ),
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: AnimalPhotoEditButton(
+                    onTap: !_saving ? _editPhoto : null,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-      const SizedBox(height: 24),
+      SizedBox(height: creating ? AppSpacing.m : AppSpacing.l),
       CustomTextField(
         label: 'Nombre',
+        hint: creating ? 'Ingresa el nombre' : null,
         controller: _input,
         enabled: editable,
         maxLength: 100,
@@ -710,19 +726,18 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         textInputAction: TextInputAction.done,
         onChanged: (_) => setState(() => _intentId = _uuid.v4()),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: AppSpacing.m),
       CustomDateField(
         label: 'Fecha de nacimiento',
-        hint: 'dd/mm/yyyy',
         value: _birthDate,
-        showAge: widget.editing != null,
+        showAge: true,
         enabled: editable,
         onChanged: (date) => setState(() {
           _birthDate = date;
           _intentId = _uuid.v4();
         }),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: AppSpacing.m),
       Text('Sexo', style: AppTypography.body6),
       const SizedBox(height: AppSpacing.xs),
       Wrap(
@@ -758,7 +773,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         const SizedBox(height: AppSpacing.m),
         CustomDateField(
           label: 'Fecha de fallecimiento',
-          hint: 'dd/mm/yyyy',
           value: _deathDate,
           enabled: editable,
           onChanged: (date) => setState(() {
