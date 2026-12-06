@@ -2267,12 +2267,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
       if (children.isEmpty) return;
       final railY = y - childRailInset;
       final firstX = junction.dx - childOverhang(children.length);
-      final sharedRail =
-          rootPosition == null ||
-          partner?.pending != true &&
-              children.every(
-                (child) => child?.parentIds == null || child?.pending == true,
-              );
       for (final (index, child) in children.indexed) {
         final x = firstX + index * childSpacing;
         final position = Offset(x, y);
@@ -2286,35 +2280,20 @@ class _AnimalTreeState extends State<_AnimalTree> {
             (junctionOnRail, Offset(x, railY)),
             (Offset(x, railY), position),
           ]);
-        } else if (sharedRail) {
-          final junctionOnRail = Offset(junction.dx, railY);
-          lines.addAll([
-            (junction, junctionOnRail),
-            (junctionOnRail, Offset(x, railY)),
-            (Offset(x, railY), position),
-          ]);
         } else {
           final ids = child?.parentIds;
-          final fromRoot = ids == null || ids.contains(_animal.id);
+          final fromRoot =
+              rootPosition == null || ids == null || ids.contains(_animal.id);
           final fromPartner =
               partner != null &&
               !partner.pending &&
-              (ids == null || ids.contains(genealogyMemberId(partner)));
-          final start = fromRoot && fromPartner
+              ids?.contains(genealogyMemberId(partner)) == true;
+          // The center represents the branch even while its partner changes.
+          final start = fromRoot
               ? junction
-              : fromRoot
-              ? (partner == null ? junction : rootPosition)
-              : fromPartner
-              ? partnerPosition!
-              : null;
+              : (fromPartner ? partnerPosition : null);
           if (start != null) {
-            final y =
-                railY +
-                (fromRoot && !fromPartner
-                    ? -6
-                    : fromPartner && !fromRoot
-                    ? 6
-                    : 0);
+            final y = fromRoot ? railY : railY + 6;
             lines.addAll([
               (start, Offset(start.dx, y)),
               (Offset(start.dx, y), Offset(x, y)),

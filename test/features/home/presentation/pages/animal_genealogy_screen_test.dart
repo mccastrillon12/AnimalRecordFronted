@@ -2979,6 +2979,74 @@ void main() {
     },
   );
 
+  testWidgets('filling the blue slot keeps the original child line centered', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    final family = _FamilyFixture(repository)..id = 'persistent-branch';
+    family.children.add(
+      const GenealogyRelative(
+        id: 'mango',
+        name: 'Mango',
+        isManual: true,
+        relationship: GenealogyRelationship.child,
+        parentIds: ['root'],
+      ),
+    );
+    when(() => repository.tree('root')).thenAnswer((_) async => []);
+    var state = 0;
+    const partner = GenealogyRelative(
+      id: 'luna',
+      relativeAnimalId: 'luna',
+      name: 'Luna',
+      relationship: GenealogyRelationship.partner,
+    );
+    when(() => repository.familyBranches('root')).thenAnswer(
+      (_) async => [
+        PersistentGenealogyBranch(
+          id: family.id!,
+          root: family.branch.root,
+          children: family.children,
+          partner: state == 2 ? partner : null,
+          pendingPartner: state == 1
+              ? const GenealogyRelative(
+                  id: 'request',
+                  relativeAnimalId: 'luna',
+                  name: 'Luna',
+                  relationship: GenealogyRelationship.partner,
+                  pending: true,
+                )
+              : null,
+          revision: '$state',
+        ),
+      ],
+    );
+    List<(Offset, Offset)> childStrokes() {
+      final drawing = tester.widget<CustomPaint>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint &&
+              widget.painter?.runtimeType.toString() == '_GenealogyLines',
+        ),
+      );
+      final dynamic painter = drawing.painter;
+      final lines = painter.lines as List<(Offset, Offset)>;
+      final couple = lines.first;
+      final middle = (couple.$1 + couple.$2) / 2;
+      final child = lines.skip(1).toList();
+      expect(child.first.$1, middle);
+      return child;
+    }
+
+    await openTree(tester, repository);
+    final original = childStrokes();
+    for (state = 1; state <= 2; state++) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await openTree(tester, repository);
+      expect(childStrokes(), original);
+    }
+  });
+
   testWidgets(
     'an open replacement slot and a writable reservation keep the same child branch',
     (tester) async {
