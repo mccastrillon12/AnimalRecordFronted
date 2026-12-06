@@ -342,6 +342,7 @@ class AnimalCubit extends Cubit<AnimalState> {
           otherDiagnosisDetail: a.otherDiagnosisDetail,
           isActive: a.isActive,
           deactivationReason: a.deactivationReason,
+          deathDate: a.deathDate,
           transferStatus: a.transferStatus,
           readOnly: a.readOnly,
           ownershipHistory: a.ownershipHistory,

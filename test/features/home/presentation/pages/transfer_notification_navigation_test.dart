@@ -4,6 +4,7 @@ import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/notifications/domain/push_notifications.dart';
+import 'package:animal_record/core/widgets/display/app_user_avatar.dart';
 import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
@@ -17,13 +18,12 @@ import 'package:animal_record/features/home/presentation/pages/animal_genealogy_
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_push_coordinator.dart';
-import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_notification_row.dart';
 import 'package:animal_record/features/home/presentation/widgets/notification_bell.dart';
 import 'package:animal_record/core/widgets/feedback/custom_snackbar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:dartz/dartz.dart' show Right;
 import 'package:mocktail/mocktail.dart';
 
@@ -205,14 +205,9 @@ void main() {
           opened.add(notificationData);
           await tester.pumpAndSettle();
         }
-        final icon = find.descendant(
-          of: find.byType(AnimalFamilyIconBox),
-          matching: find.byType(SvgPicture),
-        );
         expect(
-          (tester.widget<SvgPicture>(icon).bytesLoader as SvgAssetLoader)
-              .assetName,
-          'assets/illustrations/cat_icon.svg',
+          tester.widget<AppUserAvatar>(find.byType(AppUserAvatar)).name,
+          'Lorena Villa',
         );
         if (fromPush) {
           verify(() => repository.getNotification(item.id)).called(1);
@@ -221,14 +216,14 @@ void main() {
         expect(find.text('Notificaciones'), findsOneWidget);
         expect(
           find.textContaining('Lorena Villa', findRichText: true),
-          findsNothing,
+          findsOneWidget,
         );
         expect(
           find.textContaining('Otro tutor', findRichText: true),
           findsNothing,
         );
         final noticeText = find.textContaining(
-          'Vincular a Thor como cría de los mismos progenitores de Luna.',
+          'Lorena Villa quiere vincular a Thor como cría de los mismos progenitores de Luna.',
           findRichText: true,
         );
         await tester.tap(noticeText);
@@ -242,6 +237,10 @@ void main() {
         verify(() => genealogy.decide(requestId, accept: accept)).called(1);
         verify(() => repository.markNotificationRead(item.id)).called(1);
         if (partial) {
+          expect(
+            find.textContaining('Aceptaste la solicitud', findRichText: true),
+            findsOneWidget,
+          );
           expect(find.text('Pendiente de la otra aprobación'), findsOneWidget);
           expect(find.text('Confirmar'), findsNothing);
           expect(find.text('Rechazar'), findsNothing);
@@ -258,10 +257,18 @@ void main() {
           );
           await tester.tap(find.byTooltip('Cerrar'));
           await tester.pumpAndSettle();
+          expect(
+            find.textContaining('Aceptaste la solicitud', findRichText: true),
+            findsOneWidget,
+          );
         } else {
-          expect(find.text('Solicitud rechazada'), findsOneWidget);
+          final rejected = find.textContaining(
+            'Rechazaste la solicitud de parentesco para vincular a Thor',
+            findRichText: true,
+          );
+          expect(rejected, findsOneWidget);
           expect(find.text('Confirmar'), findsNothing);
-          await tester.tap(find.text('Solicitud rechazada'));
+          await tester.tap(rejected);
           await tester.pumpAndSettle();
           expect(
             find.byType(AnimalTransferNotificationsScreen),
@@ -269,6 +276,105 @@ void main() {
           );
           verifyNever(() => loadAnimal(any()));
         }
+      },
+    );
+  }
+
+  for (final (relationship, message) in [
+    (
+      GenealogyRelationship.partner,
+      'Lorena Villa indicó un vínculo de pareja entre Thor y Berlín.',
+    ),
+    (
+      GenealogyRelationship.child,
+      'Lorena Villa quiere vincular a Berlín como cría de Thor.',
+    ),
+    (
+      GenealogyRelationship.parent,
+      'Lorena Villa quiere vincular a Berlín como progenitor de Thor.',
+    ),
+  ]) {
+    testWidgets('muestra la solicitud recibida de ${relationship.name}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: GenealogyNotificationRow(
+              item: const NotificationItem(
+                id: 'notice',
+                transferId: '',
+                title: '',
+                text: '',
+                type: NotificationItem.genealogyReceived,
+              ),
+              request: GenealogyRequest(
+                id: 'request',
+                sourceName: 'Thor',
+                targetName: 'Berlín',
+                targetAnimalId: 'berlin',
+                senderName: 'Lorena Villa',
+                relationship: relationship,
+                status: 'PENDING',
+                incoming: true,
+              ),
+              code: '',
+              species: '',
+              showActions: true,
+            ),
+          ),
+        ),
+      );
+      expect(find.text(message, findRichText: true), findsOneWidget);
+      expect(find.text('Rechazar'), findsOneWidget);
+      expect(find.text('Confirmar'), findsOneWidget);
+    });
+  }
+
+  for (final accept in [true, false]) {
+    testWidgets(
+      'muestra al emisor si el otro tutor ${accept ? 'aceptó' : 'rechazó'}',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: GenealogyNotificationRow(
+                item: NotificationItem(
+                  id: 'notice',
+                  transferId: '',
+                  title: '',
+                  text: '',
+                  type: accept
+                      ? NotificationItem.genealogyAccepted
+                      : 'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
+                ),
+                request: GenealogyRequest(
+                  id: 'request',
+                  sourceName: 'Thor',
+                  targetName: 'Berlín',
+                  targetAnimalId: 'berlin',
+                  senderName: 'Lorena Villa',
+                  responderName: accept ? 'María Ruiz' : null,
+                  relationship: GenealogyRelationship.child,
+                  status: accept ? 'ACCEPTED' : 'REJECTED',
+                  incoming: false,
+                ),
+                code: '',
+                species: '',
+                showActions: false,
+              ),
+            ),
+          ),
+        );
+        expect(
+          find.text(
+            '${accept ? 'María Ruiz aceptó' : 'El otro tutor rechazó'} la solicitud de parentesco para vincular a Berlín como cría de Thor.',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Rechazar'), findsNothing);
+        expect(find.text('Confirmar'), findsNothing);
       },
     );
   }

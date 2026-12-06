@@ -22,6 +22,7 @@ import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/features/auth/presentation/widgets/id_selector.dart';
 import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
+import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_photo_edit.dart';
 
 class AnimalInfoScreen extends StatefulWidget {
@@ -655,9 +656,13 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
     var enteredIdNumber = '';
     String? ccError;
     String? reasonError;
+    DateTime? deathDate;
+    String? dateError;
+    var clearDeathDate = false;
 
+    const deathReason = 'Fallecimiento del paciente';
     const deactivationReasons = [
-      'Fallecimiento del paciente',
+      deathReason,
       'Error en la creación',
       'Historia duplicada',
       'Cambio a otros sistema de gestión',
@@ -699,6 +704,29 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
                 errorText: reasonError,
                 isInline: true,
               ),
+              if (selectedReason == deathReason) ...[
+                const SizedBox(height: 16),
+                CustomDateField(
+                  label: 'Fecha de fallecimiento (opcional)',
+                  value: deathDate,
+                  onChanged: (date) => setDialogState(() {
+                    deathDate = date;
+                    clearDeathDate = false;
+                    dateError = null;
+                  }),
+                ),
+                if (dateError != null)
+                  Text(dateError!, style: TextStyle(color: AppColors.error)),
+                if (deathDate != null)
+                  TextButton(
+                    onPressed: () => setDialogState(() {
+                      deathDate = null;
+                      clearDeathDate = true;
+                      dateError = null;
+                    }),
+                    child: const Text('Quitar fecha'),
+                  ),
+              ],
               const SizedBox(height: 16),
               IdSelector(
                 customLabel: 'Identificación del propietario',
@@ -725,16 +753,34 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
               ccError = enteredIdNumber.trim() != ownerIdNumber
                   ? 'El número no coincide con el propietario.'
                   : null;
+              final birth = _birthDate;
+              final death = deathDate;
+              dateError =
+                  selectedReason == deathReason &&
+                      !_unknownExactDate &&
+                      birth != null &&
+                      death != null &&
+                      death.isBefore(DateUtils.dateOnly(birth))
+                  ? 'La fecha de fallecimiento debe ser igual o posterior al nacimiento.'
+                  : null;
             });
-            return reasonError == null && ccError == null;
+            return reasonError == null && ccError == null && dateError == null;
           },
-          onConfirm: () => _inactivateAnimal(selectedReason!),
+          onConfirm: () => _inactivateAnimal(
+            selectedReason!,
+            deathDate: selectedReason == deathReason ? deathDate : null,
+            clearDeathDate: selectedReason == deathReason && clearDeathDate,
+          ),
         ),
       ),
     );
   }
 
-  void _inactivateAnimal(String deactivationReason) {
+  void _inactivateAnimal(
+    String deactivationReason, {
+    DateTime? deathDate,
+    bool clearDeathDate = false,
+  }) {
     if (!_currentAnimal.canWrite) return;
     setState(() {
       _isInactivating = true;
@@ -807,6 +853,8 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
       approximateAgeMaxMonths: _unknownExactDate ? _approxMax : null,
       isActive: false,
       deactivationReason: deactivationReason,
+      deathDate: deathDate?.toIso8601String().split('T').first,
+      clearDeathDate: clearDeathDate,
     );
 
     context.read<AnimalCubit>().updateAnimal(params);

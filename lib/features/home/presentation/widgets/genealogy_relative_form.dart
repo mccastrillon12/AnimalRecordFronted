@@ -9,6 +9,7 @@ import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/core/widgets/buttons/custom_checkbox.dart';
 import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
@@ -92,6 +93,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   bool _saving = false;
   bool _searching = false;
   bool _searched = false;
+  bool _exactResult = false;
   bool _writeStarted = false;
   bool _requiresReload = false;
   String? _error;
@@ -100,6 +102,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   String? _relativeTreeId;
   List<GenealogyCandidate> _candidates = const [];
   GenealogyCandidate? _selectedCandidate;
+  GenealogyCandidate? _selectedDetails;
   final _candidatePhotos = <String, Future<String?>>{};
 
   @override
@@ -153,7 +156,9 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       _candidates = const [];
       _candidatePhotos.clear();
       _selectedCandidate = null;
+      _selectedDetails = null;
       _searched = false;
+      _exactResult = false;
       _searching = valid;
       _error = null;
       if (!_writeStarted) _intentId = _uuid.v4();
@@ -199,6 +204,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           }
         }
         _searched = true;
+        _exactResult = exact;
         _searching = false;
       });
     } catch (error) {
@@ -596,6 +602,14 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             ?.trim();
     final email = _maskOwnerEmail(candidate.ownerEmail ?? owner?.email);
     final selected = _selectedCandidate?.id == candidate.id;
+    final details = _exactResult
+        ? candidate
+        : (selected ? _selectedDetails : null);
+    final death = details?.deathDate;
+    final birth = details?.birthDate;
+    final ageAtDeath = death != null && birth != null
+        ? StringFormatters.ageInYears(birth, death)
+        : null;
     final tutorStyle = AppTypography.body4.copyWith(
       color: AppColors.greyBordes,
     );
@@ -606,15 +620,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         minVerticalPadding: AppSpacing.m,
         minTileHeight: _candidatePhotoSize + 2 * AppSpacing.m,
         selected: selected,
-        onTap: _writeStarted
-            ? null
-            : () {
-                _searchFocus.unfocus();
-                setState(() {
-                  if (!selected) _intentId = _uuid.v4();
-                  _selectedCandidate = candidate;
-                });
-              },
+        onTap: _writeStarted ? null : () => _selectCandidate(candidate),
         leading: _searchPicture(candidate),
         title: Wrap(
           spacing: AppSpacing.xs,
@@ -630,11 +636,56 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           children: [
             Text(candidate.code, style: AppTypography.body4),
             if (email != null) Text(email, style: tutorStyle),
+            if (details?.isAlive == false ||
+                (death != null && details?.isAlive != true)) ...[
+              Text('Fallecido', style: tutorStyle),
+              if (death != null)
+                Text(
+                  StringFormatters.formatSpanishDate(death),
+                  style: tutorStyle,
+                ),
+              if (ageAtDeath != null && ageAtDeath >= 0)
+                Text(
+                  'Edad al fallecer: $ageAtDeath ${ageAtDeath == 1 ? 'año' : 'años'}',
+                  style: tutorStyle,
+                ),
+            ],
           ],
         ),
         trailing: selected ? const Icon(Icons.check_circle) : null,
       ),
     );
+  }
+
+  Future<void> _selectCandidate(GenealogyCandidate candidate) async {
+    _searchFocus.unfocus();
+    final alreadySelected = _selectedCandidate?.id == candidate.id;
+    setState(() {
+      if (!alreadySelected) {
+        _intentId = _uuid.v4();
+        _selectedDetails = null;
+      }
+      _selectedCandidate = candidate;
+    });
+    if (_exactResult || _selectedDetails != null || candidate.code.isEmpty) {
+      return;
+    }
+    final version = _searchVersion;
+    try {
+      final details = await widget.repository.findAnimal(
+        widget.animal.id,
+        candidate.code,
+      );
+      if (!mounted ||
+          version != _searchVersion ||
+          _selectedCandidate?.id != candidate.id ||
+          details?.id != candidate.id) {
+        return;
+      }
+      setState(() => _selectedDetails = details);
+    } catch (_) {
+      // The preview can still be selected if the detail request fails.
+    }
   }
 
   String? _maskOwnerEmail(String? value) {

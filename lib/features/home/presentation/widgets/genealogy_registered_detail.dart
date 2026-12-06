@@ -85,7 +85,12 @@ class GenealogyRegisteredDetail extends StatelessWidget {
             if (birth != null)
               _field(
                 'Fecha de nacimiento',
-                _date(birth, age: alive ? _age(birth, DateTime.now()) : null),
+                _date(
+                  birth,
+                  age: alive
+                      ? StringFormatters.ageInYears(birth, DateTime.now())
+                      : null,
+                ),
                 footer: status,
               )
             else if (approximateAge case final estimate?)
@@ -98,7 +103,12 @@ class GenealogyRegisteredDetail extends StatelessWidget {
             if (death != null)
               _field(
                 'Fecha de fallecimiento',
-                _date(death, age: birth == null ? null : _age(birth, death)),
+                _date(
+                  death,
+                  age: birth == null
+                      ? null
+                      : StringFormatters.ageInYears(birth, death),
+                ),
               ),
             if (sex != null) _field('Sexo', sex),
             if (animal.code?.trim() case final code? when code.isNotEmpty)
@@ -133,12 +143,5 @@ class GenealogyRegisteredDetail extends StatelessWidget {
     return age == null || age < 0
         ? formatted
         : '$formatted ($age ${age == 1 ? 'año' : 'años'})';
-  }
-
-  int _age(DateTime birth, DateTime reference) {
-    final birthdayPassed =
-        reference.month > birth.month ||
-        (reference.month == birth.month && reference.day >= birth.day);
-    return reference.year - birth.year - (birthdayPassed ? 0 : 1);
   }
 }

@@ -89,6 +89,8 @@ class GenealogyCandidate {
   final String? ownerName;
   final String? ownerEmail;
   final DateTime? birthDate;
+  final bool? isAlive;
+  final DateTime? deathDate;
 
   const GenealogyCandidate({
     required this.id,
@@ -99,6 +101,8 @@ class GenealogyCandidate {
     this.ownerName,
     this.ownerEmail,
     this.birthDate,
+    this.isAlive,
+    this.deathDate,
   });
 }
 
@@ -113,6 +117,9 @@ class GenealogyRequest {
   final String sourceCode;
   final String targetCode;
   final String? senderName;
+  final String? senderProfilePictureUrl;
+  final String? responderName;
+  final String? responderProfilePictureUrl;
   final GenealogyRelationship relationship;
   final String status;
   final bool incoming;
@@ -149,6 +156,9 @@ class GenealogyRequest {
     this.sourceCode = '',
     this.targetCode = '',
     this.senderName,
+    this.senderProfilePictureUrl,
+    this.responderName,
+    this.responderProfilePictureUrl,
     required this.relationship,
     required this.status,
     required this.incoming,

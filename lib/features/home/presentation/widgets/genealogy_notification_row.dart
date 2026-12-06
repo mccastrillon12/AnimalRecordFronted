@@ -1,5 +1,7 @@
 import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/widgets/display/app_user_avatar.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
@@ -25,9 +27,57 @@ class GenealogyNotificationRow extends StatelessWidget {
   final bool showActions;
   final ValueChanged<bool>? onDecide;
 
-  TextSpan _message() {
-    final incoming = request;
-    if (item.type != NotificationItem.genealogyReceived || incoming == null) {
+  String? get _tutorName {
+    final details = request;
+    final name =
+        (details?.incoming == true
+                ? details?.senderName
+                : details?.responderName)
+            ?.trim();
+    return name == null || name.isEmpty ? null : name;
+  }
+
+  bool? _outcome(GenealogyRequest? details) => switch (item.type) {
+    'ANIMAL_GENEALOGY_ACCEPTED' || 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED' => true,
+    'ANIMAL_GENEALOGY_REJECTED' ||
+    'ANIMAL_GENEALOGY_RESPONSE_REJECTED' => false,
+    NotificationItem.genealogyReceived => switch (details?.status) {
+      'ACCEPTED' => true,
+      'REJECTED' => false,
+      _ => null,
+    },
+    _ => null,
+  };
+
+  bool? _viewerDecision(GenealogyRequest details, bool? outcome) {
+    if (!details.incoming) return outcome;
+    return switch (details.approvals?.viewerDecision) {
+      'ACCEPT' || 'ACCEPTED' => true,
+      'REJECT' || 'REJECTED' => false,
+      _ => (details.approvals?.requiredCount ?? 1) == 1 ? outcome : null,
+    };
+  }
+
+  String _linkAction(GenealogyRequest details) {
+    final from = details.sourceName;
+    final to = details.targetName;
+    final child = details.familyChild?.child;
+    return switch (details.relationship) {
+      GenealogyRelationship.partner => 'vincular a $from y $to como pareja',
+      GenealogyRelationship.child
+          when child != null &&
+              child.relativeAnimalId != details.targetAnimalId =>
+        'vincular a ${child.name} como cría de $from y $to',
+      GenealogyRelationship.child => 'vincular a $to como cría de $from',
+      GenealogyRelationship.sibling =>
+        'vincular a $to como cría de los mismos progenitores de $from',
+      _ => 'vincular a $to como progenitor de $from',
+    };
+  }
+
+  TextSpan _message(GenealogyRequest? details, bool? outcome, bool? decision) {
+    if (details == null ||
+        (item.type != NotificationItem.genealogyReceived && outcome == null)) {
       final title = switch (item.type) {
         'ANIMAL_GENEALOGY_ACCEPTED' ||
         'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED' => 'Parentesco confirmado',
@@ -38,48 +88,63 @@ class GenealogyNotificationRow extends StatelessWidget {
       };
       return TextSpan(text: title, style: AppTypography.body4Bold);
     }
-    final from = incoming.sourceName;
-    final to = incoming.targetName;
-    final child = incoming.familyChild?.child;
-    final message = switch (incoming.relationship) {
-      GenealogyRelationship.partner
-          when incoming.familyPartner?.inviteChildrenSeparately == true =>
-        'Confirmar la pareja entre $from y $to. Cada cría se aprobará por separado.',
-      GenealogyRelationship.child
-          when child?.relativeAnimalId == incoming.targetAnimalId =>
-        'Vincular a $to como cría de $from.',
-      GenealogyRelationship.child when child != null =>
-        'Vincular a ${child.name} como cría de $from y $to.',
-      GenealogyRelationship.partner => 'Vincular a $from y $to como pareja.',
-      GenealogyRelationship.child => 'Vincular a $to como cría de $from.',
-      GenealogyRelationship.sibling =>
-        'Vincular a $to como cría de los mismos progenitores de $from.',
-      _ => 'Vincular a $to como progenitor de $from.',
-    };
-    return TextSpan(
-      children: [
-        TextSpan(
-          text: 'Solicitud de parentesco',
-          style: AppTypography.body4Bold,
-        ),
-        TextSpan(text: ' $message'),
-      ],
-    );
+    final action = _linkAction(details);
+    if (decision != null) {
+      if (details.incoming) {
+        return _emphasis(
+          decision ? 'Aceptaste' : 'Rechazaste',
+          ' la solicitud de parentesco para $action.',
+        );
+      }
+      final verb = decision ? 'aceptó' : 'rechazó';
+      return _emphasis(
+        _tutorName ?? 'El otro tutor',
+        ' $verb la solicitud de parentesco para $action.',
+      );
+    }
+    if (outcome != null) {
+      final verb = outcome ? 'aceptó' : 'rechazó';
+      return _emphasis('Se $verb', ' la solicitud de parentesco para $action.');
+    }
+    final from = details.sourceName;
+    final to = details.targetName;
+    final message = details.relationship == GenealogyRelationship.partner
+        ? ' indicó un vínculo de pareja entre $from y $to.'
+        : ' quiere $action.';
+    final extra =
+        details.relationship == GenealogyRelationship.partner &&
+            details.familyPartner?.inviteChildrenSeparately == true
+        ? ' Cada cría se aprobará por separado.'
+        : '';
+    return _emphasis(_tutorName ?? 'Otro tutor', '$message$extra');
   }
+
+  TextSpan _emphasis(String lead, String rest) => TextSpan(
+    children: [
+      TextSpan(text: lead, style: AppTypography.body4Bold),
+      TextSpan(text: rest),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
+    final details = request;
+    final outcome = _outcome(details);
+    final decision = details == null ? null : _viewerDecision(details, outcome);
+    final tutorName = _tutorName;
+    final tutorPhoto = details?.incoming == true
+        ? details?.senderProfilePictureUrl
+        : details?.responderProfilePictureUrl;
     final date = item.createdAt?.toLocal();
     final subtitle = date == null
         ? 'Genealogía'
         : 'Genealogía · ${MaterialLocalizations.of(context).formatShortMonthDay(date)}';
     final status = item.type != NotificationItem.genealogyReceived
         ? null
-        : switch (request?.status) {
-            'PENDING' when request?.awaitingOtherApproval == true =>
+        : switch (details?.status) {
+            'PENDING' when details?.awaitingOtherApproval == true =>
               'Pendiente de la otra aprobación',
-            'ACCEPTED' => 'Solicitud confirmada',
-            'REJECTED' => 'Solicitud rechazada',
+            'REJECTED' when decision == true => 'Solicitud rechazada',
             'CANCELLED' => 'Solicitud cancelada',
             'EXPIRED' => 'Solicitud vencida',
             _ => null,
@@ -94,21 +159,29 @@ class GenealogyNotificationRow extends StatelessWidget {
     return InkWell(
       onTap: onRead,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+        padding: const EdgeInsets.fromLTRB(10, AppSpacing.s, AppSpacing.m, 14),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Stack(
               children: [
-                ClipOval(
-                  child: AnimalFamilyIconBox(
-                    family: '',
-                    species: species,
-                    code: code,
+                if (tutorName != null || tutorPhoto != null)
+                  AppUserAvatar(
+                    name: tutorName ?? '',
+                    imageUrl: tutorPhoto,
                     size: 42,
-                    iconSize: 24,
+                    borderRadius: 21,
+                  )
+                else
+                  ClipOval(
+                    child: AnimalFamilyIconBox(
+                      family: '',
+                      species: species,
+                      code: code,
+                      size: 42,
+                      iconSize: 24,
+                    ),
                   ),
-                ),
                 if (item.readAt == null)
                   const Positioned(
                     top: 2,
@@ -120,13 +193,13 @@ class GenealogyNotificationRow extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text.rich(
-                    _message(),
+                    _message(details, outcome, decision),
                     style: AppTypography.body4.copyWith(
                       color: AppColors.primaryIndigo,
                       height: 1.45,

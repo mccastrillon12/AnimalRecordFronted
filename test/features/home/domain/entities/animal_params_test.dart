@@ -37,5 +37,31 @@ void main() {
     );
 
     expect(params.toJson()['name'], 'Maria José');
+    expect(params.toJson(), isNot(contains('deathDate')));
+  });
+
+  test('update sends an optional civil death date or clears it explicitly', () {
+    Map<String, dynamic> update({String? date, bool clear = false}) =>
+        UpdateAnimalParams(
+          id: 'animal-1',
+          name: 'Luna',
+          species: 'DOG',
+          breed: 'Mestizo',
+          sex: 'FEMALE',
+          reproductiveStatus: 'STERILIZED',
+          hasChip: false,
+          isAssociationMember: false,
+          temperament: [],
+          diagnosis: [],
+          ownerId: 'owner-1',
+          isActive: false,
+          deactivationReason: 'Fallecimiento del paciente',
+          deathDate: date,
+          clearDeathDate: clear,
+        ).toJson();
+
+    expect(update(), isNot(contains('deathDate')));
+    expect(update(date: '2026-11-01')['deathDate'], '2026-11-01');
+    expect(update(clear: true), containsPair('deathDate', null));
   });
 }

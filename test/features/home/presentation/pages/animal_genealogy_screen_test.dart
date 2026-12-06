@@ -149,6 +149,10 @@ void main() {
         'relationship': 'CHILD',
         'source': {'animalId': 'root', 'name': 'Thor'},
         'target': {'animalId': 'partner', 'name': 'Luna'},
+        'senderName': 'Lorena Villa',
+        'senderProfilePictureUrl': 'https://example.com/sender.jpg',
+        'responderName': 'María Ruiz',
+        'responderProfilePictureUrl': 'https://example.com/responder.jpg',
         'status': 'PENDING',
         'familyChild': {
           'familyBranchId': 'branch',
@@ -206,6 +210,13 @@ void main() {
       );
       final pending = await repository.decide('request', accept: true);
       expect(pending.awaitingOtherApproval, isTrue);
+      expect(pending.senderName, 'Lorena Villa');
+      expect(pending.senderProfilePictureUrl, 'https://example.com/sender.jpg');
+      expect(pending.responderName, 'María Ruiz');
+      expect(
+        pending.responderProfilePictureUrl,
+        'https://example.com/responder.jpg',
+      );
       expect(pending.canDecide, isFalse);
       expect(pending.approvals?.requiredCount, 2);
       expect(pending.familyChild?.child.relativeAnimalId, 'child');
@@ -305,6 +316,8 @@ void main() {
                       'ownerName': 'Lorena Villa',
                       'ownerEmail': 'lore***@exam***',
                       'birthDate': '2017-10-10',
+                      'isAlive': false,
+                      'deathDate': '2025-10-09',
                     };
               handler.resolve(
                 Response(requestOptions: request, statusCode: 200, data: data),
@@ -323,10 +336,13 @@ void main() {
       expect(partial.ownerName, isNull);
       expect(partial.ownerEmail, isNull);
       expect(partial.birthDate, isNull);
+      expect(partial.isAlive, isNull);
       final full = await repository.findAnimal('root', 'AR-F012');
       expect(full?.ownerName, 'Lorena Villa');
       expect(full?.ownerEmail, 'lore***@exam***');
       expect(full?.birthDate, DateTime(2017, 10, 10));
+      expect(full?.isAlive, isFalse);
+      expect(full?.deathDate, DateTime(2025, 10, 9));
     },
   );
 
@@ -1522,6 +1538,66 @@ void main() {
   );
 
   testWidgets(
+    'exact lookup shows death status and age while suggestions stay previews',
+    (tester) async {
+      final repository = _Repository();
+      final dated = GenealogyCandidate(
+        id: 'mango',
+        name: 'Mango',
+        code: 'AR-F012',
+        sameOwner: false,
+        isAlive: false,
+        birthDate: DateTime(2017, 10, 10),
+        deathDate: DateTime(2025, 10, 9),
+      );
+      const undated = GenealogyCandidate(
+        id: 'pino',
+        name: 'Pino',
+        code: 'AR-F013',
+        sameOwner: false,
+        isAlive: false,
+      );
+      when(
+        () => repository.suggestAnimals('root', any()),
+      ).thenAnswer((_) async => [dated, undated]);
+      when(
+        () => repository.findAnimal('root', dated.code),
+      ).thenAnswer((_) async => dated);
+      when(
+        () => repository.findAnimal('root', undated.code),
+      ).thenAnswer((_) async => undated);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GenealogyRelativeForm(
+            animal: _animal,
+            repository: repository,
+            relationship: GenealogyRelationship.child,
+            title: 'Cría',
+            searchById: true,
+          ),
+        ),
+      );
+      final input = find.byType(EditableText);
+      await tester.enterText(input, 'F012');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text('Mango'), findsOneWidget);
+      expect(find.text('Fallecido'), findsNothing);
+      await tester.tap(find.text('Mango'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fallecido'), findsOneWidget);
+      expect(find.text('Octubre 9, 2025'), findsOneWidget);
+      expect(find.text('Edad al fallecer: 7 años'), findsOneWidget);
+      await tester.enterText(input, 'F013');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.text('Pino'), findsOneWidget);
+      expect(find.text('Fallecido'), findsOneWidget);
+      expect(find.textContaining('Edad al fallecer'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'finds matches from the first letter and shows the pending parent link',
     (tester) async {
       final repository = _Repository();
@@ -2044,8 +2120,6 @@ void main() {
             name: 'Berlín',
             code: 'AR-F012',
             relationship: GenealogyRelationship.mother,
-            deathDate: DateTime(2024, 7, 9),
-            isAlive: false,
             sex: 'MALE',
           ),
           const GenealogyRelative(
@@ -2069,6 +2143,8 @@ void main() {
           sameOwner: false,
           ownerName: 'Lorena Villa',
           birthDate: DateTime(2017, 10, 10),
+          deathDate: DateTime(2024, 7, 9),
+          isAlive: false,
         ),
       );
       await openTree(tester, repository);
@@ -2138,6 +2214,16 @@ void main() {
       expect(find.text('Fecha de fallecimiento'), findsOneWidget);
       expect(find.text('Julio 9, 2024 (6 años)'), findsOneWidget);
       expect(find.text('Macho'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text('Fecha de fallecimiento')).dy,
+        greaterThan(tester.getBottomLeft(find.text('Octubre 10, 2017')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Sexo')).dy,
+        greaterThan(
+          tester.getBottomLeft(find.text('Julio 9, 2024 (6 años)')).dy,
+        ),
+      );
       expect(
         tester.getTopLeft(find.text('ID AnimalRecord')).dy,
         greaterThan(tester.getBottomLeft(find.text('Macho')).dy),
@@ -3174,6 +3260,33 @@ void main() {
     },
   );
 
+  testWidgets('tree nodes offer details without opening another genealogy', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    final family = _FamilyFixture(repository)..id = 'persistent-branch';
+    const kiara = GenealogyRelative(
+      id: 'kiara',
+      relativeAnimalId: 'kiara',
+      name: 'Kiara',
+      relationship: GenealogyRelationship.partner,
+    );
+    family.partner = kiara;
+    when(() => repository.tree('root')).thenAnswer((_) async => []);
+
+    await openTree(tester, repository);
+    final circle = find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.label == 'Kiara',
+    );
+    final target = find.descendant(of: circle, matching: find.byType(InkWell));
+    expect(tester.widget<InkWell>(target).onLongPress, isNull);
+    await tester.tap(circle);
+    await tester.pumpAndSettle();
+    expect(find.text('Ver detalles'), findsOneWidget);
+    expect(find.text('Explorar genealogía'), findsNothing);
+    verifyNever(() => repository.connected('root', 'kiara'));
+  });
+
   testWidgets('filling the blue slot keeps the original child line centered', (
     tester,
   ) async {
@@ -3510,49 +3623,63 @@ void main() {
       expect(find.text('Pareja 3'), findsOneWidget);
     },
   );
-  testWidgets('only a branch with additional children widens', (tester) async {
+  testWidgets('partner lines widen together as children are added', (
+    tester,
+  ) async {
     final repository = _Repository();
+    var childCount = 1;
     when(() => repository.tree('root')).thenAnswer(
-      (_) async => const [
-        GenealogyRelative(
-          id: 'a',
-          name: 'Luna',
-          relationship: GenealogyRelationship.partner,
-          isManual: true,
-        ),
-        GenealogyRelative(
-          id: 'b',
-          name: 'Sol',
-          relationship: GenealogyRelationship.partner,
-          isManual: true,
-        ),
-        GenealogyRelative(
-          id: 'c',
-          name: 'Mica',
-          relationship: GenealogyRelationship.partner,
-          isManual: true,
-        ),
-        GenealogyRelative(
-          id: 'd',
-          name: 'Pino',
-          relationship: GenealogyRelationship.child,
-          familyPartnerId: 'b',
-          isManual: true,
-        ),
-        GenealogyRelative(
-          id: 'e',
-          name: 'Mango',
-          relationship: GenealogyRelationship.child,
-          familyPartnerId: 'c',
-          isManual: true,
-        ),
-        GenealogyRelative(
-          id: 'f',
-          name: 'Nube',
-          relationship: GenealogyRelationship.child,
-          familyPartnerId: 'c',
-          isManual: true,
-        ),
+      (_) async => [
+        ...const [
+          GenealogyRelative(
+            id: 'a',
+            name: 'Luna',
+            relationship: GenealogyRelationship.partner,
+            isManual: true,
+          ),
+          GenealogyRelative(
+            id: 'b',
+            name: 'Sol',
+            relationship: GenealogyRelationship.partner,
+            isManual: true,
+          ),
+          GenealogyRelative(
+            id: 'c',
+            name: 'Mica',
+            relationship: GenealogyRelationship.partner,
+            isManual: true,
+          ),
+          GenealogyRelative(
+            id: 'd',
+            name: 'Pino',
+            relationship: GenealogyRelationship.child,
+            familyPartnerId: 'b',
+            isManual: true,
+          ),
+          GenealogyRelative(
+            id: 'e',
+            name: 'Mango',
+            relationship: GenealogyRelationship.child,
+            familyPartnerId: 'c',
+            isManual: true,
+          ),
+        ],
+        if (childCount >= 2)
+          const GenealogyRelative(
+            id: 'f',
+            name: 'Nube',
+            relationship: GenealogyRelationship.child,
+            familyPartnerId: 'c',
+            isManual: true,
+          ),
+        if (childCount == 3)
+          const GenealogyRelative(
+            id: 'g',
+            name: 'Olmo',
+            relationship: GenealogyRelationship.child,
+            familyPartnerId: 'c',
+            isManual: true,
+          ),
       ],
     );
     await openTree(tester, repository);
@@ -3561,15 +3688,29 @@ void main() {
         (widget) => widget is Semantics && widget.properties.label == label,
       ),
     );
-    final root = center('Thor');
-    final empty = center('Luna');
-    final single = center('Sol');
-    final multiple = center('Mica');
-    expect(empty.dx - root.dx, 148);
-    expect(single.dx, empty.dx);
-    expect(multiple.dx - single.dx, 106);
-    expect(center('Pino').dy - single.dy, center('Mango').dy - multiple.dy);
-    expect(center('Nube').dx - center('Mango').dx, 106);
+    void expectPartnerLines(double length) {
+      final root = center('Thor');
+      for (final partner in ['Luna', 'Sol', 'Mica']) {
+        expect(center(partner).dx - root.dx, length);
+      }
+      expect(center('Sol').dy - center('Luna').dy, 112);
+      expect(center('Mica').dy - center('Pino').dy, 112);
+    }
+
+    expectPartnerLines(148);
+    for (childCount = 2; childCount <= 3; childCount++) {
+      final refresh = tester
+          .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+          .onRefresh();
+      await tester.pumpAndSettle();
+      await refresh;
+      expectPartnerLines(148 + (childCount - 1) * 106);
+      expect(
+        center('Pino').dy - center('Sol').dy,
+        center('Mango').dy - center('Mica').dy,
+      );
+      expect(center('Nube').dx - center('Mango').dx, 106);
+    }
   });
 
   testWidgets(

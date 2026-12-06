@@ -496,6 +496,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         ownerName: item['ownerName'] as String?,
         ownerEmail: item['ownerEmail'] as String?,
         birthDate: _registeredBirthDate(item),
+        isAlive: item['isAlive'] as bool?,
+        deathDate: DateTime.tryParse(item['deathDate'] as String? ?? ''),
         profilePictureUrl: validAnimalImageUrl(
           item['profilePictureUrl'] as String?,
           allowInsecureHttp: false,
@@ -809,6 +811,15 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       sourceCode: source['code'] as String? ?? '',
       targetCode: target['code'] as String? ?? '',
       senderName: item['senderName'] as String?,
+      senderProfilePictureUrl: validAnimalImageUrl(
+        item['senderProfilePictureUrl'] as String?,
+        allowInsecureHttp: false,
+      ),
+      responderName: item['responderName'] as String?,
+      responderProfilePictureUrl: validAnimalImageUrl(
+        item['responderProfilePictureUrl'] as String?,
+        allowInsecureHttp: false,
+      ),
       relationship: GenealogyRelationship.parse(item['relationship']),
       status: item['status'] as String,
       incoming: item['direction'] == 'INCOMING',

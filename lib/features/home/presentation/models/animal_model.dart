@@ -62,6 +62,7 @@ class AnimalModel {
   final List<OwnerHistoryPeriod> ownerHistory;
   final bool isActive;
   final String? deactivationReason;
+  final String? deathDate;
   final String? transferStatus;
   final bool readOnly;
   final AnimalOwnershipHistory? ownershipHistory;
@@ -111,6 +112,7 @@ class AnimalModel {
     this.ownerHistory = const [],
     this.isActive = true,
     this.deactivationReason,
+    this.deathDate,
     this.transferStatus,
     this.readOnly = false,
     this.ownershipHistory,
@@ -238,6 +240,7 @@ class AnimalModel {
       ownerHistory: entity.ownerHistory,
       isActive: entity.isActive,
       deactivationReason: entity.deactivationReason,
+      deathDate: entity.deathDate,
       transferStatus: entity.transferStatus,
       readOnly: entity.readOnly,
       ownershipHistory: entity.ownershipHistory,
@@ -279,6 +282,7 @@ class AnimalModel {
     approximateAgeMaxMonths: approximateAgeMaxMonths,
     isActive: isActive,
     deactivationReason: deactivationReason,
+    deathDate: deathDate,
     createdAt: createdAt,
     updatedAt: updatedAt,
     ownerName: ownerName,

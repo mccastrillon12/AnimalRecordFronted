@@ -1,4 +1,11 @@
 class StringFormatters {
+  static int ageInYears(DateTime birth, DateTime reference) {
+    final birthdayPassed =
+        reference.month > birth.month ||
+        (reference.month == birth.month && reference.day >= birth.day);
+    return reference.year - birth.year - (birthdayPassed ? 0 : 1);
+  }
+
   static String formatSpanishDate(DateTime date, {bool padDay = false}) {
     const months = [
       'Enero',

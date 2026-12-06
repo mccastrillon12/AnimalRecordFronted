@@ -53,6 +53,7 @@ class AnimalEntity extends Equatable {
   final int? approximateAgeMaxMonths;
   final bool isActive;
   final String? deactivationReason;
+  final String? deathDate;
   final String? createdAt;
   final String? updatedAt;
   final String? ownerName;
@@ -103,6 +104,7 @@ class AnimalEntity extends Equatable {
     this.approximateAgeMaxMonths,
     this.isActive = true,
     this.deactivationReason,
+    this.deathDate,
     this.createdAt,
     this.updatedAt,
     this.ownerName,
@@ -153,6 +155,7 @@ class AnimalEntity extends Equatable {
       approximateAgeMaxMonths: approximateAgeMaxMonths,
       isActive: isActive,
       deactivationReason: deactivationReason,
+      deathDate: deathDate,
       createdAt: createdAt,
       updatedAt: updatedAt,
       ownerName: ownerName,
@@ -200,6 +203,7 @@ class AnimalEntity extends Equatable {
     approximateAgeMaxMonths,
     isActive,
     deactivationReason,
+    deathDate,
     createdAt,
     updatedAt,
     ownerName,
