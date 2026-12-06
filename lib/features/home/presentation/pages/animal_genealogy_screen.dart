@@ -2183,12 +2183,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
               ? 'Confirmación pendiente'
               : '(${_birthDate(date)})\nConfirmación pendiente';
         }
-        if (item?.isManual == false &&
-            (preview?.isAlive ?? item?.isAlive) == false) {
-          return date == null
-              ? 'Fallecido'
-              : '(${_birthDate(date)})\nFallecido';
-        }
         if (date != null) return '(${_birthDate(date)})';
         final age = _approximateAge(item, profile);
         return age == null ? null : '($age aprox.)';
