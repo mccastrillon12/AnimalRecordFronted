@@ -14,7 +14,6 @@ import 'package:animal_record/features/home/domain/repositories/animal_genealogy
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
-import 'package:animal_record/features/home/presentation/pages/genealogy_request_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_push_coordinator.dart';
@@ -42,7 +41,7 @@ class _GenealogyRepository extends Mock implements AnimalGenealogyRepository {
   }
 
   @override
-  GenealogyTreeReader beginTreeRead() =>
+  GenealogyTreeReader beginTreeRead({GenealogyReadError? onError}) =>
       (animalId, {periodId, registeredOnly = false}) =>
           tree(animalId, periodId: periodId);
 }
@@ -50,14 +49,20 @@ class _GenealogyRepository extends Mock implements AnimalGenealogyRepository {
 class _GetAnimal extends Mock implements GetAnimalByIdUseCase {}
 
 void main() {
-  for (final (accept, fromPush) in [
-    (true, false),
-    (false, false),
-    (true, true),
-    (false, true),
+  for (final (accept, fromPush, partial) in [
+    (true, false, false),
+    (false, false, false),
+    (true, true, false),
+    (false, true, false),
+    (true, false, true),
+    (true, true, true),
   ]) {
     testWidgets(
-      '${accept ? 'confirma y abre' : 'rechaza sin abrir'} la genealogía desde ${fromPush ? 'el push' : 'la bandeja'}',
+      '${partial
+          ? 'mantiene pendiente la aprobación parcial'
+          : accept
+          ? 'confirma y abre'
+          : 'rechaza sin abrir'} desde ${fromPush ? 'el push' : 'la bandeja'}',
       (tester) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(380, 670);
@@ -84,14 +89,15 @@ void main() {
           genealogyRequestId: requestId,
           animalId: 'thor',
           title: 'Solicitud de parentesco',
-          text: '',
+          text: 'Otro tutor: Lorena Villa.',
           type: NotificationItem.genealogyReceived,
         );
         DateTime? readAt;
         String status = 'PENDING';
+        var acted = false;
         when(() => repository.listNotifications()).thenAnswer(
           (_) async => TransferPage([
-            if (readAt == null) item else item.withReadAt(readAt!),
+            if (!fromPush) (readAt == null ? item : item.withReadAt(readAt!)),
           ], null),
         );
         when(
@@ -100,24 +106,39 @@ void main() {
         when(
           () => repository.markNotificationRead(item.id),
         ).thenAnswer((_) async => readAt = DateTime.now());
-        when(() => genealogy.request(requestId)).thenAnswer(
-          (_) async => GenealogyRequest(
-            id: requestId,
-            sourceName: 'Luna',
-            sourceCode: 'AR-C002',
-            targetName: 'Thor',
-            targetCode: 'AR-F010',
-            targetAnimalId: 'thor',
-            senderName: 'Lorena Villa',
-            relationship: GenealogyRelationship.sibling,
-            status: status,
-            incoming: true,
-          ),
+        GenealogyRequest request() => GenealogyRequest(
+          id: requestId,
+          sourceName: 'Luna',
+          sourceCode: 'AR-C002',
+          targetName: 'Thor',
+          targetCode: 'AR-F010',
+          targetAnimalId: 'thor',
+          senderName: 'Lorena Villa',
+          relationship: GenealogyRelationship.sibling,
+          status: status,
+          incoming: true,
+          approvals: partial
+              ? (
+                  requiredCount: 2,
+                  accepted: acted ? 1 : 0,
+                  canDecide: !acted,
+                  viewerDecision: acted ? 'ACCEPT' : null,
+                )
+              : null,
         );
+        when(
+          () => genealogy.request(requestId),
+        ).thenAnswer((_) async => request());
         when(() => genealogy.decide(requestId, accept: accept)).thenAnswer((
           _,
         ) async {
-          status = accept ? 'ACCEPTED' : 'REJECTED';
+          acted = true;
+          status = partial
+              ? 'PENDING'
+              : accept
+              ? 'ACCEPTED'
+              : 'REJECTED';
+          return request();
         });
         when(() => loadAnimal('thor')).thenAnswer(
           (_) async => const Right(
@@ -139,25 +160,30 @@ void main() {
         );
         when(() => genealogy.tree('thor')).thenAnswer((_) async => []);
         final push = _Push();
+        final notificationData = {
+          'schemaVersion': '1',
+          'type': item.type,
+          'notificationId': item.id,
+          'genealogyRequestId': requestId,
+        };
+        final opened = fromPush && accept && !partial
+            ? StreamController<Map<String, dynamic>>()
+            : null;
+        if (opened != null) addTearDown(opened.close);
         if (fromPush) {
           when(
             () => repository.getNotification(item.id),
           ).thenAnswer((_) async => item);
-          when(
-            () => push.opened,
-          ).thenAnswer((_) => const Stream<Map<String, dynamic>>.empty());
+          when(() => push.opened).thenAnswer(
+            (_) => opened?.stream ?? const Stream<Map<String, dynamic>>.empty(),
+          );
           when(
             () => push.received,
           ).thenAnswer((_) => const Stream<ForegroundPush>.empty());
           when(() => push.syncInstallation(any())).thenAnswer((_) async {});
-          when(() => push.takeInitialMessage()).thenAnswer(
-            (_) async => {
-              'schemaVersion': '1',
-              'type': item.type,
-              'notificationId': item.id,
-              'genealogyRequestId': requestId,
-            },
-          );
+          when(
+            () => push.takeInitialMessage(),
+          ).thenAnswer((_) async => opened == null ? notificationData : null);
         }
 
         await tester.pumpWidget(
@@ -175,6 +201,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        if (opened != null) {
+          opened.add(notificationData);
+          await tester.pumpAndSettle();
+        }
         final icon = find.descendant(
           of: find.byType(AnimalFamilyIconBox),
           matching: find.byType(SvgPicture),
@@ -185,29 +215,38 @@ void main() {
           'assets/illustrations/cat_icon.svg',
         );
         if (fromPush) {
-          expect(find.byType(GenealogyRequestScreen), findsOneWidget);
           verify(() => repository.getNotification(item.id)).called(1);
-        } else {
-          expect(find.text('Genealogía'), findsOneWidget);
-          expect(
-            tester.getCenter(find.text('Confirmar')).dy,
-            tester.getCenter(find.text('Rechazar')).dy,
-          );
-          expect(
-            find.text(
-              'Lorena Villa desea vincular a Thor como cría de los mismos progenitores de Luna.',
-              findRichText: true,
-            ),
-            findsOneWidget,
-          );
         }
+        expect(find.byType(AnimalTransferNotificationsScreen), findsOneWidget);
+        expect(find.text('Notificaciones'), findsOneWidget);
+        expect(
+          find.textContaining('Lorena Villa', findRichText: true),
+          findsNothing,
+        );
+        expect(
+          find.textContaining('Otro tutor', findRichText: true),
+          findsNothing,
+        );
+        final noticeText = find.textContaining(
+          'Vincular a Thor como cría de los mismos progenitores de Luna.',
+          findRichText: true,
+        );
+        await tester.tap(noticeText);
+        await tester.pumpAndSettle();
+        expect(find.byType(AnimalTransferNotificationsScreen), findsOneWidget);
+        verifyNever(() => loadAnimal(any()));
         expect(find.text('Confirmar'), findsOneWidget);
         expect(find.text('Rechazar'), findsOneWidget);
         await tester.tap(find.text(accept ? 'Confirmar' : 'Rechazar'));
         await tester.pumpAndSettle();
         verify(() => genealogy.decide(requestId, accept: accept)).called(1);
         verify(() => repository.markNotificationRead(item.id)).called(1);
-        if (accept) {
+        if (partial) {
+          expect(find.text('Pendiente de la otra aprobación'), findsOneWidget);
+          expect(find.text('Confirmar'), findsNothing);
+          expect(find.text('Rechazar'), findsNothing);
+          verifyNever(() => loadAnimal(any()));
+        } else if (accept) {
           expect(
             tester
                 .widget<AnimalGenealogyScreen>(
@@ -222,16 +261,10 @@ void main() {
         } else {
           expect(find.text('Solicitud rechazada'), findsOneWidget);
           expect(find.text('Confirmar'), findsNothing);
-          if (!fromPush) {
-            await tester.tap(find.text('Solicitud rechazada'));
-            await tester.pumpAndSettle();
-          }
+          await tester.tap(find.text('Solicitud rechazada'));
+          await tester.pumpAndSettle();
           expect(
-            find.byType(
-              fromPush
-                  ? GenealogyRequestScreen
-                  : AnimalTransferNotificationsScreen,
-            ),
+            find.byType(AnimalTransferNotificationsScreen),
             findsOneWidget,
           );
           verifyNever(() => loadAnimal(any()));

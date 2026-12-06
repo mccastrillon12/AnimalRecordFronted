@@ -12,7 +12,7 @@ class GenealogyNotificationRow extends StatelessWidget {
     required this.request,
     required this.code,
     required this.species,
-    required this.onOpen,
+    this.onRead,
     required this.showActions,
     this.onDecide,
   });
@@ -21,42 +21,45 @@ class GenealogyNotificationRow extends StatelessWidget {
   final GenealogyRequest? request;
   final String code;
   final String species;
-  final VoidCallback onOpen;
+  final VoidCallback? onRead;
   final bool showActions;
   final ValueChanged<bool>? onDecide;
 
   TextSpan _message() {
     final incoming = request;
     if (item.type != NotificationItem.genealogyReceived || incoming == null) {
-      return TextSpan(
-        children: [
-          TextSpan(text: item.title, style: AppTypography.body4Bold),
-          if (item.text.isNotEmpty) TextSpan(text: ' ${item.text}'),
-        ],
-      );
+      final title = switch (item.type) {
+        'ANIMAL_GENEALOGY_ACCEPTED' ||
+        'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED' => 'Parentesco confirmado',
+        'ANIMAL_GENEALOGY_REJECTED' || 'ANIMAL_GENEALOGY_RESPONSE_REJECTED' =>
+          'Solicitud de parentesco rechazada',
+        'ANIMAL_GENEALOGY_EXPIRED' => 'Solicitud de parentesco vencida',
+        _ => 'Solicitud de parentesco',
+      };
+      return TextSpan(text: title, style: AppTypography.body4Bold);
     }
     final from = incoming.sourceName;
     final to = incoming.targetName;
-    final name = incoming.senderName?.trim() ?? '';
     final child = incoming.familyChild?.child;
     final message = switch (incoming.relationship) {
       GenealogyRelationship.partner
           when incoming.familyPartner?.inviteChildrenSeparately == true =>
-        'quiere confirmar la pareja entre $from y $to. Cada cría se aprobará por separado.',
+        'Confirmar la pareja entre $from y $to. Cada cría se aprobará por separado.',
+      GenealogyRelationship.child
+          when child?.relativeAnimalId == incoming.targetAnimalId =>
+        'Vincular a $to como cría de $from.',
       GenealogyRelationship.child when child != null =>
-        'propone a ${child.name} como cría de $from y $to.',
-      GenealogyRelationship.partner =>
-        'indicó un vínculo de pareja entre $from y $to.',
-      GenealogyRelationship.child =>
-        'quiere vincular a $to como cría de $from.',
+        'Vincular a ${child.name} como cría de $from y $to.',
+      GenealogyRelationship.partner => 'Vincular a $from y $to como pareja.',
+      GenealogyRelationship.child => 'Vincular a $to como cría de $from.',
       GenealogyRelationship.sibling =>
-        'desea vincular a $to como cría de los mismos progenitores de $from.',
-      _ => 'quiere vincular a $to como progenitor de $from.',
+        'Vincular a $to como cría de los mismos progenitores de $from.',
+      _ => 'Vincular a $to como progenitor de $from.',
     };
     return TextSpan(
       children: [
         TextSpan(
-          text: name.isEmpty ? 'Otro tutor' : name,
+          text: 'Solicitud de parentesco',
           style: AppTypography.body4Bold,
         ),
         TextSpan(text: ' $message'),
@@ -73,6 +76,8 @@ class GenealogyNotificationRow extends StatelessWidget {
     final status = item.type != NotificationItem.genealogyReceived
         ? null
         : switch (request?.status) {
+            'PENDING' when request?.awaitingOtherApproval == true =>
+              'Pendiente de la otra aprobación',
             'ACCEPTED' => 'Solicitud confirmada',
             'REJECTED' => 'Solicitud rechazada',
             'CANCELLED' => 'Solicitud cancelada',
@@ -87,7 +92,7 @@ class GenealogyNotificationRow extends StatelessWidget {
       fontWeight: FontWeight.w600,
     );
     return InkWell(
-      onTap: onOpen,
+      onTap: onRead,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
         child: Row(

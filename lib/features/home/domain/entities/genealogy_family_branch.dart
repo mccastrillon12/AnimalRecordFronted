@@ -228,6 +228,14 @@ projectGenealogyBranches(
       final other = currentIsRoot ? partner : root;
       final candidate = branch.pendingPartner;
       final pending = candidate != null;
+      final pendingChildren = {
+        for (final child in tree)
+          if (child.pending &&
+              child.familyBranchId == branch.id &&
+              child.relationship == GenealogyRelationship.child)
+            child.id: child,
+        for (final child in branch.pendingChildren) child.id: child,
+      };
       for (final member in [other, candidate].nonNulls) {
         represented.add((
           genealogyMemberId(member),
@@ -243,17 +251,32 @@ projectGenealogyBranches(
                 pending ||
                 (child.parentIds != null && !child.parentIds!.contains(rootId)),
           ),
-        for (final child in tree)
-          if (child.pending &&
-              child.familyBranchId == branch.id &&
-              child.relationship == GenealogyRelationship.child)
-            _branchRelative(child, tree, readOnly: pending),
+        for (final child in pendingChildren.values)
+          if (!branch.children.any(
+            (member) => genealogyMemberId(member) == genealogyMemberId(child),
+          ))
+            _branchRelative(child, tree),
       ];
       for (final child in children) {
         represented.add((
           genealogyMemberId(child),
           GenealogyRelationship.child,
         ));
+      }
+      if (branch.partnershipEnded && partner != null) {
+        final retainedChildren = children
+            .where((child) => child.parentIds?.contains(rootId) != false)
+            .toList();
+        if (retainedChildren.isEmpty) continue;
+        displayedBranches.add((
+          id: branch.id,
+          partner: null,
+          previousPartner: true,
+          children: orderGenealogyChildren(retainedChildren),
+          persistent: true,
+          pending: false,
+        ));
+        continue;
       }
       final outgoingPartner = candidate == null
           ? null
@@ -268,6 +291,9 @@ projectGenealogyBranches(
                 )
                 .firstOrNull;
       final shownPartner = outgoingPartner ?? candidate ?? other;
+      final hasChildDraft =
+          !pending && childDrafts[branch.id] == GenealogyRelationship.child;
+      if (shownPartner == null && children.isEmpty && !hasChildDraft) continue;
       displayedBranches.add((
         id: branch.id,
         partner: shownPartner == null
@@ -277,13 +303,10 @@ projectGenealogyBranches(
                 tree,
                 readOnly: pending && outgoingPartner == null,
               ),
-        previousPartner: branch.partnershipEnded,
+        previousPartner: false,
         children: [
           ...orderGenealogyChildren(children),
-          if (!pending &&
-              !branch.partnershipEnded &&
-              childDrafts[branch.id] == GenealogyRelationship.child)
-            null,
+          if (hasChildDraft) null,
         ],
         persistent: true,
         pending: pending,

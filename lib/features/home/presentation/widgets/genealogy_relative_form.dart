@@ -272,14 +272,15 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       widget.linkUnavailableReason == null &&
       (widget.searchById
           ? _selectedCandidate != null
+          : widget.editing != null
+          ? _photoPath != null
           : _input.text.trim().isNotEmpty &&
-                _sex != null &&
-                _birthDate != null &&
                 (_isAlive ||
-                    (_deathDate != null &&
-                        !DateUtils.dateOnly(
-                          _deathDate!,
-                        ).isBefore(DateUtils.dateOnly(_birthDate!)))));
+                    _deathDate == null ||
+                    _birthDate == null ||
+                    !DateUtils.dateOnly(
+                      _deathDate!,
+                    ).isBefore(DateUtils.dateOnly(_birthDate!))));
 
   Future<void> _save() async {
     if (!_canSave ||
@@ -350,11 +351,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           );
           if (widget.editing case final relative?) {
             _relativeTreeId = relative.treeAnimalId ?? widget.animal.id;
-            await widget.repository.updateManual(
-              _relativeTreeId!,
-              relative.id,
-              fields,
-            );
             _relativeId = relative.id;
           } else if (widget.saveManual case final save?) {
             final member = await save(fields, _intentId);
@@ -394,16 +390,21 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _requiresReload = error == GenealogyWriteFailure.conflict;
-        if (_relativeId == null && error is GenealogyWriteFailure) {
+        _requiresReload =
+            error == GenealogyWriteFailure.conflict ||
+            error == GenealogyWriteFailure.missing;
+        final validationError =
+            error is ApiException &&
+            (error.statusCode == 400 || error.statusCode == 422);
+        if (_relativeId == null &&
+            (error is GenealogyWriteFailure || validationError)) {
           _writeStarted = false;
         }
         _error = switch (error) {
           GenealogyWriteFailure.forbidden =>
             'Tu cuenta no tiene permiso para modificar esta genealogía.',
-          GenealogyWriteFailure.missing
-              when widget.editing != null && _relativeId == null =>
-            'No se pudo editar este pariente. El servidor todavía puede estar usando la versión anterior.',
+          GenealogyWriteFailure.missing =>
+            'El pariente o la rama ya no están disponibles. Actualiza el árbol.',
           GenealogyWriteFailure.conflict when _relativeId != null =>
             'El pariente se guardó, pero la foto cambió. Cierra para actualizar el árbol.',
           GenealogyWriteFailure.parentLimit =>
@@ -411,6 +412,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           GenealogyWriteFailure.conflict =>
             'Este parentesco entra en conflicto con el árbol actual.',
           ApiException(path: null, :final message) => message,
+          ApiException(statusCode: 400 || 422, :final message) => message,
           _ when _relativeId != null =>
             'El pariente se guardó. Puedes reintentar la foto o cerrar.',
           GenealogyWriteFailure.unsupportedPartner =>
@@ -570,29 +572,97 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         style: AppTypography.body5,
       ),
       const SizedBox(height: 12),
-      for (final candidate in _candidates)
-        ListTile(
-          tileColor: AppColors.background,
-          selectedTileColor: AppColors.bgHielo,
-          selected: _selectedCandidate?.id == candidate.id,
-          onTap: _writeStarted
-              ? null
-              : () {
-                  _searchFocus.unfocus();
-                  setState(() => _selectedCandidate = candidate);
-                },
-          leading: _searchPicture(candidate),
-          title: Text(candidate.name, style: AppTypography.body3),
-          subtitle: Text(candidate.code, style: AppTypography.body6),
-          trailing: _selectedCandidate?.id == candidate.id
-              ? const Icon(Icons.check_circle)
-              : null,
-        ),
+      for (final candidate in _candidates) _candidateTile(candidate),
     ],
   ];
 
+  Widget _candidateTile(GenealogyCandidate candidate) {
+    final session = context.read<AuthBloc?>()?.state;
+    final owner = candidate.sameOwner && session is AuthSuccess
+        ? session.user
+        : null;
+    final ownerName =
+        (candidate.ownerName ??
+                owner?.name ??
+                (candidate.sameOwner ? widget.animal.ownerName : null))
+            ?.trim();
+    final email = _maskOwnerEmail(candidate.ownerEmail ?? owner?.email);
+    final selected = _selectedCandidate?.id == candidate.id;
+    return ListTile(
+      tileColor: AppColors.background,
+      selectedTileColor: AppColors.bgHielo,
+      selected: selected,
+      isThreeLine: email != null,
+      onTap: _writeStarted
+          ? null
+          : () {
+              _searchFocus.unfocus();
+              setState(() {
+                if (!selected) _intentId = _uuid.v4();
+                _selectedCandidate = candidate;
+              });
+            },
+      leading: _searchPicture(candidate),
+      title: Row(
+        children: [
+          Flexible(
+            child: Text(
+              candidate.name,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.body3,
+            ),
+          ),
+          if (ownerName != null && ownerName.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                ownerName,
+                overflow: TextOverflow.ellipsis,
+                style: AppTypography.body4.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      subtitle: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(candidate.code, style: AppTypography.body4Bold),
+          if (email != null)
+            Text(
+              email,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.body5.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+        ],
+      ),
+      trailing: selected ? const Icon(Icons.check_circle) : null,
+    );
+  }
+
+  String? _maskOwnerEmail(String? value) {
+    final parts = value?.trim().split('@');
+    if (parts == null ||
+        parts.length != 2 ||
+        parts.any((part) => part.isEmpty)) {
+      return null;
+    }
+    String mask(String part) {
+      if (part.endsWith('***')) return part;
+      final visible = part.length > 4 ? 4 : part.length - 1;
+      return '${part.substring(0, visible)}***';
+    }
+
+    return '${mask(parts.first)}@${mask(parts.last)}';
+  }
+
   List<Widget> _manualFields() {
-    final editable = !_writeStarted;
+    final editable = !_writeStarted && widget.editing == null;
     final fixedSex =
         widget.editing == null &&
         (widget.relationship == GenealogyRelationship.father ||
@@ -623,7 +693,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
                 top: 8,
                 right: 8,
                 child: AnimalPhotoEditButton(
-                  onTap: editable ? _editPhoto : null,
+                  onTap: !_saving ? _editPhoto : null,
                 ),
               ),
             ],

@@ -86,6 +86,9 @@ class GenealogyCandidate {
   final String code;
   final bool sameOwner;
   final String? profilePictureUrl;
+  final String? ownerName;
+  final String? ownerEmail;
+  final DateTime? birthDate;
 
   const GenealogyCandidate({
     required this.id,
@@ -93,6 +96,9 @@ class GenealogyCandidate {
     required this.code,
     required this.sameOwner,
     this.profilePictureUrl,
+    this.ownerName,
+    this.ownerEmail,
+    this.birthDate,
   });
 }
 
@@ -117,6 +123,22 @@ class GenealogyRequest {
   final String? linkId;
   final GenealogyFamilyInvitation? familyPartner;
   final GenealogyChildInvitation? familyChild;
+  final GenealogyApprovals? approvals;
+
+  bool get canDecide =>
+      incoming && status == 'PENDING' && (approvals?.canDecide ?? true);
+  bool get awaitingOtherApproval =>
+      status == 'PENDING' && approvals?.viewerDecision == 'ACCEPT';
+
+  String codeFor(String? animalId) {
+    final child = familyChild?.child;
+    if (animalId != null) {
+      if (child?.relativeAnimalId == animalId) return child?.code ?? '';
+      if (sourceAnimalId == animalId) return sourceCode;
+      if (targetAnimalId == animalId) return targetCode;
+    }
+    return incoming ? targetCode : sourceCode;
+  }
 
   const GenealogyRequest({
     required this.id,
@@ -137,8 +159,16 @@ class GenealogyRequest {
     this.linkId,
     this.familyPartner,
     this.familyChild,
+    this.approvals,
   });
 }
+
+typedef GenealogyApprovals = ({
+  int requiredCount,
+  int accepted,
+  bool canDecide,
+  String? viewerDecision,
+});
 
 typedef GenealogyFamilyInvitation = ({
   List<GenealogyRelative> children,
@@ -157,6 +187,8 @@ class PersistentGenealogyBranch {
   final GenealogyRelative root;
   final GenealogyRelative? partner;
   final GenealogyRelative? pendingPartner;
+  final bool allowsChildWrites;
+  final List<GenealogyRelative> pendingChildren;
   final List<GenealogyRelative> children;
   final bool partnershipEnded;
   final String? confirmedPartnerRequestId;
@@ -167,11 +199,20 @@ class PersistentGenealogyBranch {
     required this.root,
     this.partner,
     this.pendingPartner,
+    this.allowsChildWrites = false,
+    this.pendingChildren = const [],
     required this.children,
     required this.revision,
     this.partnershipEnded = false,
     this.confirmedPartnerRequestId,
   });
+}
+
+class GenealogyBranchReadFailure implements Exception {
+  final List<PersistentGenealogyBranch> branches;
+  final Object cause;
+
+  const GenealogyBranchReadFailure(this.branches, this.cause);
 }
 
 typedef ConnectedGenealogy = ({
@@ -230,8 +271,18 @@ enum GenealogyWriteFailure implements Exception {
   rejected,
 }
 
+enum GenealogySection {
+  manualRelatives,
+  registeredLinks,
+  familyBranches,
+  outgoingRequests,
+}
+
+typedef GenealogyReadError =
+    void Function(String animalId, GenealogySection section);
+
 abstract interface class AnimalGenealogyRepository {
-  GenealogyTreeReader beginTreeRead();
+  GenealogyTreeReader beginTreeRead({GenealogyReadError? onError});
   Future<List<GenealogyRelative>> tree(String animalId, {String? periodId});
   Future<List<PersistentGenealogyBranch>> familyBranches(
     String animalId, {
@@ -267,6 +318,8 @@ abstract interface class AnimalGenealogyRepository {
     String intentId, {
     String? branchId,
     String? partnerAnimalId,
+    bool associateConfirmed = false,
+    bool linkExistingChild = false,
   });
   Future<Set<String>> confirmedChildIds(String animalId);
   Future<GenealogyCandidate?> findAnimal(String animalId, String code);
@@ -279,11 +332,6 @@ abstract interface class AnimalGenealogyRepository {
     ManualGenealogyRelative relative,
     String intentId,
   );
-  Future<void> updateManual(
-    String animalId,
-    String relativeId,
-    ManualGenealogyRelative relative,
-  );
   Future<String> uploadPhoto(
     String animalId,
     String relativeId,
@@ -291,12 +339,6 @@ abstract interface class AnimalGenealogyRepository {
     String intentId, {
     String? photoRevision,
   });
-  Future<GenealogyRelative> registeredDetails(String animalId, String linkId);
-  Future<void> assignChildFamily(
-    String animalId,
-    String childId,
-    String familyPartnerId,
-  );
   Future<void> unlink(
     String animalId,
     String relativeAnimalId,
@@ -314,5 +356,5 @@ abstract interface class AnimalGenealogyRepository {
   Future<void> cancel(String requestId);
   Future<GenealogyRequest> request(String requestId);
   Future<List<GenealogyRequest>> requests({required bool incoming});
-  Future<void> decide(String requestId, {required bool accept});
+  Future<GenealogyRequest> decide(String requestId, {required bool accept});
 }

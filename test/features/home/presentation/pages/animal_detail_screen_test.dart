@@ -33,7 +33,7 @@ class _MockGenealogyRepository extends Mock
   }
 
   @override
-  GenealogyTreeReader beginTreeRead() =>
+  GenealogyTreeReader beginTreeRead({GenealogyReadError? onError}) =>
       (animalId, {periodId, registeredOnly = false}) =>
           tree(animalId, periodId: periodId);
 }

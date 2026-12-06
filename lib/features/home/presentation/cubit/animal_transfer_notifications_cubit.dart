@@ -232,12 +232,13 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     }
   }
 
-  Future<void> markRead(String id) async {
-    if (!_markingRead.add(id)) return;
+  Future<DateTime?> markRead(String id) async {
+    if (!_markingRead.add(id)) return null;
     final generation = _generation;
+    final session = _sessionGeneration;
     try {
       final readAt = await repository.markNotificationRead(id);
-      if (isClosed || generation != _generation) return;
+      if (isClosed || generation != _generation) return null;
       emit(
         TransferNotificationsState(
           items: state.items
@@ -273,6 +274,7 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
           );
         }
       }
+      return readAt;
     } catch (error) {
       if (!isClosed && generation == _generation) {
         emit(
@@ -284,8 +286,9 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
           ),
         );
       }
+      return null;
     } finally {
-      if (generation == _generation) _markingRead.remove(id);
+      if (session == _sessionGeneration) _markingRead.remove(id);
     }
   }
 
