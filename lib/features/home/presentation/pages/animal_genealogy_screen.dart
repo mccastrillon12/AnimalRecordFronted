@@ -5,12 +5,15 @@ import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/utils/animal_image_url.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/entities/genealogy_family_branch.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_state.dart';
 import 'package:animal_record/features/home/presentation/utils/animal_family_label.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_picture.dart';
@@ -141,6 +144,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
   bool _busy = false;
 
   AnimalModel get _animal => widget.animal;
+
   String? get _periodId =>
       _animal.isHistorical ? _animal.ownershipHistory?.periodId : null;
   bool get _editable {
@@ -1745,10 +1749,11 @@ class _AnimalTreeState extends State<_AnimalTree> {
       }
     }
 
-    final deathDate =
-        DateTime.tryParse(owned?.deathDate ?? '') ??
-        candidate?.deathDate ??
-        relative.deathDate;
+    final deathDate = owned != null
+        ? StringFormatters.parseCivilDate(owned.deathDate)
+        : candidate?.isAlive != null
+        ? candidate?.deathDate
+        : candidate?.deathDate ?? relative.deathDate;
     return (
       animal: owned,
       sameOwner: owned != null ? true : candidate?.sameOwner,
@@ -1760,6 +1765,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
                 relative.birthDate,
       deathDate: deathDate,
       isAlive:
+          (owned?.deactivationReason == 'Fallecimiento del paciente'
+              ? false
+              : null) ??
           candidate?.isAlive ??
           relative.isAlive ??
           (deathDate != null ||
@@ -1968,7 +1976,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
   @override
   Widget build(BuildContext context) {
     context.watch<AuthBloc?>();
-    return GenealogyPageLayout(
+    final layout = GenealogyPageLayout(
       title: 'Genealogía',
       scrollBody: false,
       showHeaderShadow: true,
@@ -2033,6 +2041,14 @@ class _AnimalTreeState extends State<_AnimalTree> {
           );
         },
       ),
+    );
+    final cubit = context.read<AnimalCubit?>();
+    if (cubit == null || _animal.isHistorical) return layout;
+    return BlocListener<AnimalCubit, AnimalState>(
+      bloc: cubit,
+      listenWhen: (_, state) => state is AnimalUpdated,
+      listener: (_, _) => _refresh(),
+      child: layout,
     );
   }
 
@@ -2167,6 +2183,12 @@ class _AnimalTreeState extends State<_AnimalTree> {
               ? 'Confirmación pendiente'
               : '(${_birthDate(date)})\nConfirmación pendiente';
         }
+        if (item?.isManual == false &&
+            (preview?.isAlive ?? item?.isAlive) == false) {
+          return date == null
+              ? 'Fallecido'
+              : '(${_birthDate(date)})\nFallecido';
+        }
         if (date != null) return '(${_birthDate(date)})';
         final age = _approximateAge(item, profile);
         return age == null ? null : '($age aprox.)';
@@ -2190,8 +2212,8 @@ class _AnimalTreeState extends State<_AnimalTree> {
                   _newSlotBranch == _Branch.partner);
       circleClearances.add(clearance.inflate(1));
       final extraCaptionLine =
-          item?.pending == true &&
-          (loadProfile || caption?.contains('\n') == true);
+          caption?.contains('\n') == true ||
+          (item?.pending == true && loadProfile);
       if (item != null) {
         labelClearances.add(
           Rect.fromLTRB(

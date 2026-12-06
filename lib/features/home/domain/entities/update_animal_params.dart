@@ -76,6 +76,9 @@ class UpdateAnimalParams extends Equatable {
   });
 
   Map<String, dynamic> toJson() {
+    if (isActive == false && deactivationReason != null) {
+      return {'isActive': false, 'deactivationReason': deactivationReason};
+    }
     return {
       'id': id,
       'name': StringFormatters.formatName(name),
@@ -123,7 +126,6 @@ class UpdateAnimalParams extends Equatable {
       if (isActive != null) 'isActive': isActive,
       if (deactivationReason != null && deactivationReason!.isNotEmpty)
         'deactivationReason': deactivationReason,
-      if (deathDate != null || clearDeathDate) 'deathDate': deathDate,
     };
   }
 

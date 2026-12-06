@@ -180,7 +180,11 @@ GenealogyRelative _branchRelative(
     familyBranchId: member.familyBranchId,
     parentIds: member.parentIds,
     birthDate: details?.birthDate ?? member.birthDate,
-    deathDate: details?.deathDate ?? member.deathDate,
+    deathDate: details?.isAlive != null
+        ? details!.deathDate
+        : member.isAlive != null
+        ? member.deathDate
+        : details?.deathDate ?? member.deathDate,
     sex: details?.sex ?? member.sex,
     isAlive: details?.isAlive ?? member.isAlive,
     photoRevision: details?.photoRevision ?? member.photoRevision,

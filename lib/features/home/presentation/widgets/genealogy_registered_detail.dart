@@ -52,8 +52,6 @@ class GenealogyRegisteredDetail extends StatelessWidget {
               ),
             ],
           )
-        : death == null && animal.isAlive == false
-        ? Text('Fallecido/a', style: AppTypography.body6)
         : null;
 
     return GenealogyPageLayout(

@@ -4,6 +4,7 @@ import 'package:animal_record/core/network/api_client.dart';
 import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/services/media_file_service.dart';
 import 'package:animal_record/core/utils/animal_image_url.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:dio/dio.dart';
 
@@ -37,6 +38,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     String path, {
     Map<String, String> query = const {},
     void Function(Object, StackTrace)? onError,
+    void Function(Map<String, dynamic>)? onPage,
   }) async {
     final items = <Map<String, dynamic>>[];
     final seenCursors = <String>{};
@@ -48,6 +50,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
           queryParameters: {...query, if (cursor != null) 'cursor': cursor},
         );
         final data = response.data!;
+        onPage?.call(data);
         items.addAll((data['items'] as List).cast<Map<String, dynamic>>());
         cursor = data['nextCursor'] as String?;
         if (cursor != null && !seenCursors.add(cursor)) {
@@ -194,32 +197,47 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   GenealogyRelative _registeredLink(
     Map<String, dynamic> item, {
     bool readOnly = false,
-  }) => GenealogyRelative(
-    id: item['id'] as String,
-    relativeAnimalId:
+    Map<String, dynamic>? connectedAnimal,
+    String? connectedId,
+  }) {
+    final animal = item['animal'] as Map? ?? item;
+    final id =
         item['relativeAnimalId'] as String? ??
-        (item['animal'] as Map?)?['id'] as String?,
-    name:
-        (item['animal'] as Map?)?['name'] as String? ??
-        (item['animal'] as Map?)?['code'] as String? ??
-        'Animal registrado',
-    relationship: GenealogyRelationship.parse(item['relationship']),
-    code: (item['animal'] as Map?)?['code'] as String?,
-    createdAt: DateTime.tryParse(item['createdAt'] as String? ?? ''),
-    familyPartner: _familyPartner(item),
-    familyPartnerId: item['familyPartnerId'] as String?,
-    familyBranchId: item['familyBranchId'] as String?,
-    readOnly: readOnly,
-    birthDate: _registeredBirthDate(item['animal'] as Map?),
-    approximateAgeMinMonths:
-        (item['animal'] as Map?)?['approximateAgeMinMonths'] as int?,
-    approximateAgeMaxMonths:
-        (item['animal'] as Map?)?['approximateAgeMaxMonths'] as int?,
-    profilePictureUrl: validAnimalImageUrl(
-      (item['animal'] as Map?)?['profilePictureUrl'] as String?,
-      allowInsecureHttp: false,
-    ),
-  );
+        (animal['animalId'] ?? (item['animal'] == null ? null : animal['id']))
+            as String?;
+    final details = {
+      ...animal,
+      if (id == connectedId && connectedAnimal != null) ...connectedAnimal,
+    };
+    return GenealogyRelative(
+      id: item['id'] as String,
+      relativeAnimalId: id,
+      name:
+          (item['animal'] as Map?)?['name'] as String? ??
+          (item['animal'] as Map?)?['code'] as String? ??
+          'Animal registrado',
+      relationship: GenealogyRelationship.parse(item['relationship']),
+      code: (item['animal'] as Map?)?['code'] as String?,
+      createdAt: DateTime.tryParse(item['createdAt'] as String? ?? ''),
+      familyPartner: _familyPartner(item),
+      familyPartnerId: item['familyPartnerId'] as String?,
+      familyBranchId: item['familyBranchId'] as String?,
+      readOnly: readOnly,
+      birthDate: _registeredBirthDate(details),
+      deathDate: StringFormatters.parseCivilDate(
+        details['deathDate'] as String?,
+      ),
+      isAlive: details['isAlive'] as bool?,
+      approximateAgeMinMonths:
+          (item['animal'] as Map?)?['approximateAgeMinMonths'] as int?,
+      approximateAgeMaxMonths:
+          (item['animal'] as Map?)?['approximateAgeMaxMonths'] as int?,
+      profilePictureUrl: validAnimalImageUrl(
+        (item['animal'] as Map?)?['profilePictureUrl'] as String?,
+        allowInsecureHttp: false,
+      ),
+    );
+  }
 
   GenealogyRelative _pendingLink(Map<String, dynamic> item) =>
       GenealogyRelative(
@@ -249,13 +267,21 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     String? requestId,
     bool pending = false,
     bool readOnly = false,
+    Map<String, dynamic>? connectedAnimal,
+    String? connectedId,
   }) {
-    final details = item['details'] as Map? ?? item;
     final id =
         item['id'] as String? ??
         item['animalId'] as String? ??
         item['candidateAnimalId'] as String?;
     final manual = item['type'] == 'MANUAL';
+    final details = {
+      ...item,
+      ...?item['animal'] as Map?,
+      ...?item['details'] as Map?,
+      if (!manual && id == connectedId && connectedAnimal != null)
+        ...connectedAnimal,
+    };
     return GenealogyRelative(
       id: requestId ?? id ?? (throw const FormatException('Missing member ID')),
       relativeAnimalId: manual ? null : id,
@@ -272,7 +298,9 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       parentIds: (item['parentIds'] as List?)?.cast<String>(),
       familyBranchId: branchId,
       birthDate: _registeredBirthDate(details),
-      deathDate: DateTime.tryParse(details['deathDate'] as String? ?? ''),
+      deathDate: StringFormatters.parseCivilDate(
+        details['deathDate'] as String?,
+      ),
       sex: details['sex'] as String?,
       isAlive: details['isAlive'] as bool?,
       photoRevision: details['photoRevision']?.toString(),
@@ -287,6 +315,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     Map<String, dynamic> item, {
     bool readOnly = false,
     List<GenealogyRelative> pendingChildren = const [],
+    Map<String, dynamic>? connectedAnimal,
+    String? connectedId,
   }) {
     final id = item['id'] as String;
     final pending = item['pendingPartner'] as Map<String, dynamic>?;
@@ -301,6 +331,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         GenealogyRelationship.partner,
         branchId: id,
         readOnly: readOnly,
+        connectedAnimal: connectedAnimal,
+        connectedId: connectedId,
       ),
       partner: partner != null
           ? _member(
@@ -308,6 +340,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
               GenealogyRelationship.partner,
               branchId: id,
               readOnly: readOnly,
+              connectedAnimal: connectedAnimal,
+              connectedId: connectedId,
             )
           : null,
       pendingPartner: pending == null
@@ -332,6 +366,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
               GenealogyRelationship.child,
               branchId: id,
               readOnly: readOnly,
+              connectedAnimal: connectedAnimal,
+              connectedId: connectedId,
             ),
           )
           .toList(),
@@ -429,9 +465,15 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     }
     final path =
         '${_base(rootId)}/connected/${Uri.encodeComponent(relativeId)}';
+    Map<String, dynamic>? profile;
     Future<List<Map<String, dynamic>>> section(String name) => _list(
       path,
       query: {'section': name, if (via.isNotEmpty) 'via': via.join(',')},
+      onPage: (data) {
+        if (data['animal'] case final Map<String, dynamic> animal) {
+          profile = animal;
+        }
+      },
     );
     final sections = await Future.wait([
       section('manual-relatives'),
@@ -442,9 +484,23 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       relatives: [
         for (final item in sections[0])
           _manual(item, relativeId, readOnly: true),
-        for (final item in sections[1]) _registeredLink(item, readOnly: true),
+        for (final item in sections[1])
+          _registeredLink(
+            item,
+            readOnly: true,
+            connectedAnimal: profile,
+            connectedId: relativeId,
+          ),
       ],
-      branches: [for (final item in sections[2]) _branch(item, readOnly: true)],
+      branches: [
+        for (final item in sections[2])
+          _branch(
+            item,
+            readOnly: true,
+            connectedAnimal: profile,
+            connectedId: relativeId,
+          ),
+      ],
     );
   }
 
@@ -497,7 +553,9 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         ownerEmail: item['ownerEmail'] as String?,
         birthDate: _registeredBirthDate(item),
         isAlive: item['isAlive'] as bool?,
-        deathDate: DateTime.tryParse(item['deathDate'] as String? ?? ''),
+        deathDate: StringFormatters.parseCivilDate(
+          item['deathDate'] as String?,
+        ),
         profilePictureUrl: validAnimalImageUrl(
           item['profilePictureUrl'] as String?,
           allowInsecureHttp: false,

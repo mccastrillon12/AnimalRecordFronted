@@ -2,6 +2,7 @@ import 'package:animal_record/features/home/domain/usecases/animal_history_useca
 import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:animal_record/core/errors/failure.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
 import 'package:animal_record/features/home/domain/entities/create_animal_params.dart';
 import 'package:animal_record/features/home/domain/entities/update_animal_params.dart';
@@ -201,6 +202,40 @@ class AnimalCubit extends Cubit<AnimalState> {
               .toList();
           emit(AnimalUpdated(updatedAnimal, allAnimals: _animals));
         }
+      },
+    );
+  }
+
+  Future<Failure?> inactivateAnimal(UpdateAnimalParams params) async {
+    if (!_allowWrite(params.id)) {
+      return const ServerFailure('El animal es de solo lectura.');
+    }
+    final generation = _ownerLoadGeneration;
+    final result = await updateAnimalUseCase(params);
+    if (isClosed || generation != _ownerLoadGeneration) {
+      return const ServerFailure('La sesión cambió. Vuelve a abrir la ficha.');
+    }
+    return result.fold(
+      (failure) async {
+        if (failure is ServerFailure && failure.statusCode == 409) {
+          await loadAnimalDetails(params.id);
+        }
+        return failure;
+      },
+      (saved) async {
+        final cached = _animals
+            .where((animal) => animal.id == saved.id && !animal.isHistorical)
+            .firstOrNull;
+        final updated = cached == null
+            ? saved
+            : saved.withOwnershipAccessFrom(cached);
+        _animals = [
+          for (final animal in _animals)
+            if (identical(animal, cached)) updated else animal,
+          if (cached == null) updated,
+        ];
+        emit(AnimalUpdated(updated, allAnimals: _animals));
+        return null;
       },
     );
   }

@@ -22,7 +22,7 @@ import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/features/auth/presentation/widgets/id_selector.dart';
 import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
-import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
+import 'package:animal_record/core/errors/failure.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_photo_edit.dart';
 
 class AnimalInfoScreen extends StatefulWidget {
@@ -656,9 +656,9 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
     var enteredIdNumber = '';
     String? ccError;
     String? reasonError;
-    DateTime? deathDate;
-    String? dateError;
-    var clearDeathDate = false;
+    var saving = false;
+    String? saveError;
+    final cubit = context.read<AnimalCubit>();
 
     const deathReason = 'Fallecimiento del paciente';
     const deactivationReasons = [
@@ -671,117 +671,112 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
     showDialog<void>(
       context: context,
       builder: (_) => StatefulBuilder(
-        builder: (_, setDialogState) => ConfirmDialog(
-          title: '¿Inactivar historia clínica?',
-          richDescription: const TextSpan(
-            children: [
-              TextSpan(
-                text:
-                    'Al inactivar la historia, no podrás agregar más datos ni realizar más consultas. Esta acción no se puede deshacer, por ende, ',
-              ),
-              TextSpan(
-                text:
-                    'necesitas solicitarle al propietario su número de identificación para validar la acción.',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AppDropdown<String>(
-                label: 'Seleccionar el motivo para continuar:',
-                hint: 'Seleccionar',
-                value: selectedReason,
-                items: deactivationReasons,
-                itemAsString: (reason) => reason,
-                onChanged: (value) {
-                  setDialogState(() {
-                    selectedReason = value;
-                    reasonError = null;
-                  });
-                },
-                errorText: reasonError,
-                isInline: true,
-              ),
-              if (selectedReason == deathReason) ...[
-                const SizedBox(height: 16),
-                CustomDateField(
-                  label: 'Fecha de fallecimiento (opcional)',
-                  value: deathDate,
-                  onChanged: (date) => setDialogState(() {
-                    deathDate = date;
-                    clearDeathDate = false;
-                    dateError = null;
-                  }),
+        builder: (dialogContext, setDialogState) => PopScope(
+          canPop: !saving,
+          child: ConfirmDialog(
+            title: '¿Inactivar historia clínica?',
+            richDescription: const TextSpan(
+              children: [
+                TextSpan(
+                  text:
+                      'Al inactivar la historia, no podrás agregar más datos ni realizar más consultas. Esta acción no se puede deshacer, por ende, ',
                 ),
-                if (dateError != null)
-                  Text(dateError!, style: TextStyle(color: AppColors.error)),
-                if (deathDate != null)
-                  TextButton(
-                    onPressed: () => setDialogState(() {
-                      deathDate = null;
-                      clearDeathDate = true;
-                      dateError = null;
-                    }),
-                    child: const Text('Quitar fecha'),
+                TextSpan(
+                  text:
+                      'necesitas solicitarle al propietario su número de identificación para validar la acción.',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppDropdown<String>(
+                  label: 'Seleccionar el motivo para continuar:',
+                  hint: 'Seleccionar',
+                  value: selectedReason,
+                  enabled: !saving,
+                  items: deactivationReasons,
+                  itemAsString: (reason) => reason,
+                  onChanged: (value) {
+                    setDialogState(() {
+                      selectedReason = value;
+                      reasonError = null;
+                    });
+                  },
+                  errorText: reasonError,
+                  isInline: true,
+                ),
+                const SizedBox(height: 16),
+                IdSelector(
+                  customLabel: 'Identificación del propietario',
+                  initialIdType: ownerIdType,
+                  idTypeEnabled: false,
+                  hintText: 'Número de documento',
+                  errorText: ccError,
+                  onChanged: (value) {
+                    enteredIdNumber = value;
+                    if (ccError != null) {
+                      setDialogState(() => ccError = null);
+                    }
+                  },
+                ),
+                const SizedBox(height: 8),
+                if (saveError != null)
+                  Text(
+                    saveError!,
+                    style: AppTypography.body6.copyWith(color: AppColors.error),
                   ),
               ],
-              const SizedBox(height: 16),
-              IdSelector(
-                customLabel: 'Identificación del propietario',
-                initialIdType: ownerIdType,
-                idTypeEnabled: false,
-                hintText: 'Número de documento',
-                errorText: ccError,
-                onChanged: (value) {
-                  enteredIdNumber = value;
-                  if (ccError != null) {
-                    setDialogState(() => ccError = null);
-                  }
-                },
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-          confirmLabel: 'Inactivar',
-          validateBeforeConfirm: () {
-            setDialogState(() {
-              reasonError = selectedReason == null
-                  ? 'Seleccione un motivo.'
-                  : null;
-              ccError = enteredIdNumber.trim() != ownerIdNumber
-                  ? 'El número no coincide con el propietario.'
-                  : null;
-              final birth = _birthDate;
-              final death = deathDate;
-              dateError =
-                  selectedReason == deathReason &&
-                      !_unknownExactDate &&
-                      birth != null &&
-                      death != null &&
-                      death.isBefore(DateUtils.dateOnly(birth))
-                  ? 'La fecha de fallecimiento debe ser igual o posterior al nacimiento.'
-                  : null;
-            });
-            return reasonError == null && ccError == null && dateError == null;
-          },
-          onConfirm: () => _inactivateAnimal(
-            selectedReason!,
-            deathDate: selectedReason == deathReason ? deathDate : null,
-            clearDeathDate: selectedReason == deathReason && clearDeathDate,
+            ),
+            confirmLabel: 'Inactivar',
+            closeOnConfirm: false,
+            isConfirmEnabled: !saving,
+            isDismissEnabled: !saving,
+            validateBeforeConfirm: () {
+              if (saving) return false;
+              setDialogState(() {
+                reasonError = selectedReason == null
+                    ? 'Seleccione un motivo.'
+                    : null;
+                ccError = enteredIdNumber.trim() != ownerIdNumber
+                    ? 'El número no coincide con el propietario.'
+                    : null;
+              });
+              return reasonError == null && ccError == null;
+            },
+            onConfirm: () async {
+              setDialogState(() {
+                saving = true;
+                saveError = null;
+              });
+              final failure = await _inactivateAnimal(selectedReason!, cubit);
+              if (!dialogContext.mounted) return;
+              if (failure == null) {
+                Navigator.of(dialogContext).pop();
+                return;
+              }
+              setDialogState(() {
+                saving = false;
+                saveError =
+                    failure is ServerFailure && failure.statusCode == 409
+                    ? 'La ficha cambió y se ha actualizado. Revisa los datos antes de volver a confirmar.'
+                    : failure.message;
+              });
+            },
           ),
         ),
       ),
     );
   }
 
-  void _inactivateAnimal(
-    String deactivationReason, {
-    DateTime? deathDate,
-    bool clearDeathDate = false,
-  }) {
-    if (!_currentAnimal.canWrite) return;
+  Future<Failure?> _inactivateAnimal(
+    String deactivationReason,
+    AnimalCubit cubit,
+  ) async {
+    if (!_currentAnimal.canWrite) {
+      return const ServerFailure('El animal es de solo lectura.');
+    }
     setState(() {
       _isInactivating = true;
     });
@@ -853,11 +848,11 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
       approximateAgeMaxMonths: _unknownExactDate ? _approxMax : null,
       isActive: false,
       deactivationReason: deactivationReason,
-      deathDate: deathDate?.toIso8601String().split('T').first,
-      clearDeathDate: clearDeathDate,
     );
 
-    context.read<AnimalCubit>().updateAnimal(params);
+    final failure = await cubit.inactivateAnimal(params);
+    if (failure != null && mounted) setState(() => _isInactivating = false);
+    return failure;
   }
 
   @override
@@ -986,6 +981,10 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
                 freshModel.transferStatus != _currentAnimal.transferStatus ||
                 freshModel.readOnly != _currentAnimal.readOnly ||
                 freshModel.updatedAt != _currentAnimal.updatedAt ||
+                freshModel.isActive != _currentAnimal.isActive ||
+                freshModel.deathDate != _currentAnimal.deathDate ||
+                freshModel.deactivationReason !=
+                    _currentAnimal.deactivationReason ||
                 freshModel.ownerName != _currentAnimal.ownerName ||
                 freshModel.name != _currentAnimal.name ||
                 freshModel.imageUrl != _currentAnimal.imageUrl ||

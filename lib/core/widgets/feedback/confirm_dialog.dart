@@ -18,6 +18,8 @@ class ConfirmDialog extends StatelessWidget {
   final VoidCallback? onCancel;
   final VoidCallback? onClose;
   final bool showCloseButton;
+  final bool closeOnConfirm;
+  final bool isDismissEnabled;
   final double width;
 
   const ConfirmDialog({
@@ -37,6 +39,8 @@ class ConfirmDialog extends StatelessWidget {
     this.onCancel,
     this.onClose,
     this.showCloseButton = true,
+    this.closeOnConfirm = true,
+    this.isDismissEnabled = true,
     this.width = 347,
   });
 
@@ -105,10 +109,12 @@ class ConfirmDialog extends StatelessWidget {
                     children: [
                       Expanded(
                         child: TextButton(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-                            onCancel?.call();
-                          },
+                          onPressed: !isDismissEnabled
+                              ? null
+                              : () {
+                                  Navigator.of(context).pop();
+                                  onCancel?.call();
+                                },
                           style: TextButton.styleFrom(
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(6),
@@ -132,7 +138,9 @@ class ConfirmDialog extends StatelessWidget {
                                   if (validateBeforeConfirm?.call() == false) {
                                     return;
                                   }
-                                  Navigator.of(context).pop();
+                                  if (closeOnConfirm) {
+                                    Navigator.of(context).pop();
+                                  }
                                   onConfirm();
                                 }
                               : null,
@@ -176,7 +184,9 @@ class ConfirmDialog extends StatelessWidget {
               right: 16,
               child: IconButton(
                 icon: const Icon(Icons.close, color: AppColors.greyIconos),
-                onPressed: onClose ?? () => Navigator.of(context).pop(),
+                onPressed: !isDismissEnabled
+                    ? null
+                    : onClose ?? () => Navigator.of(context).pop(),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
               ),

@@ -1,4 +1,14 @@
 class StringFormatters {
+  static DateTime? parseCivilDate(String? value) {
+    if (value == null || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
+      return null;
+    }
+    final date = DateTime.tryParse(value);
+    return date != null && date.toIso8601String().substring(0, 10) == value
+        ? date
+        : null;
+  }
+
   static int ageInYears(DateTime birth, DateTime reference) {
     final birthdayPassed =
         reference.month > birth.month ||
