@@ -895,6 +895,27 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   }
 
   @override
+  Future<void> removeBranchMember(
+    String animalId,
+    String branchId,
+    String memberId,
+    GenealogyRelationship relationship,
+    String intentId,
+  ) async {
+    await _write(
+      _api.delete<dynamic>(
+        '${_branchPath(animalId, branchId)}/members/${Uri.encodeComponent(memberId)}',
+        queryParameters: {
+          'relationship': relationship.isParent
+              ? 'PARENT'
+              : relationship.apiValue,
+        },
+        options: Options(headers: {'Idempotency-Key': intentId}),
+      ),
+    );
+  }
+
+  @override
   Future<void> deleteManualRelative(String animalId, String relativeId) async {
     await _write(
       _api.delete<dynamic>(

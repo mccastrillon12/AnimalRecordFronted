@@ -151,6 +151,7 @@ String genealogyMemberId(GenealogyRelative member) =>
 GenealogyRelative _branchRelative(
   GenealogyRelative member,
   List<GenealogyRelative> relatives, {
+  required String branchId,
   GenealogyRelationship? relationship,
   bool readOnly = false,
 }) {
@@ -177,7 +178,7 @@ GenealogyRelative _branchRelative(
     readOnly: member.readOnly || readOnly,
     pending: member.pending,
     treeAnimalId: member.treeAnimalId ?? details?.treeAnimalId,
-    familyBranchId: member.familyBranchId,
+    familyBranchId: branchId,
     parentIds: member.parentIds,
     birthDate: details?.birthDate ?? member.birthDate,
     deathDate: details?.isAlive != null
@@ -251,6 +252,7 @@ projectGenealogyBranches(
           _branchRelative(
             child,
             tree,
+            branchId: branch.id,
             readOnly:
                 pending ||
                 (child.parentIds != null && !child.parentIds!.contains(rootId)),
@@ -259,7 +261,7 @@ projectGenealogyBranches(
           if (!branch.children.any(
             (member) => genealogyMemberId(member) == genealogyMemberId(child),
           ))
-            _branchRelative(child, tree),
+            _branchRelative(child, tree, branchId: branch.id),
       ];
       for (final child in children) {
         represented.add((
@@ -305,6 +307,7 @@ projectGenealogyBranches(
             : _branchRelative(
                 shownPartner,
                 tree,
+                branchId: branch.id,
                 readOnly: pending && outgoingPartner == null,
               ),
         previousPartner: false,
@@ -332,6 +335,7 @@ projectGenealogyBranches(
           _branchRelative(
             parent,
             tree,
+            branchId: branch.id,
             relationship: GenealogyRelationship.parent,
             readOnly: branch.pendingPartner != null,
           ),
@@ -348,6 +352,7 @@ projectGenealogyBranches(
           _branchRelative(
             candidate,
             tree,
+            branchId: branch.id,
             relationship: GenealogyRelationship.parent,
           ),
         );

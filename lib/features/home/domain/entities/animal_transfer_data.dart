@@ -235,6 +235,7 @@ class NotificationItem extends Equatable {
   static const transferReceived = 'ANIMAL_TRANSFER_RECEIVED';
   static const genealogyReceived = 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
   static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
+  static const genealogyLinkRemoved = 'ANIMAL_GENEALOGY_LINK_REMOVED';
   static const recipientMixedResult = 'ANIMAL_TRANSFER_RECIPIENT_MIXED_RESULT';
 
   bool get changesOwnedAnimals => switch (type) {
@@ -248,6 +249,7 @@ class NotificationItem extends Equatable {
   final String id;
   final String transferId;
   final String? genealogyRequestId;
+  final String? genealogyRemovalActorName;
   final String? animalId;
   final String title;
   final String text;
@@ -272,6 +274,7 @@ class NotificationItem extends Equatable {
     required this.id,
     required this.transferId,
     this.genealogyRequestId,
+    this.genealogyRemovalActorName,
     this.animalId,
     required this.title,
     required this.text,
@@ -285,6 +288,7 @@ class NotificationItem extends Equatable {
     id: id,
     transferId: transferId,
     genealogyRequestId: genealogyRequestId,
+    genealogyRemovalActorName: genealogyRemovalActorName,
     animalId: animalId,
     title: title,
     text: text,
@@ -299,6 +303,7 @@ class NotificationItem extends Equatable {
     id,
     transferId,
     genealogyRequestId,
+    genealogyRemovalActorName,
     animalId,
     title,
     text,

@@ -50,6 +50,71 @@ class _GenealogyRepository extends Mock implements AnimalGenealogyRepository {
 class _GetAnimal extends Mock implements GetAnimalByIdUseCase {}
 
 void main() {
+  testWidgets('marca el aviso de eliminación como leído sin navegar', (
+    tester,
+  ) async {
+    final auth = _AuthBloc();
+    final repository = _Repository();
+    final loadAnimal = _GetAnimal();
+    di.sl.registerSingleton<GetAnimalByIdUseCase>(loadAnimal);
+    addTearDown(() => di.sl.unregister<GetAnimalByIdUseCase>());
+    const item = NotificationItem(
+      id: 'removal',
+      transferId: '',
+      animalId: 'thor',
+      title: '',
+      text: '',
+      genealogyRemovalActorName: 'María Ruiz',
+      type: NotificationItem.genealogyLinkRemoved,
+    );
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    when(
+      () => repository.listNotifications(),
+    ).thenAnswer((_) async => const TransferPage([item], null));
+    when(() => repository.unreadNotificationCount()).thenAnswer((_) async => 1);
+    when(
+      () => repository.markNotificationRead(item.id),
+    ).thenAnswer((_) async => DateTime(2026));
+    when(() => loadAnimal('thor')).thenAnswer(
+      (_) async => const Right(
+        AnimalEntity(
+          id: 'thor',
+          name: 'Thor',
+          species: 'CAT',
+          breed: '',
+          sex: '',
+          reproductiveStatus: '',
+          hasChip: false,
+          isAssociationMember: false,
+          temperament: [],
+          diagnosis: [],
+          ownerId: '',
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: auth,
+        child: MaterialApp(
+          home: AnimalTransferNotificationsScreen(repository: repository),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final message = find.textContaining(
+      'María Ruiz eliminó',
+      findRichText: true,
+    );
+    expect(message, findsOneWidget);
+    expect(find.text('Confirmar'), findsNothing);
+    await tester.tap(message);
+    await tester.pumpAndSettle();
+    expect(message, findsOneWidget);
+    expect(find.byType(AnimalGenealogyScreen), findsNothing);
+    verify(() => repository.markNotificationRead(item.id)).called(1);
+  });
+
   testWidgets('muestra carga y reutiliza el aviso de genealogía al reabrir', (
     tester,
   ) async {

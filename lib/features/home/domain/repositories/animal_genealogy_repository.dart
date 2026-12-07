@@ -406,6 +406,14 @@ abstract interface class AnimalGenealogyRepository {
     GenealogyRelationship relationship,
   );
   Future<void> deleteManualRelative(String animalId, String relativeId);
+
+  Future<void> removeBranchMember(
+    String animalId,
+    String branchId,
+    String memberId,
+    GenealogyRelationship relationship,
+    String intentId,
+  );
   Future<String?> photo(String animalId, String relativeId, {String? periodId});
   Future<void> link(
     String animalId,

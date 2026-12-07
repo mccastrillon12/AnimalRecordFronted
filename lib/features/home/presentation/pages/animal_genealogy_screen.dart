@@ -133,6 +133,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
   final _renewedPhotos = <String>{};
   final _replacingPartners = <String>{};
   final _associationIntents = <(String?, String), String>{};
+  final _removalIntents = <(String, String, GenealogyRelationship), String>{};
   Set<String> _ownedParents = const {};
   List<PersistentGenealogyBranch> _savedBranches = const [];
   List<GenealogyRelative> _lastRelatives = const [];
@@ -1658,8 +1659,19 @@ class _AnimalTreeState extends State<_AnimalTree> {
   }
 
   Future<void> _unlink(GenealogyRelative relative, {String? animalId}) async {
-    if (!_editable || relative.readOnly) return;
+    if (!_editable || relative.readOnly || _busy) return;
     final manual = relative.isManual;
+    final branchId = relative.familyBranchId;
+    final role = relative.relationship.isParent
+        ? GenealogyRelationship.parent
+        : relative.relationship;
+    final memberId = manual ? relative.id : relative.relativeAnimalId;
+    final removal =
+        branchId != null &&
+            memberId != null &&
+            role != GenealogyRelationship.sibling
+        ? (branchId, memberId, role)
+        : null;
     const label = 'Eliminar';
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1683,10 +1695,24 @@ class _AnimalTreeState extends State<_AnimalTree> {
         ],
       ),
     );
-    if (!mounted || confirmed != true) return;
+    if (!mounted || confirmed != true || !_editable || _busy) return;
     setState(() => _busy = true);
     try {
-      if (manual) {
+      if (removal != null) {
+        final (branchId, memberId, role) = removal;
+        await widget.repository.removeBranchMember(
+          _animal.id,
+          branchId,
+          memberId,
+          role,
+          _removalIntents.putIfAbsent(removal, const Uuid().v4),
+        );
+        _removalIntents.remove(removal);
+        if (role == GenealogyRelationship.partner) {
+          _familyDrafts[null]?.remove(branchId);
+          if (manual && mounted) await _setReplacement(branchId, true);
+        }
+      } else if (manual) {
         await widget.repository.deleteManualRelative(
           relative.treeAnimalId ?? animalId ?? _animal.id,
           relative.id,
@@ -1708,9 +1734,14 @@ class _AnimalTreeState extends State<_AnimalTree> {
           _familyDrafts[null]?.remove(relative.familyBranchId);
         }
       }
-    } catch (_) {
+    } catch (error) {
+      if (error is GenealogyWriteFailure) _removalIntents.remove(removal);
       if (mounted) {
-        _showMessage('No se pudo eliminar el vínculo. Intenta de nuevo.');
+        _showMessage(
+          error == GenealogyWriteFailure.conflict
+              ? 'No se pudo eliminar el vínculo en el estado actual de la rama.'
+              : 'No se pudo eliminar el vínculo. Intenta de nuevo.',
+        );
       }
     } finally {
       if (mounted) {
@@ -2480,6 +2511,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
             onTap: isRoot && _editable
                 ? () => _addBranch(tree)
                 : isPlaceholder &&
+                      !connected &&
                       _editable &&
                       relationship != null &&
                       (!isChildDraft ||
@@ -3015,7 +3047,17 @@ class _AnimalTreeState extends State<_AnimalTree> {
 
           final children = orderGenealogyChildren(branch.children);
           var lowest = rowY;
-          if (children.isNotEmpty) {
+          if (children.isEmpty) {
+            lowest = rowY + generationGap;
+            childrenRow(
+              junction,
+              lowest,
+              const [null],
+              partner: partner,
+              familyBranchId: branch.id,
+              connected: localBranch == null,
+            );
+          } else {
             final offsets = childOffsets(children);
             final railY = rowY + generationGap - childRailInset;
             lines.add((junction, Offset(junction.dx, railY)));
@@ -3129,7 +3171,13 @@ class _AnimalTreeState extends State<_AnimalTree> {
           ),
         );
       }
-      final children = branch.children;
+      final children =
+          branch.persistent &&
+              partner != null &&
+              !branch.pending &&
+              branch.children.isEmpty
+          ? const <GenealogyRelative?>[null]
+          : branch.children;
       childrenRow(
         junction,
         laneY + generationGap,

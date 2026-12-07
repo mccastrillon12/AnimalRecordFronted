@@ -80,6 +80,14 @@ class GenealogyNotificationRow extends StatelessWidget {
   }
 
   TextSpan _message(GenealogyRequest? details, bool? outcome, bool? decision) {
+    if (item.type == NotificationItem.genealogyLinkRemoved) {
+      final actor = item.genealogyRemovalActorName?.trim();
+      final name = actor == null || actor.isEmpty ? 'Un tutor' : actor;
+      return _emphasis(
+        item.title.trim().isEmpty ? 'Vínculo eliminado' : item.title,
+        '\n${item.text.trim().isEmpty ? '$name eliminó un vínculo de genealogía.' : item.text}',
+      );
+    }
     if (details == null ||
         (item.type != NotificationItem.genealogyReceived && outcome == null)) {
       final title = switch (item.type) {

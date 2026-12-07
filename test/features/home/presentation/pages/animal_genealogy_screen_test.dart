@@ -811,6 +811,13 @@ void main() {
         branchId: 'family',
         linkExistingChild: true,
       );
+      await repository.removeBranchMember(
+        'child',
+        'family',
+        'manual-parent',
+        GenealogyRelationship.mother,
+        'removal-intent',
+      );
       expect(calls.map((request) => request.path), [
         '/animals/root/genealogy/registered-links/former',
         '/animals/root/genealogy/family-branches/family/partner-requests',
@@ -818,6 +825,7 @@ void main() {
         '/animals/root/genealogy/family-child-requests',
         '/animals/root/genealogy/family-child-requests',
         '/animals/root/genealogy/family-child-requests',
+        '/animals/child/genealogy/family-branches/family/members/manual-parent',
       ]);
       expect(calls[0].queryParameters, {'relationship': 'PARTNER'});
       expect(calls[1].headers['Idempotency-Key'], 'partner-intent');
@@ -842,6 +850,11 @@ void main() {
         'linkExistingChild': true,
         'child': {'type': 'REGISTERED', 'animalId': 'child'},
       });
+      final removal = calls.last;
+      expect(removal.method, 'DELETE');
+      expect(removal.queryParameters, {'relationship': 'PARENT'});
+      expect(removal.headers['Idempotency-Key'], 'removal-intent');
+      expect(removal.data, isNull);
     },
   );
 
@@ -2901,7 +2914,13 @@ void main() {
       );
       when(() => repository.tree('root')).thenAnswer((_) async => []);
       when(
-        () => repository.deleteManualRelative('root', 'mango'),
+        () => repository.removeBranchMember(
+          'root',
+          'persistent-branch',
+          'mango',
+          GenealogyRelationship.child,
+          any(),
+        ),
       ).thenAnswer((_) async => family.children.clear());
       await openTree(tester, repository);
       expect(find.text('Pareja 1'), findsOneWidget);
@@ -2981,7 +3000,15 @@ void main() {
       await tester.tap(find.text('Guardar'));
       await tester.pumpAndSettle();
       expect(relatives, hasLength(2));
-      when(() => repository.deleteManualRelative('root', 'Brisa')).thenAnswer(
+      when(
+        () => repository.removeBranchMember(
+          'root',
+          'persistent-branch',
+          'Brisa',
+          GenealogyRelationship.child,
+          any(),
+        ),
+      ).thenAnswer(
         (_) async => relatives.removeWhere((child) => child.id == 'Brisa'),
       );
       final brisa = find.byTooltip('Agregar parentesco de Brisa');
@@ -2993,6 +3020,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
       await tester.pumpAndSettle();
       expect(relatives, hasLength(1));
+      expect(find.text('Nube\n(6 meses aprox.)'), findsOneWidget);
       expect(find.text('Pareja 1'), findsOneWidget);
       expect(find.text('Pareja 2'), findsNothing);
       await tester.tap(find.text('Pareja 1'));
@@ -3828,7 +3856,13 @@ void main() {
         ],
       );
       when(
-        () => repository.unlink('root', 'luna', GenealogyRelationship.partner),
+        () => repository.removeBranchMember(
+          'root',
+          'family',
+          'luna',
+          GenealogyRelationship.partner,
+          any(),
+        ),
       ).thenAnswer((_) async => removed = true);
 
       await openTree(tester, repository);
@@ -3839,7 +3873,13 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
       await tester.pumpAndSettle();
       verify(
-        () => repository.unlink('root', 'luna', GenealogyRelationship.partner),
+        () => repository.removeBranchMember(
+          'root',
+          'family',
+          'luna',
+          GenealogyRelationship.partner,
+          any(),
+        ),
       ).called(1);
       verifyNever(
         () => repository.unlink('root', 'mango', GenealogyRelationship.child),
