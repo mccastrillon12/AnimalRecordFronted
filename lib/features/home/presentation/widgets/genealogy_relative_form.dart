@@ -733,10 +733,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   List<Widget> _manualFields() {
     final creating = widget.editing == null;
     final editable = !_writeStarted && widget.editing?.readOnly != true;
-    final fixedSex =
-        creating &&
-        (widget.relationship == GenealogyRelationship.father ||
-            widget.relationship == GenealogyRelationship.mother);
     return [
       if (creating)
         Center(
@@ -827,7 +823,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
               label: sex == GenealogySex.male ? 'Macho' : 'Hembra',
               value: sex,
               groupValue: _sex,
-              onChanged: !editable || fixedSex
+              onChanged: !editable
                   ? null
                   : (value) => setState(() {
                       _sex = value;

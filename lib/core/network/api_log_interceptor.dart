@@ -38,12 +38,21 @@ Payload: ${payload ?? (sensitive ? '[redacted]' : options.data)}
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
     final sensitive = _isSensitive(response.requestOptions);
+    final showGenealogy =
+        kDebugMode && HttpLogRedactor.isGenealogy(response.requestOptions);
+    final data = showGenealogy
+        ? const JsonEncoder.withIndent('  ').convert(
+            HttpLogRedactor.debugData(response.data, response.requestOptions),
+          )
+        : sensitive
+        ? '[redacted]'
+        : response.data;
     _logger.i('''
 --- HTTP RESPONSE ---
 URL: [${response.requestOptions.method}] ${HttpLogRedactor.target(response.requestOptions)}
 Status: ${response.statusCode} - ${response.statusMessage}
 Data Type: ${response.data.runtimeType}
-Data: ${sensitive ? '[redacted]' : response.data}
+Data: $data
 ---------------------
 ''');
     handler.next(response);

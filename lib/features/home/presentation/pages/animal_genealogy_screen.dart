@@ -134,6 +134,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
   final _replacingPartners = <String>{};
   final _associationIntents = <(String?, String), String>{};
   final _removalIntents = <(String, String, GenealogyRelationship), String>{};
+  List<String>? _parentSlots;
   Set<String> _ownedParents = const {};
   List<PersistentGenealogyBranch> _savedBranches = const [];
   List<GenealogyRelative> _lastRelatives = const [];
@@ -170,6 +171,27 @@ class _AnimalTreeState extends State<_AnimalTree> {
   SharedPreferences? get _preferences => di.sl.isRegistered<SharedPreferences>()
       ? di.sl<SharedPreferences>()
       : null;
+
+  String? get _parentSlotsKey {
+    final session = context.read<AuthBloc?>()?.state;
+    final account = session is AuthSuccess ? session.user.id : _animal.ownerId;
+    return account.isEmpty || _animal.isHistorical
+        ? null
+        : 'genealogy.parentSlots.$account.${_animal.id}';
+  }
+
+  Future<void> _saveParentSlots(String removedId) async {
+    final key = _parentSlotsKey;
+    final slots = _parentSlots;
+    if (key == null || slots == null) return;
+    try {
+      await _preferences?.setStringList(key, [
+        for (final id in slots) id == removedId ? '' : id,
+      ]);
+    } catch (_) {
+      // The current tree still retains the slots in memory.
+    }
+  }
 
   List<GenealogyFamilyBranch> _orderedFamilyBranches(
     List<GenealogyFamilyBranch> branches, {
@@ -1734,6 +1756,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
           _familyDrafts[null]?.remove(relative.familyBranchId);
         }
       }
+      if (role.isParent && animalId == null && memberId != null && mounted) {
+        await _saveParentSlots(memberId);
+      }
     } catch (error) {
       if (error is GenealogyWriteFailure) _removalIntents.remove(removal);
       if (mounted) {
@@ -2704,8 +2729,25 @@ class _AnimalTreeState extends State<_AnimalTree> {
         }
         return genealogyMemberId(a).compareTo(genealogyMemberId(b));
       });
-      final left = parents.firstOrNull;
-      final right = parents.skip(1).firstOrNull;
+      final byId = {
+        for (final parent in parents) genealogyMemberId(parent): parent,
+      };
+      final slots = anchor == null && !connected ? _parentSlots : null;
+      final previousLeft = byId[slots?.firstOrNull];
+      final previousRight = byId[slots?.skip(1).firstOrNull];
+      final unplaced = parents.where(
+        (parent) => parent != previousLeft && parent != previousRight,
+      );
+      final left = previousLeft ?? unplaced.firstOrNull;
+      final right =
+          previousRight ??
+          unplaced.where((parent) => parent != left).firstOrNull;
+      if (anchor == null && !connected) {
+        _parentSlots = [
+          if (left != null) genealogyMemberId(left) else '',
+          if (right != null) genealogyMemberId(right) else '',
+        ];
+      }
       final canAddParent = !connected && _canAddParents(parents, anchor);
       final firstParent = anchor == null && parents.isEmpty;
       final awaitingFirstParent =
@@ -2921,8 +2963,25 @@ class _AnimalTreeState extends State<_AnimalTree> {
       );
     }
 
+    final parentSlotsKey = _parentSlotsKey;
+    if (_parentSlots == null && parentSlotsKey != null) {
+      _parentSlots = _preferences?.getStringList(parentSlotsKey);
+    }
     final sharedBranches = _sharedBranches(tree, relatedFamilies);
+    final sharedParents = sharedBranches
+        .where(
+          (branch) => branch.children.any(
+            (child) => child.relativeAnimalId == _animal.id,
+          ),
+        )
+        .singleOrNull;
     if (sharedBranches.isNotEmpty) {
+      if (sharedParents != null) {
+        _parentSlots = [
+          genealogyMemberId(sharedParents.root),
+          genealogyMemberId(sharedParents.partner!),
+        ];
+      }
       final familyRoot = sharedBranches.first.root;
       final sharedChildren = [
         for (final branch in sharedBranches) ...branch.children,
@@ -3505,19 +3564,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
             );
           } else {
             if (partner == null && children.isEmpty) continue;
-            final span = halfSpan;
-            bool crossesRelative(double y) => circleClearances.any(
-              (circle) =>
-                  !circle.contains(source) &&
-                  circle.left < source.dx + 2 * span &&
-                  circle.right > source.dx &&
-                  circle.top - 6 < y &&
-                  circle.bottom + 6 > y,
-            );
+            var span = halfSpan;
             final offsets = siblingOffsets(children);
             final childWidth = offsets.lastOrNull ?? 0;
             bool rowOccupied(double y) =>
-                crossesRelative(y) ||
                 isOccupied(Offset(source.dx + 2 * span, y)) ||
                 offsets.any(
                   (offset) => isOccupied(
@@ -3528,7 +3578,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
                   ),
                 );
             while (rowOccupied(rowY)) {
-              rowY += partnerRowGap;
+              span += childSpacing;
             }
             final start = Offset(source.dx, rowY);
             final junction = start.translate(span, 0);

@@ -7,6 +7,7 @@ import 'package:animal_record/core/network/api_client.dart';
 import 'package:animal_record/core/services/media_file_service.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
 import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
@@ -1156,6 +1157,102 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('keeps the remaining parent on the right after deletion', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    di.sl.registerSingleton(await SharedPreferences.getInstance());
+    addTearDown(() => di.sl.unregister<SharedPreferences>());
+    final repository = _Repository();
+    const animal = AnimalModel(
+      id: 'root',
+      name: 'Ternero 2',
+      code: 'AR-B032',
+      family: 'Bovino',
+      species: 'BOVINE',
+      ownerId: 'tutor',
+    );
+    const father = GenealogyRelative(
+      id: 'father',
+      relativeAnimalId: 'father',
+      name: 'Toro 2',
+      relationship: GenealogyRelationship.father,
+    );
+    const mother = GenealogyRelative(
+      id: 'mother',
+      relativeAnimalId: 'mother',
+      name: 'Vaca 2',
+      relationship: GenealogyRelationship.mother,
+    );
+    var removed = false;
+    when(
+      () => repository.tree('root'),
+    ).thenAnswer((_) async => [if (!removed) father, mother]);
+    when(() => repository.familyBranches('root')).thenAnswer(
+      (_) async => [
+        PersistentGenealogyBranch(
+          id: 'family',
+          revision: removed ? '2' : '1',
+          root: removed ? mother : father,
+          partner: removed ? null : mother,
+          children: [
+            GenealogyRelative(
+              id: 'root',
+              relativeAnimalId: 'root',
+              name: 'Ternero 2',
+              relationship: GenealogyRelationship.child,
+              parentIds: [if (!removed) 'father', 'mother'],
+            ),
+          ],
+        ),
+      ],
+    );
+    when(
+      () => repository.removeBranchMember(
+        'root',
+        'family',
+        'father',
+        GenealogyRelationship.parent,
+        any(),
+      ),
+    ).thenAnswer((_) async => removed = true);
+    await openTree(tester, repository, animal: animal);
+    final cow = find.text('Vaca 2');
+    expect(
+      tester.getCenter(find.text('Toro 2')).dx,
+      lessThan(tester.getCenter(cow).dx),
+    );
+    await tester.tap(find.byTooltip('Opciones de Toro 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eliminar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
+    await tester.pumpAndSettle();
+    final vacant = find.text('Prog. 1');
+    expect(tester.getCenter(vacant).dx, lessThan(tester.getCenter(cow).dx));
+    expect(find.text('Prog. 2'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await openTree(tester, repository, animal: animal);
+    expect(tester.getCenter(vacant).dx, lessThan(tester.getCenter(cow).dx));
+
+    await tester.tap(vacant);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Agregar detalles'));
+    await tester.pumpAndSettle();
+    final female = find.widgetWithText(
+      CustomRadioButton<GenealogySex>,
+      'Hembra',
+    );
+    await tester.ensureVisible(female);
+    await tester.tap(female);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CustomRadioButton<GenealogySex>>(female).groupValue,
+      GenealogySex.female,
+    );
+  });
 
   testWidgets('opens a shared manual child using the viewers branch', (
     tester,
@@ -3921,6 +4018,11 @@ void main() {
   testWidgets('keeps the same family layout when highlighting each animal', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({
+      'genealogy.parentSlots.tutor.root': ['father', 'mother'],
+    });
+    di.sl.registerSingleton(await SharedPreferences.getInstance());
+    addTearDown(() => di.sl.unregister<SharedPreferences>());
     final repository = _Repository();
     const father = GenealogyRelative(
       id: 'father',
@@ -4141,6 +4243,91 @@ void main() {
       expect(links(), expectedLinks);
       expect(activeNode(), name);
     }
+  });
+
+  testWidgets('adding a child partner moves the adjacent family right', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    const father = GenealogyRelative(
+      id: 'father',
+      relativeAnimalId: 'father',
+      name: 'Padre',
+      relationship: GenealogyRelationship.father,
+    );
+    const mother = GenealogyRelative(
+      id: 'mother',
+      relativeAnimalId: 'mother',
+      name: 'Madre',
+      relationship: GenealogyRelationship.mother,
+    );
+    const other = GenealogyRelative(
+      id: 'other',
+      relativeAnimalId: 'other',
+      name: 'Otra pareja',
+      relationship: GenealogyRelationship.partner,
+    );
+    const sibling = GenealogyRelative(
+      id: 'sibling',
+      relativeAnimalId: 'sibling',
+      name: 'Otra cría',
+      relationship: GenealogyRelationship.child,
+      parentIds: ['father', 'other'],
+    );
+    const family = PersistentGenealogyBranch(
+      id: 'family',
+      root: mother,
+      partner: father,
+      revision: '1',
+      children: [
+        GenealogyRelative(
+          id: 'root',
+          relativeAnimalId: 'root',
+          name: 'Thor',
+          relationship: GenealogyRelationship.child,
+          parentIds: ['father', 'mother'],
+        ),
+      ],
+    );
+    const adjacent = PersistentGenealogyBranch(
+      id: 'adjacent',
+      root: other,
+      partner: father,
+      children: [sibling],
+      revision: '1',
+    );
+    when(
+      () => repository.tree('root'),
+    ).thenAnswer((_) async => [mother, father]);
+    when(
+      () => repository.familyBranches('root'),
+    ).thenAnswer((_) async => [family]);
+    when(() => repository.connected('root', 'father')).thenAnswer(
+      (_) async =>
+          (relatives: <GenealogyRelative>[], branches: [family, adjacent]),
+    );
+    await openTree(tester, repository);
+    Finder circle(String name) => find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.label == name,
+    );
+    Offset relativePosition(String name) =>
+        tester.getCenter(circle(name)) - tester.getCenter(circle('Thor'));
+    final originalParent = relativePosition('Padre');
+    final originalPartner = relativePosition('Otra pareja');
+    final originalChild = relativePosition('Otra cría');
+    await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pareja'));
+    await tester.pumpAndSettle();
+    expect(relativePosition('Padre'), originalParent);
+    expect(relativePosition('Otra pareja').dy, originalPartner.dy);
+    expect(relativePosition('Otra cría').dy, originalChild.dy);
+    expect(relativePosition('Otra cría').dx, greaterThan(originalChild.dx));
+    expect(relativePosition('Pareja 1').dy, 0);
+    expect(
+      relativePosition('Otra cría').dx,
+      greaterThan(relativePosition('Pareja 1').dx + 84),
+    );
   });
 
   testWidgets('draws authorized relatives automatically in the same tree', (
