@@ -1,7 +1,8 @@
 import 'dart:ui' show ClipOp, PathOperation;
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 
 import 'package:animal_record/core/injection_container.dart' as di;
+import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/utils/animal_image_url.dart';
@@ -1429,35 +1430,11 @@ class _AnimalTreeState extends State<_AnimalTree> {
       await _unlink(relative, animalId: registeredChild?.relativeAnimalId);
       return;
     }
-    if (relative.isManual && _editable && !relative.readOnly) {
-      var editorAnimal = _animal;
-      if (registeredChild != null) {
-        final preview = await _registeredPreview(registeredChild);
-        if (!mounted ||
-            !_editable ||
-            preview.sameOwner != true ||
-            preview.animal?.canWrite == false) {
-          return;
-        }
-        editorAnimal = _ownedRelativeModel(registeredChild, preview);
-      }
-      final changed = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(
-          fullscreenDialog: true,
-          builder: (_) => GenealogyRelativeForm(
-            animal: editorAnimal,
-            repository: widget.repository,
-            relationship: relative.relationship,
-            title: relative.name,
-            anchorId: relative.anchorId,
-            searchById: false,
-            editing: relative,
-            currentPhoto: _picture(relative, 120, animalId: editorAnimal.id),
-          ),
-        ),
+    if (relative.isManual && !_animal.isHistorical) {
+      await _showManualDetails(
+        relative,
+        connectedAnimalId: registeredChild?.relativeAnimalId,
       );
-      if (mounted && changed != false) _refresh();
       return;
     }
     await _showDetails(relative);
@@ -1590,6 +1567,144 @@ class _AnimalTreeState extends State<_AnimalTree> {
   String _birthDate(DateTime date) =>
       MaterialLocalizations.of(context).formatShortDate(date);
 
+  Future<void> _showManualDetails(
+    GenealogyRelative relative, {
+    String? connectedAnimalId,
+  }) async {
+    Timer? photoTimer;
+    var closed = false;
+    var editable = false;
+    var loadVersion = 0;
+    var editVersion = 0;
+    StateSetter? updateRoute;
+    late Future<GenealogyRelative> details;
+
+    Future<ManualGenealogyDetails> readDetails() =>
+        widget.repository.manualDetails(
+          _animal.id,
+          relative.id,
+          familyBranchId: relative.familyBranchId,
+          connectedAnimalId: connectedAnimalId,
+        );
+
+    Future<GenealogyRelative> load() async {
+      final version = ++loadVersion;
+      photoTimer?.cancel();
+      try {
+        final result = await readDetails();
+        if (result.photoValidity case final validity?
+            when !closed && version == loadVersion) {
+          photoTimer = Timer(validity, () {
+            updateRoute?.call(() {
+              details = load();
+            });
+          });
+        }
+        return result.relative;
+      } on ApiException catch (error) {
+        if (!closed && mounted && _manualDetailsUnavailable(error)) _refresh();
+        rethrow;
+      }
+    }
+
+    details = load();
+    try {
+      final changed = await Navigator.push<bool>(
+        context,
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => StatefulBuilder(
+            builder: (context, setState) {
+              updateRoute = (callback) {
+                if (context.mounted) setState(callback);
+              };
+              return FutureBuilder<GenealogyRelative>(
+                key: ValueKey(editVersion),
+                future: details,
+                builder: (context, snapshot) {
+                  final item = snapshot.data;
+                  if (snapshot.hasError) {
+                    return GenealogyPageLayout(
+                      title: relative.name,
+                      useBackButton: true,
+                      child: Center(
+                        child: Text(
+                          _manualDetailsUnavailable(snapshot.error)
+                              ? 'La ficha ya no está disponible.'
+                              : 'No se pudo cargar la ficha.',
+                        ),
+                      ),
+                    );
+                  }
+                  if (item == null) {
+                    return GenealogyPageLayout(
+                      title: relative.name,
+                      useBackButton: true,
+                      child: const Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  editable =
+                      _editable &&
+                      !relative.readOnly &&
+                      !item.readOnly &&
+                      connectedAnimalId == null &&
+                      item.treeAnimalId == _animal.id;
+                  if (editable) {
+                    return GenealogyRelativeForm(
+                      animal: _animal,
+                      repository: widget.repository,
+                      relationship: item.relationship,
+                      title: item.name,
+                      anchorId: item.anchorId,
+                      searchById: false,
+                      editing: item,
+                      currentPhoto: _picture(item, 120, connected: true),
+                      onReloadEditing: (message) {
+                        if (!context.mounted) return;
+                        _showMessage(message);
+                        _refresh();
+                        setState(() {
+                          editVersion++;
+                          details = load();
+                        });
+                      },
+                    );
+                  }
+                  return GenealogyRegisteredDetail(
+                    animal: item,
+                    photo: _picture(
+                      item,
+                      GenealogyRegisteredDetail.photoSize,
+                      connected: true,
+                    ),
+                    approximateAge: _approximateAge(item),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      );
+      if (mounted && editable && changed != false) _refresh();
+      if (mounted && changed == true) {
+        closed = true;
+        photoTimer?.cancel();
+        try {
+          await readDetails();
+        } catch (_) {
+          // The tree already reloads after a successful save.
+        }
+      }
+    } finally {
+      closed = true;
+      photoTimer?.cancel();
+    }
+  }
+
+  bool _manualDetailsUnavailable(Object? error) =>
+      error is ApiException &&
+      (error.statusCode == 403 || error.statusCode == 404);
+
   Future<void> _showDetails(
     GenealogyRelative relative, {
     bool connected = false,
@@ -1605,83 +1720,16 @@ class _AnimalTreeState extends State<_AnimalTree> {
           future: load,
           builder: (context, snapshot) {
             final item = snapshot.data ?? relative;
-            if (!item.isManual) {
-              return GenealogyRegisteredDetail(
-                animal: item,
-                photo: _picture(
-                  item,
-                  GenealogyRegisteredDetail.photoSize,
-                  connected: connected,
-                ),
-                approximateAge: _approximateAge(item),
-                loading: snapshot.connectionState == ConnectionState.waiting,
-                hasError: snapshot.hasError,
-              );
-            }
-            final sex = item.sex?.toUpperCase();
-            return GenealogyPageLayout(
-              title: item.name,
-              useBackButton: true,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: _picture(item, 120),
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    if (snapshot.connectionState == ConnectionState.waiting)
-                      const Center(child: CircularProgressIndicator()),
-                    if (snapshot.hasError)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 16),
-                        child: Text(
-                          'No se pudieron cargar todos los detalles.',
-                          style: AppTypography.body5,
-                        ),
-                      ),
-                    if (item.tutorName case final tutor?)
-                      _detailField('Nombre del tutor', tutor),
-                    if (item.birthDate case final date?)
-                      _detailField(
-                        'Fecha de nacimiento',
-                        _birthDateWithAge(context, date),
-                      )
-                    else if (_approximateAge(item) case final age?)
-                      _detailField('Edad aproximada', age),
-                    if (item.isAlive case final alive?)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 22),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.monitor_heart,
-                              size: 17,
-                              color: alive
-                                  ? AppColors.semanticAzulMedio
-                                  : AppColors.textSecondary,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              alive ? 'Está vivo/a' : 'Fallecido/a',
-                              style: AppTypography.body5,
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (sex == 'MALE' || sex == 'MACHO')
-                      _detailField('Sexo', 'Macho'),
-                    if (sex == 'FEMALE' || sex == 'HEMBRA')
-                      _detailField('Sexo', 'Hembra'),
-                    if (item.code case final code?)
-                      _detailField('ID AnimalRecord', code),
-                  ],
-                ),
+            return GenealogyRegisteredDetail(
+              animal: item,
+              photo: _picture(
+                item,
+                GenealogyRegisteredDetail.photoSize,
+                connected: connected,
               ),
+              approximateAge: _approximateAge(item),
+              loading: snapshot.connectionState == ConnectionState.waiting,
+              hasError: snapshot.hasError,
             );
           },
         ),
@@ -1819,31 +1867,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
             : relative.approximateAgeMaxMonths);
     if (min == null && max == null) return null;
     return AnimalModel.approximateAgeLabel(min ?? max!, max ?? min!);
-  }
-
-  Widget _detailField(String name, String value) => Padding(
-    padding: const EdgeInsets.only(bottom: 20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          name,
-          style: AppTypography.body6.copyWith(color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: 4),
-        Text(value, style: AppTypography.body4),
-      ],
-    ),
-  );
-
-  String _birthDateWithAge(BuildContext context, DateTime birth) {
-    final now = DateTime.now();
-    final birthdayPassed =
-        now.month > birth.month ||
-        (now.month == birth.month && now.day >= birth.day);
-    final age = now.year - birth.year - (birthdayPassed ? 0 : 1);
-    final date = MaterialLocalizations.of(context).formatShortDate(birth);
-    return age > 0 ? '$date ($age ${age == 1 ? 'año' : 'años'})' : date;
   }
 
   Future<void> _cancel(GenealogyRelative relative) async {
@@ -2194,7 +2217,12 @@ class _AnimalTreeState extends State<_AnimalTree> {
       final action = item == null || (projectedParent && !item.isManual)
           ? null
           : connected
-          ? () => _showDetails(item, connected: true)
+          ? () => item.isManual
+                ? _showManualDetails(
+                    item,
+                    connectedAnimalId: anchor?.relativeAnimalId,
+                  )
+                : _showDetails(item, connected: true)
           : () => _openRelative(label, item, registeredChild: registeredChild);
       final clearance = Rect.fromCircle(center: position, radius: diameter / 2);
       final isNewSlot =
@@ -2825,7 +2853,13 @@ class _AnimalTreeState extends State<_AnimalTree> {
             }
             final position = Offset(siblingX, source.dy);
             lines.add((source, position));
-            node(position, sibling.name, item: sibling, connected: true);
+            node(
+              position,
+              sibling.name,
+              item: sibling,
+              anchor: anchor,
+              connected: true,
+            );
             siblingX -= childSpacing;
           }
           rememberNodes();
@@ -2914,6 +2948,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
               position,
               'Pareja',
               item: partner,
+              anchor: anchor,
               relationship: GenealogyRelationship.partner,
               connected: true,
             );

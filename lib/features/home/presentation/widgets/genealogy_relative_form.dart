@@ -50,6 +50,7 @@ class GenealogyRelativeForm extends StatefulWidget {
   validateCandidate;
   final GenealogyRelative? editing;
   final Widget? currentPhoto;
+  final ValueChanged<String>? onReloadEditing;
 
   const GenealogyRelativeForm({
     super.key,
@@ -69,6 +70,7 @@ class GenealogyRelativeForm extends StatefulWidget {
     this.validateCandidate,
     this.editing,
     this.currentPhoto,
+    this.onReloadEditing,
   });
 
   @override
@@ -83,6 +85,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   final _uuid = const Uuid();
   late String _intentId = _uuid.v4();
   late final String? _accountId;
+  late final GenealogyRelative? _original;
   late String _photoIntentId = _uuid.v4();
   GenealogySex? _sex;
   Timer? _debounce;
@@ -109,16 +112,13 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   void initState() {
     super.initState();
     _accountId = _account(context.read<AuthBloc?>()?.state);
-    if (widget.editing case final relative?) {
+    _original = widget.editing;
+    if (_original case final relative?) {
       _input.text = relative.name;
       _birthDate = relative.birthDate;
       _deathDate = relative.deathDate;
       _isAlive = relative.isAlive ?? true;
-      _sex = switch (relative.sex) {
-        'MALE' => GenealogySex.male,
-        'FEMALE' => GenealogySex.female,
-        _ => null,
-      };
+      _sex = _manualSex(relative.sex);
     } else {
       _sex = widget.relationship == GenealogyRelationship.mother
           ? GenealogySex.female
@@ -133,6 +133,12 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
 
   String? _account(AuthState? session) =>
       session is AuthSuccess ? session.user.id : null;
+
+  GenealogySex? _manualSex(String? value) => switch (value?.toUpperCase()) {
+    'MALE' || 'MACHO' => GenealogySex.male,
+    'FEMALE' || 'HEMBRA' => GenealogySex.female,
+    _ => null,
+  };
 
   @override
   void dispose() {
@@ -278,15 +284,37 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   bool get _canSave {
     if (_requiresReload || widget.linkUnavailableReason != null) return false;
     if (widget.searchById) return _selectedCandidate != null;
-    if (widget.editing != null) return _photoPath != null;
-
     final birth = _birthDate;
     final death = _deathDate;
-    return _input.text.trim().isNotEmpty &&
-        birth != null &&
-        (_isAlive ||
-            death == null ||
-            !DateUtils.dateOnly(death).isBefore(DateUtils.dateOnly(birth)));
+    final validDates =
+        _isAlive ||
+        birth == null ||
+        death == null ||
+        !DateUtils.dateOnly(death).isBefore(DateUtils.dateOnly(birth));
+    if (_original case final relative?) {
+      return !relative.readOnly &&
+          relative.treeAnimalId != null &&
+          _input.text.trim().isNotEmpty &&
+          validDates &&
+          (_photoPath != null || _manualChanges(relative).isNotEmpty);
+    }
+    return _input.text.trim().isNotEmpty && birth != null && validDates;
+  }
+
+  Map<String, Object?> _manualChanges(GenealogyRelative original) {
+    String? civilDate(DateTime? date) =>
+        date?.toIso8601String().split('T').first;
+    final name = _input.text.trim();
+    final birth = civilDate(_birthDate);
+    final death = civilDate(_deathDate);
+    return {
+      if (name != original.name.trim()) 'name': name,
+      if (birth != civilDate(original.birthDate)) 'birthDate': birth,
+      if (_sex != _manualSex(original.sex)) 'sex': _sex?.name.toUpperCase(),
+      if (_isAlive != (original.isAlive ?? true)) 'isAlive': _isAlive,
+      if (!_isAlive && death != civilDate(original.deathDate))
+        'deathDate': death,
+    };
   }
 
   Future<void> _save() async {
@@ -356,8 +384,16 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             isAlive: _isAlive,
             familyPartnerId: widget.familyPartnerId,
           );
-          if (widget.editing case final relative?) {
-            _relativeTreeId = relative.treeAnimalId ?? widget.animal.id;
+          if (_original case final relative?) {
+            final changes = _manualChanges(relative);
+            if (changes.isNotEmpty) {
+              await widget.repository.updateManual(
+                relative.treeAnimalId!,
+                relative.id,
+                changes,
+              );
+            }
+            _relativeTreeId = relative.treeAnimalId;
             _relativeId = relative.id;
           } else if (widget.saveManual case final save?) {
             final member = await save(fields, _intentId);
@@ -388,13 +424,27 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             _relativeId!,
             path,
             _photoIntentId,
-            photoRevision: widget.editing?.photoRevision,
+            photoRevision: _original?.photoRevision,
           );
         }
       }
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (!mounted) return;
+      if (widget.editing != null &&
+          _relativeId == null &&
+          error is ApiException &&
+          (error.statusCode == 403 || error.statusCode == 409)) {
+        final message = error.statusCode == 403
+            ? 'Ya no tienes permiso para editar este animal.'
+            : 'La ficha cambió. Revisa los datos actualizados antes de guardar.';
+        if (widget.onReloadEditing case final reload?) {
+          reload(message);
+        } else {
+          Navigator.pop(context);
+        }
+        return;
+      }
       setState(() {
         _saving = false;
         _requiresReload =
@@ -705,7 +755,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
 
   List<Widget> _manualFields() {
     final creating = widget.editing == null;
-    final editable = !_writeStarted && creating;
+    final editable = !_writeStarted && widget.editing?.readOnly != true;
     final fixedSex =
         creating &&
         (widget.relationship == GenealogyRelationship.father ||
@@ -832,6 +882,14 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             _intentId = _uuid.v4();
           }),
         ),
+        if (!creating && editable && _deathDate != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => setState(() => _deathDate = null),
+              child: const Text('Quitar fecha de fallecimiento'),
+            ),
+          ),
       ],
     ];
   }

@@ -173,16 +173,19 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     Map<String, dynamic> item,
     String animalId, {
     bool readOnly = false,
+    String? photoUrl,
   }) => GenealogyRelative(
     id: item['id'] as String,
     name: item['name'] as String,
     relationship: GenealogyRelationship.parse(item['relationship']),
     anchorId: item['anchorId'] == animalId ? null : item['anchorId'] as String?,
-    birthDate: DateTime.tryParse(item['birthDate'] as String? ?? ''),
+    birthDate: StringFormatters.parseCivilDate(item['birthDate'] as String?),
     deathDate: DateTime.tryParse(item['deathDate'] as String? ?? ''),
     sex: item['sex'] as String?,
     isAlive: item['isAlive'] as bool?,
+    tutorName: item['tutorName'] as String?,
     photoRevision: item['photoRevision']?.toString(),
+    profilePictureUrl: photoUrl,
     treeAnimalId: item['treeAnimalId'] as String?,
     createdAt: DateTime.tryParse(item['createdAt'] as String? ?? ''),
     familyPartner: _familyPartner(item),
@@ -193,6 +196,58 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     isManual: true,
     readOnly: readOnly,
   );
+
+  @override
+  Future<void> updateManual(
+    String treeAnimalId,
+    String manualId,
+    Map<String, Object?> changes,
+  ) async {
+    await _api.patch<dynamic>(
+      '${_base(treeAnimalId)}/manual-relatives/${Uri.encodeComponent(manualId)}',
+      data: changes,
+    );
+  }
+
+  @override
+  Future<ManualGenealogyDetails> manualDetails(
+    String animalId,
+    String manualId, {
+    String? familyBranchId,
+    String? connectedAnimalId,
+    List<String> via = const [],
+  }) async {
+    final base = connectedAnimalId == null
+        ? _base(animalId)
+        : '${_base(animalId)}/connected/${Uri.encodeComponent(connectedAnimalId)}';
+    final response = await _api.get<Map<String, dynamic>>(
+      '$base/manual-relatives/${Uri.encodeComponent(manualId)}',
+      queryParameters: {
+        if (familyBranchId != null) 'familyBranchId': familyBranchId,
+        if (via.isNotEmpty) 'via': via.join(','),
+      },
+    );
+    final item = response.data!;
+    if (item['id'] != manualId) {
+      throw const FormatException('Invalid manual ID');
+    }
+    final photoUrl = validAnimalImageUrl(
+      item['photoUrl'] as String?,
+      allowInsecureHttp: false,
+    );
+    final expiresIn = item['photoExpiresIn'] as int?;
+    return (
+      relative: _manual(
+        item,
+        animalId,
+        readOnly: item['readOnly'] != false || connectedAnimalId != null,
+        photoUrl: photoUrl,
+      ),
+      photoValidity: photoUrl != null && expiresIn != null && expiresIn > 0
+          ? Duration(seconds: expiresIn)
+          : null,
+    );
+  }
 
   GenealogyRelative _registeredLink(
     Map<String, dynamic> item, {
@@ -297,7 +352,9 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       treeAnimalId: item['treeAnimalId'] as String?,
       parentIds: (item['parentIds'] as List?)?.cast<String>(),
       familyBranchId: branchId,
-      birthDate: _registeredBirthDate(details),
+      birthDate: manual
+          ? StringFormatters.parseCivilDate(details['birthDate'] as String?)
+          : _registeredBirthDate(details),
       deathDate: StringFormatters.parseCivilDate(
         details['deathDate'] as String?,
       ),

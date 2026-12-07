@@ -29,6 +29,8 @@ class GenealogyRegisteredDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final birth = animal.birthDate;
     final death = animal.deathDate;
+    final tutor =
+        animal.tutorName ?? (animal.isManual ? 'No disponible' : null);
     final alive = death == null && animal.isAlive == true;
     final sex = switch (animal.sex?.toUpperCase()) {
       'MALE' || 'MACHO' => 'Macho',
@@ -78,8 +80,7 @@ class GenealogyRegisteredDetail extends StatelessWidget {
                   style: AppTypography.body5,
                 ),
               ),
-            if (animal.tutorName case final tutor?)
-              _field('Nombre del Tutor', tutor),
+            if (tutor != null) _field('Nombre del Tutor', tutor),
             if (birth != null)
               _field(
                 'Fecha de nacimiento',
@@ -109,7 +110,9 @@ class GenealogyRegisteredDetail extends StatelessWidget {
                 ),
               ),
             if (sex != null) _field('Sexo', sex),
-            if (animal.code?.trim() case final code? when code.isNotEmpty)
+            if (animal.isManual)
+              _field('ID AnimalRecord', 'Animal no registrado en Animal Record')
+            else if (animal.code?.trim() case final code? when code.isNotEmpty)
               _field('ID AnimalRecord', code),
           ],
         ),

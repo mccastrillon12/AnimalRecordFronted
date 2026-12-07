@@ -23,6 +23,7 @@ import 'package:animal_record/features/home/presentation/widgets/animal_picture.
 import 'package:animal_record/features/home/presentation/widgets/animal_record_search_field.dart';
 import 'package:animal_record/features/home/presentation/widgets/genealogy_page_layout.dart';
 import 'package:animal_record/features/home/presentation/widgets/genealogy_relative_form.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_registered_detail.dart';
 import 'package:dio/dio.dart';
 import 'package:dartz/dartz.dart' show Right;
 import 'package:flutter/material.dart';
@@ -464,6 +465,60 @@ void main() {
       expect(fromChild.items.single.relationship, GenealogyRelationship.parent);
     },
   );
+
+  test('reads the signed manual detail through the connected branch', () async {
+    final dio = Dio()
+      ..interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            expect(
+              request.path,
+              '/animals/root/genealogy/connected/other/manual-relatives/child',
+            );
+            expect(request.queryParameters, {
+              'familyBranchId': 'branch',
+              'via': 'first,second',
+            });
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  'id': 'child',
+                  'name': 'Cría',
+                  'relationship': 'CHILD',
+                  'birthDate': '2020-05-18',
+                  'treeAnimalId': 'other',
+                  'readOnly': true,
+                  'tutorName': 'Lorena Villa',
+                  'photoUrl': 'https://example.com/photo.jpg',
+                  'photoExpiresIn': 60,
+                },
+              ),
+            );
+          },
+        ),
+      );
+    final repository = AnimalGenealogyRepositoryImpl(
+      ApiClient(
+        dio: dio,
+        logger: Logger(level: Level.off),
+      ),
+      _Media(),
+    );
+    final details = await repository.manualDetails(
+      'root',
+      'child',
+      familyBranchId: 'branch',
+      connectedAnimalId: 'other',
+      via: ['first', 'second'],
+    );
+    expect(details.relative.birthDate, DateTime(2020, 5, 18));
+    expect(details.relative.treeAnimalId, 'other');
+    expect(details.relative.readOnly, isTrue);
+    expect(details.relative.tutorName, 'Lorena Villa');
+    expect(details.relative.profilePictureUrl, 'https://example.com/photo.jpg');
+    expect(details.photoValidity, const Duration(minutes: 1));
+  });
 
   test(
     'connected sections keep the root, ordered path and their own cursors',
@@ -917,6 +972,94 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('opens a shared manual child using the viewers branch', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    final birth = DateTime(2020, 5, 18);
+    final death = DateTime(2024, 7, 9);
+    when(() => repository.tree('root')).thenAnswer((_) async => []);
+    when(() => repository.familyBranches('root')).thenAnswer(
+      (_) async => [
+        PersistentGenealogyBranch(
+          id: 'shared',
+          root: const GenealogyRelative(
+            id: 'creator',
+            relativeAnimalId: 'creator',
+            name: 'Matías',
+            relationship: GenealogyRelationship.partner,
+          ),
+          partner: const GenealogyRelative(
+            id: 'root',
+            relativeAnimalId: 'root',
+            name: 'Thor',
+            relationship: GenealogyRelationship.partner,
+          ),
+          children: [
+            GenealogyRelative(
+              id: 'child',
+              name: 'Cría',
+              relationship: GenealogyRelationship.child,
+              isManual: true,
+              familyBranchId: 'shared',
+              birthDate: birth,
+            ),
+          ],
+          revision: '1',
+        ),
+      ],
+    );
+    when(
+      () => repository.manualDetails('root', 'child', familyBranchId: 'shared'),
+    ).thenAnswer(
+      (_) async => (
+        relative: GenealogyRelative(
+          id: 'child',
+          name: 'Cría',
+          relationship: GenealogyRelationship.child,
+          isManual: true,
+          readOnly: true,
+          treeAnimalId: 'creator',
+          birthDate: birth,
+          deathDate: death,
+          sex: 'FEMALE',
+          isAlive: false,
+          tutorName: 'Lorena Villa',
+        ),
+        photoValidity: const Duration(seconds: 30),
+      ),
+    );
+    await openTree(tester, repository);
+    final child = find.bySemanticsLabel('Cría');
+    final locale = MaterialLocalizations.of(tester.element(child));
+    expect(
+      find.text('Cría\n(${locale.formatShortDate(birth)})'),
+      findsOneWidget,
+    );
+    await tester.tap(child);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver detalles'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fecha de nacimiento'), findsOneWidget);
+    expect(find.text('Hembra'), findsOneWidget);
+    expect(find.byType(GenealogyRegisteredDetail), findsOneWidget);
+    expect(find.text('Mayo 18, 2020'), findsOneWidget);
+    expect(find.text('Julio 9, 2024 (4 años)'), findsOneWidget);
+    expect(find.text('ID AnimalRecord'), findsOneWidget);
+    expect(find.text('Nombre del Tutor'), findsOneWidget);
+    expect(find.text('Lorena Villa'), findsOneWidget);
+    expect(find.text('Animal no registrado en Animal Record'), findsOneWidget);
+    expect(find.text('Guardar cambios'), findsNothing);
+    expect(find.byType(AnimalPhotoEditButton), findsNothing);
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    verify(
+      () => repository.manualDetails('root', 'child', familyBranchId: 'shared'),
+    ).called(2);
+    await tester.tap(find.text('Atrás'));
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('aligns the genealogy close icon with the standard modal', (
     tester,
@@ -1807,6 +1950,8 @@ void main() {
     'restores the save action when the keyboard closes and displays the root anchor',
     (tester) async {
       final relatives = <Map<String, dynamic>>[];
+      final edits = <Map<String, dynamic>>[];
+      var detailReads = 0;
       var branchCreated = false;
       Map<String, Object?> family() => {
         'id': 'family',
@@ -1854,6 +1999,20 @@ void main() {
                 status = 201;
               } else if (request.path == '/animals/root/genealogy') {
                 data = {'animalId': 'root', 'items': relatives.toList()};
+              } else if (request.path ==
+                  '/animals/root/genealogy/manual-relatives/relative') {
+                if (request.method == 'PATCH') {
+                  edits.add(Map<String, dynamic>.from(request.data as Map));
+                  relatives.single.addAll(edits.last);
+                } else {
+                  expect(request.queryParameters['familyBranchId'], 'family');
+                  detailReads++;
+                }
+                data = {
+                  ...relatives.single,
+                  'treeAnimalId': 'root',
+                  'readOnly': false,
+                };
               }
               handler.resolve(
                 Response(
@@ -2000,7 +2159,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         tester.widget<EditableText>(find.byType(EditableText).first).readOnly,
-        isTrue,
+        isFalse,
       );
       expect(birthTextColor(), nameTextColor());
       expect(
@@ -2009,6 +2168,26 @@ void main() {
       );
       expect(relatives.single['name'], 'Madera');
       expect(relatives.single['relationship'], 'PARTNER');
+      final updatedBirth = birth.subtract(const Duration(days: 1));
+      await tester.enterText(find.byType(EditableText).first, 'Madera mayor');
+      tester
+          .widget<CustomDateField>(find.byType(CustomDateField).first)
+          .onChanged!(updatedBirth);
+      await tester.pump();
+      await tester.tap(find.text('Guardar cambios'));
+      await tester.pumpAndSettle();
+      expect(edits, [
+        {
+          'name': 'Madera mayor',
+          'birthDate': updatedBirth.toIso8601String().split('T').first,
+        },
+      ]);
+      expect(detailReads, 2);
+      expect(relatives.single['id'], 'relative');
+      final date = MaterialLocalizations.of(
+        tester.element(find.bySemanticsLabel('Madera mayor')),
+      ).formatShortDate(updatedBirth);
+      expect(find.text('Madera mayor\n($date)'), findsOneWidget);
     },
   );
 
@@ -2119,6 +2298,19 @@ void main() {
     'keeps the original animal under the parents and opens the appropriate detail screens',
     (tester) async {
       final repository = _Repository();
+      when(() => repository.manualDetails('root', 'father')).thenAnswer(
+        (_) async => (
+          relative: GenealogyRelative(
+            id: 'father',
+            name: 'Madera',
+            relationship: GenealogyRelationship.father,
+            isManual: true,
+            birthDate: DateTime(2017, 10, 10),
+            treeAnimalId: 'root',
+          ),
+          photoValidity: null,
+        ),
+      );
       when(() => repository.tree('root')).thenAnswer(
         (_) async => [
           GenealogyRelative(

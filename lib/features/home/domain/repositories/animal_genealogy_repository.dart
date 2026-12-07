@@ -291,7 +291,26 @@ enum GenealogySection {
 typedef GenealogyReadError =
     void Function(String animalId, GenealogySection section);
 
+typedef ManualGenealogyDetails = ({
+  GenealogyRelative relative,
+  Duration? photoValidity,
+});
+
 abstract interface class AnimalGenealogyRepository {
+  Future<void> updateManual(
+    String treeAnimalId,
+    String manualId,
+    Map<String, Object?> changes,
+  );
+
+  Future<ManualGenealogyDetails> manualDetails(
+    String animalId,
+    String manualId, {
+    String? familyBranchId,
+    String? connectedAnimalId,
+    List<String> via = const [],
+  });
+
   GenealogyTreeReader beginTreeRead({GenealogyReadError? onError});
   Future<List<GenealogyRelative>> tree(String animalId, {String? periodId});
   Future<List<PersistentGenealogyBranch>> familyBranches(
