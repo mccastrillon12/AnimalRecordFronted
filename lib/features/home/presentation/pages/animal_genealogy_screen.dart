@@ -848,6 +848,46 @@ class _AnimalTreeState extends State<_AnimalTree> {
             ),
       );
 
+  bool _hasOnlyBranchRoot(
+    GenealogyRelative child,
+    PersistentGenealogyBranch branch,
+  ) {
+    final parents = child.parentIds;
+    return parents != null &&
+        parents.length == 1 &&
+        parents.single == genealogyMemberId(branch.root);
+  }
+
+  Future<({String animalId, String id})> _saveManualBranchPartner(
+    PersistentGenealogyBranch branch,
+    ManualGenealogyRelative details,
+    String childAnimalId,
+    String key,
+  ) async {
+    try {
+      final updated = await widget.repository.addBranchMember(
+        _animal.id,
+        branch.id,
+        GenealogyMemberInput.manual(details),
+        key,
+        partner: true,
+        childAnimalId: childAnimalId,
+      );
+      final partner = updated.partner!;
+      return (
+        animalId: partner.treeAnimalId ?? genealogyMemberId(updated.root),
+        id: partner.id,
+      );
+    } on GenealogyWriteFailure catch (error) {
+      if (mounted &&
+          (error == GenealogyWriteFailure.conflict ||
+              error == GenealogyWriteFailure.parentLimit)) {
+        _refresh();
+      }
+      rethrow;
+    }
+  }
+
   Future<void> _openSlot(
     String label,
     GenealogyRelationship relationship, {
@@ -862,7 +902,15 @@ class _AnimalTreeState extends State<_AnimalTree> {
     if (!_editable || anchor != null && !_ownsManualRelative(anchor)) return;
     final familyAsChild = anchor == null && relationship.isParent
         ? _branchesAsChild
-              .where((branch) => branch.partner == null)
+              .where(
+                (branch) =>
+                    branch.partner == null &&
+                    branch.children.any(
+                      (child) =>
+                          child.relativeAnimalId == _animal.id &&
+                          _hasOnlyBranchRoot(child, branch),
+                    ),
+              )
               .singleOrNull
         : null;
     if (familyAsChild?.pendingPartner case final pending?) {
@@ -1106,7 +1154,14 @@ class _AnimalTreeState extends State<_AnimalTree> {
                   }
                 }
               : null,
-          saveManual: requestChild
+          saveManual: familyAsChild != null
+              ? (details, key) => _saveManualBranchPartner(
+                  familyAsChild,
+                  details,
+                  _animal.id,
+                  key,
+                )
+              : requestChild
               ? (details, key) async {
                   await widget.repository.requestFamilyChild(
                     _animal.id,
@@ -1122,35 +1177,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
     );
     if (!mounted) return;
     if (changed != false) _refresh();
-  }
-
-  Future<bool> _completeFamilyAsPartner(GenealogyCandidate root) async {
-    final changed = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => GenealogyRelativeForm(
-          animal: _animal,
-          repository: widget.repository,
-          relationship: GenealogyRelationship.child,
-          title: 'Buscar cría de ${root.name}',
-          searchById: true,
-          submitLabel: 'Enviar solicitud',
-          validateCandidate: (candidate) => candidate.id == root.id
-              ? 'Selecciona un animal diferente.'
-              : null,
-          saveRegistered: (candidate, key) =>
-              widget.repository.requestFamilyCompletion(
-                _animal.id,
-                key,
-                rootAnimalId: root.id,
-                candidateAnimalId: _animal.id,
-                childAnimalId: candidate.id,
-              ),
-        ),
-      ),
-    );
-    return changed == true;
   }
 
   Future<void> _openPersistentSlot(
@@ -1181,11 +1207,25 @@ class _AnimalTreeState extends State<_AnimalTree> {
           : '$_name y ${familyPartner.name} – $label',
     );
     if (!mounted || !_editable || action == null) return;
-    final confirmedChildren = partner && saved != null && saved.partner == null
-        ? saved.children.where(_isRegisteredChild).toList()
+    final confirmedChildren =
+        partner &&
+            saved != null &&
+            saved.partner == null &&
+            saved.root.relativeAnimalId == _animal.id
+        ? saved.children.where((child) {
+            if (child.isManual) {
+              return !child.pending &&
+                  action == _RelativeAction.search &&
+                  _hasOnlyBranchRoot(child, saved);
+            }
+            return _isRegisteredChild(child) &&
+                (_hasOnlyBranchRoot(child, saved) ||
+                    action == _RelativeAction.search &&
+                        child.parentIds == null);
+          }).toList()
         : const <GenealogyRelative>[];
     GenealogyRelative? completionChild;
-    if (action == _RelativeAction.search && confirmedChildren.isNotEmpty) {
+    if (confirmedChildren.isNotEmpty) {
       completionChild = confirmedChildren.length == 1
           ? confirmedChildren.single
           : await _choose({
@@ -1262,14 +1302,14 @@ class _AnimalTreeState extends State<_AnimalTree> {
               : '$label con ${familyPartner.name}',
           searchById: action == _RelativeAction.search,
           canUploadPhoto: !requestChild,
-          completeFamily: partner && saved == null
-              ? _completeFamilyAsPartner
-              : null,
           validateCandidate: (candidate) =>
               candidate.id == completionChild?.relativeAnimalId
               ? 'Selecciona un animal diferente de la cría.'
               : null,
-          submitLabel: completionChild != null ? 'Enviar solicitud' : null,
+          submitLabel:
+              action == _RelativeAction.search && completionChild != null
+              ? 'Enviar solicitud'
+              : null,
           saveRegistered: (candidate, key) async {
             final member = GenealogyMemberInput.registered(candidate.id);
             if (partner && (!candidate.sameOwner || completionChild != null)) {
@@ -1282,6 +1322,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
                 inviteChildrenSeparately:
                     replacement && completionChild == null,
                 childAnimalId: completionChild?.relativeAnimalId,
+                manualChildId: completionChild?.isManual == true
+                    ? completionChild!.id
+                    : null,
               );
             } else if (!partner &&
                 (branch == null || requestChild || !candidate.sameOwner)) {
@@ -1297,6 +1340,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
             }
           },
           saveManual: (details, key) async {
+            if (completionChild?.relativeAnimalId case final childId?) {
+              return _saveManualBranchPartner(saved!, details, childId, key);
+            }
             final member = GenealogyMemberInput.manual(details);
             if (requestChild) {
               await repository.requestFamilyChild(

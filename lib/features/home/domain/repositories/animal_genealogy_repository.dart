@@ -136,11 +136,12 @@ class GenealogyRequest {
 
   final bool initiatedByChild;
 
-  GenealogyRelative? get completionChild =>
-      initiatorAnimalId != null &&
-          familyPartner?.inviteChildrenSeparately == false
-      ? familyPartner?.children.singleOrNull
-      : null;
+  GenealogyRelative? get completionChild {
+    final partner = familyPartner;
+    if (partner == null || partner.inviteChildrenSeparately) return null;
+    final child = partner.children.singleOrNull;
+    return initiatorAnimalId != null || child?.isManual == true ? child : null;
+  }
 
   bool get canDecide =>
       incoming &&
@@ -348,6 +349,7 @@ abstract interface class AnimalGenealogyRepository {
     GenealogyMemberInput member,
     String intentId, {
     required bool partner,
+    String? childAnimalId,
   });
   Future<void> requestFirstParent(
     String animalId,
@@ -362,6 +364,7 @@ abstract interface class AnimalGenealogyRepository {
     String intentId, {
     bool inviteChildrenSeparately = false,
     String? childAnimalId,
+    String? manualChildId,
   });
   Future<void> requestFamilyCompletion(
     String animalId,

@@ -37,7 +37,6 @@ class GenealogyRelativeForm extends StatefulWidget {
   final void Function(String id)? onCreated;
   final bool linkUnavailable;
   final String? submitLabel;
-  final Future<bool> Function(GenealogyCandidate)? completeFamily;
   final bool searchById;
   final bool canUploadPhoto;
   final Future<void> Function(GenealogyCandidate candidate, String intentId)?
@@ -64,7 +63,6 @@ class GenealogyRelativeForm extends StatefulWidget {
     this.onCreated,
     this.linkUnavailable = false,
     this.submitLabel,
-    this.completeFamily,
     required this.searchById,
     this.canUploadPhoto = true,
     this.saveRegistered,
@@ -501,25 +499,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     final messageInset = widget.searchById ? AppSpacing.l : 0.0;
     final creatingManualRelative = !widget.searchById && widget.editing == null;
     final footer = <Widget>[
-      if (widget.completeFamily case final complete?)
-        if (_selectedCandidate case final candidate?)
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: messageInset),
-            child: OutlinedButton(
-              onPressed: _saving || _writeStarted
-                  ? null
-                  : () async {
-                      if (ModalRoute.of(context)?.isCurrent != true) {
-                        return;
-                      }
-                      final changed = await complete(candidate);
-                      if (changed && context.mounted) {
-                        Navigator.pop(context, true);
-                      }
-                    },
-              child: const Text('Completar rama con una cría'),
-            ),
-          ),
       if (_error case final message?)
         Padding(
           padding: EdgeInsets.fromLTRB(

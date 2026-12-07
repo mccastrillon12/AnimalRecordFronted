@@ -381,6 +381,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     String? requestId,
     bool pending = false,
     bool readOnly = false,
+    String? manualTreeAnimalId,
     Map<String, dynamic>? connectedAnimal,
     String? connectedId,
   }) {
@@ -407,8 +408,10 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       code: item['code'] as String?,
       isManual: manual,
       pending: pending || requestId != null,
-      readOnly: readOnly,
-      treeAnimalId: item['treeAnimalId'] as String?,
+      readOnly: readOnly || item['readOnly'] == true,
+      treeAnimalId:
+          item['treeAnimalId'] as String? ??
+          (manual ? manualTreeAnimalId : null),
       parentIds: (item['parentIds'] as List?)?.cast<String>(),
       familyBranchId: branchId,
       birthDate: manual
@@ -437,13 +440,15 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     final id = item['id'] as String;
     final pending = item['pendingPartner'] as Map<String, dynamic>?;
     final partner = item['partner'] as Map<String, dynamic>?;
+    final root = item['root'] as Map<String, dynamic>;
+    final rootId = (root['id'] ?? root['animalId']) as String?;
     return PersistentGenealogyBranch(
       id: id,
       revision: item['revision'].toString(),
       allowsChildWrites: pending?['allowsChildWrites'] == true,
       pendingChildren: pendingChildren,
       root: _member(
-        item['root'] as Map<String, dynamic>,
+        root,
         GenealogyRelationship.partner,
         branchId: id,
         readOnly: readOnly,
@@ -456,6 +461,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
               GenealogyRelationship.partner,
               branchId: id,
               readOnly: readOnly,
+              manualTreeAnimalId: rootId,
               connectedAnimal: connectedAnimal,
               connectedId: connectedId,
             )
@@ -482,6 +488,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
               GenealogyRelationship.child,
               branchId: id,
               readOnly: readOnly,
+              manualTreeAnimalId: rootId,
               connectedAnimal: connectedAnimal,
               connectedId: connectedId,
             ),
@@ -786,10 +793,14 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     GenealogyMemberInput member,
     String intentId, {
     required bool partner,
+    String? childAnimalId,
   }) async => _branch(
     await _postIntent(
       '${_branchPath(animalId, branchId)}/${partner ? 'partner' : 'children'}',
-      _memberBody(member),
+      {
+        ..._memberBody(member),
+        if (childAnimalId != null) 'childAnimalId': childAnimalId,
+      },
       intentId,
     ),
   );
@@ -813,8 +824,13 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     String intentId, {
     bool inviteChildrenSeparately = false,
     String? childAnimalId,
+    String? manualChildId,
   }) async {
-    if (inviteChildrenSeparately && childAnimalId != null) {
+    final includesChild = childAnimalId != null || manualChildId != null;
+    if (childAnimalId != null && manualChildId != null) {
+      throw ArgumentError('A combined request can select only one child');
+    }
+    if (inviteChildrenSeparately && includesChild) {
       throw ArgumentError(
         'A combined request cannot invite children separately',
       );
@@ -824,11 +840,12 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       {
         'candidateAnimalId': candidateId,
         if (childAnimalId != null) 'childAnimalId': childAnimalId,
+        if (manualChildId != null) 'manualChildId': manualChildId,
         if (inviteChildrenSeparately) 'inviteChildrenSeparately': true,
       },
       intentId,
     );
-    if (childAnimalId != null) await request(created['id'] as String);
+    if (includesChild) await request(created['id'] as String);
   }
 
   @override
