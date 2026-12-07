@@ -803,6 +803,19 @@ class _AnimalTreeState extends State<_AnimalTree> {
     });
   }
 
+  Iterable<PersistentGenealogyBranch> get _branchesAsChild =>
+      _savedBranches.where(
+        (branch) =>
+            !branch.partnershipEnded &&
+            branch.root.relativeAnimalId != null &&
+            branch.children.any(
+              (child) =>
+                  child.relativeAnimalId == _animal.id &&
+                  child.parentIds?.contains(branch.root.relativeAnimalId) !=
+                      false,
+            ),
+      );
+
   Future<void> _openSlot(
     String label,
     GenealogyRelationship relationship, {
@@ -812,19 +825,12 @@ class _AnimalTreeState extends State<_AnimalTree> {
     List<GenealogyRelative?> branchChildren = const [],
     Map<String, GenealogyRelative> manualMothers = const {},
     Iterable<GenealogyRelative> parents = const [],
+    bool firstParent = false,
   }) async {
     if (!_editable || anchor != null && !_ownsManualRelative(anchor)) return;
     final familyAsChild = anchor == null && relationship.isParent
-        ? _savedBranches
-              .where(
-                (branch) =>
-                    branch.partner == null &&
-                    !branch.partnershipEnded &&
-                    branch.root.relativeAnimalId != null &&
-                    branch.children.any(
-                      (child) => child.relativeAnimalId == _animal.id,
-                    ),
-              )
+        ? _branchesAsChild
+              .where((branch) => branch.partner == null)
               .singleOrNull
         : null;
     if (familyAsChild?.pendingPartner case final pending?) {
@@ -1023,13 +1029,24 @@ class _AnimalTreeState extends State<_AnimalTree> {
               action == _RelativeAction.search && searchUnavailable,
           searchById: action == _RelativeAction.search,
           canUploadPhoto: !requestChild,
+          submitLabel:
+              action == _RelativeAction.search &&
+                  (firstParent || familyAsChild != null)
+              ? 'Enviar solicitud'
+              : null,
           validateCandidate: familyAsChild == null
               ? null
               : (candidate) =>
                     candidate.id == familyAsChild.root.relativeAnimalId
                     ? 'Selecciona un animal diferente del progenitor confirmado.'
                     : null,
-          saveRegistered: familyAsChild != null
+          saveRegistered: firstParent && familyAsChild == null
+              ? (candidate, key) => widget.repository.requestFirstParent(
+                  _animal.id,
+                  candidate.id,
+                  key,
+                )
+              : familyAsChild != null
               ? (candidate, key) => widget.repository.requestBranchPartner(
                   _animal.id,
                   familyAsChild.id,
@@ -1170,6 +1187,17 @@ class _AnimalTreeState extends State<_AnimalTree> {
     var branch = saved;
     var created = false;
     var directPartnerSaved = false;
+    Future<PersistentGenealogyBranch> ensureBranch() async {
+      if (branch case final existing?) return existing;
+      final newBranch = await repository.createBranch(rootId, slotId);
+      branch = newBranch;
+      created = true;
+      _replaceDraftOrder(null, slotId, newBranch.id);
+      _familyDrafts[null]?.remove(slotId);
+      if (!mounted || !_editable) throw GenealogyWriteFailure.forbidden;
+      return newBranch;
+    }
+
     Future<PersistentGenealogyBranch> saveMember(
       GenealogyMemberInput member,
       String key,
@@ -1177,16 +1205,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
       if (branch == null && !partner) {
         return repository.createBranch(rootId, key, child: member);
       }
-      if (branch == null) {
-        branch = await repository.createBranch(rootId, slotId);
-        created = true;
-        _replaceDraftOrder(null, slotId, branch!.id);
-        _familyDrafts[null]?.remove(slotId);
-        if (!mounted || !_editable) throw GenealogyWriteFailure.forbidden;
-      }
+      final family = await ensureBranch();
       final updated = await repository.addBranchMember(
         branchRootId,
-        branch!.id,
+        family.id,
         member,
         key,
         partner: partner,
@@ -1219,18 +1241,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
           saveRegistered: (candidate, key) async {
             final member = GenealogyMemberInput.registered(candidate.id);
             if (partner && (!candidate.sameOwner || completionChild != null)) {
-              if (branch == null) {
-                branch = await repository.createBranch(rootId, slotId);
-                created = true;
-                _replaceDraftOrder(null, slotId, branch!.id);
-                _familyDrafts[null]?.remove(slotId);
-                if (!mounted || !_editable) {
-                  throw GenealogyWriteFailure.forbidden;
-                }
-              }
+              final family = await ensureBranch();
               await repository.requestBranchPartner(
                 rootId,
-                branch!.id,
+                family.id,
                 candidate.id,
                 key,
                 inviteChildrenSeparately:
@@ -1239,11 +1253,12 @@ class _AnimalTreeState extends State<_AnimalTree> {
               );
             } else if (!partner &&
                 (branch == null || requestChild || !candidate.sameOwner)) {
+              final family = await ensureBranch();
               await repository.requestFamilyChild(
                 rootId,
                 member,
                 key,
-                branchId: branch?.id,
+                branchId: family.id,
               );
             } else {
               await saveMember(member, key);
@@ -1465,10 +1480,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
           _RelativeAction.cancel: 'Cancelar solicitud'
         else ...{
           _RelativeAction.details: 'Ver detalles',
-          if (canLinkExisting)
-            _RelativeAction.linkExistingChild: pendingLink == null
-                ? _RelativeAction.linkExistingChild.label
-                : 'Ver solicitud de filiación',
+          if (canLinkExisting && pendingLink == null)
+            _RelativeAction.linkExistingChild:
+                _RelativeAction.linkExistingChild.label,
           _RelativeAction.unlink: 'Eliminar',
         },
       },
@@ -1483,11 +1497,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
     );
     if (!mounted || action == null) return;
     if (action == _RelativeAction.linkExistingChild) {
-      if (pendingLink != null) {
-        await _openBranchRequest(pendingLink.id);
-      } else {
-        await _associateChild(relative, branchId: branch!.id);
-      }
+      await _associateChild(relative, branchId: branch!.id);
       return;
     }
     if (action == _RelativeAction.cancel) {
@@ -1515,7 +1525,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
       final request = await widget.repository.request(requestId);
       if (!mounted) return;
       final child = request.completionChild;
-      final name = child != null
+      final name = request.initiatedByChild
+          ? '${request.sourceName} solicita a ${request.targetName} como progenitor'
+          : child != null
           ? '${request.sourceName} y ${request.targetName} con ${child.name} como cría'
           : request.familyChild?.child.name ?? request.targetName;
       final awaitingApproval =
@@ -2263,6 +2275,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       GenealogyFamilyBranch? couple,
       GenealogyRelative? coupleAnchor,
       bool connected = false,
+      bool firstParent = false,
     }) {
       final isPlaceholder = !isRoot && item == null;
       final diameter = isRoot ? 68.0 : 60.0;
@@ -2360,6 +2373,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
                     familyBranchId: familyBranchId,
                     branchChildren: branchChildren,
                     manualMothers: manualMothers,
+                    firstParent: firstParent,
                   )
                 : action,
             onBadge: connected
@@ -2509,10 +2523,25 @@ class _AnimalTreeState extends State<_AnimalTree> {
       final remaining = parents.where(
         (item) => item != father && item != mother,
       );
-      final left = father ?? remaining.firstOrNull;
-      final right =
-          mother ?? remaining.where((item) => item != left).firstOrNull;
+      final firstParentId = anchor == null && !connected
+          ? _branchesAsChild.singleOrNull?.root.relativeAnimalId
+          : null;
+      final branchRoot = firstParentId == null || parents.length > 2
+          ? null
+          : parents
+                .where((parent) => parent.relativeAnimalId == firstParentId)
+                .firstOrNull;
+      final left = branchRoot ?? father ?? remaining.firstOrNull;
+      final right = branchRoot != null
+          ? parents.where((item) => item != left).firstOrNull
+          : mother ?? remaining.where((item) => item != left).firstOrNull;
       final canAddParent = !connected && _canAddParents(parents, anchor);
+      final firstParent = anchor == null && parents.isEmpty;
+      final awaitingFirstParent =
+          anchor == null &&
+          parents.any(
+            (parent) => parent.pending && parent.familyBranchId != null,
+          );
       final needsSideLane =
           !connected &&
           anchor != null &&
@@ -2573,23 +2602,35 @@ class _AnimalTreeState extends State<_AnimalTree> {
         }
       }
       if (canAddParent || left != null) {
-        lines.add((leftPosition, junction));
+        (left?.pending == true ? pendingLines : lines).add((
+          leftPosition,
+          junction,
+        ));
         node(
           leftPosition,
           'Progenitor 1',
           item: left,
-          relationship: GenealogyRelationship.father,
+          relationship: awaitingFirstParent
+              ? null
+              : GenealogyRelationship.father,
+          firstParent: firstParent,
           anchor: anchor,
           connected: connected,
         );
       }
       if (canAddParent || right != null) {
-        lines.add((junction, rightPosition));
+        (right?.pending == true ? pendingLines : lines).add((
+          junction,
+          rightPosition,
+        ));
         node(
           rightPosition,
           'Progenitor 2',
           item: right,
-          relationship: GenealogyRelationship.mother,
+          relationship: awaitingFirstParent
+              ? null
+              : GenealogyRelationship.mother,
+          firstParent: firstParent,
           anchor: anchor,
           connected: connected,
         );

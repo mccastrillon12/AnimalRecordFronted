@@ -337,6 +337,21 @@ projectGenealogyBranches(
           ),
         );
       }
+      if (branch.pendingPartner case final candidate?
+          when partner == null &&
+              child.parentIds?.contains(genealogyMemberId(root)) != false) {
+        represented.add((
+          genealogyMemberId(candidate),
+          GenealogyRelationship.partner,
+        ));
+        branchParents.add(
+          _branchRelative(
+            candidate,
+            tree,
+            relationship: GenealogyRelationship.parent,
+          ),
+        );
+      }
     }
   }
   final items = [

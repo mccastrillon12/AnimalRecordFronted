@@ -105,9 +105,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   String? _relativeId;
   String? _relativeTreeId;
   List<GenealogyCandidate> _candidates = const [];
-  static const _searchBatchSize = 10;
-  int _visibleCandidateCount = _searchBatchSize;
-  final _searchScrollController = ScrollController();
   GenealogyCandidate? _selectedCandidate;
   GenealogyCandidate? _selectedDetails;
   final _candidatePhotos = <String, Future<String?>>{};
@@ -129,7 +126,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           : GenealogySex.male;
     }
     if (widget.searchById) {
-      _searchScrollController.addListener(_showMoreCandidates);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _searchFocus.requestFocus();
       });
@@ -150,7 +146,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     _debounce?.cancel();
     _input.dispose();
     _searchFocus.dispose();
-    _searchScrollController.dispose();
     super.dispose();
   }
 
@@ -166,7 +161,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     final valid = RegExp(r'^[A-Z][A-Z0-9]*$').hasMatch(suffix);
     setState(() {
       _candidates = const [];
-      _visibleCandidateCount = _searchBatchSize;
       _candidatePhotos.clear();
       _selectedCandidate = null;
       _selectedDetails = null;
@@ -210,7 +204,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           for (final item in found)
             if (item.id != widget.animal.id) item.id: item,
         }.values.toList();
-        _loadCandidatePhotos(0);
         _exactResult = exact;
         _searching = false;
       });
@@ -222,27 +215,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             ? 'No se pudo buscar con ese prefijo. Revisa el ID de AnimalRecord.'
             : 'No se pudo realizar la búsqueda. Intenta de nuevo.';
       });
-    }
-  }
-
-  void _showMoreCandidates() {
-    if (_visibleCandidateCount >= _candidates.length ||
-        _searchScrollController.position.extentAfter > 160) {
-      return;
-    }
-    setState(() {
-      final previousCount = _visibleCandidateCount;
-      _visibleCandidateCount += _searchBatchSize;
-      _loadCandidatePhotos(previousCount);
-    });
-  }
-
-  void _loadCandidatePhotos(int start) {
-    for (final candidate
-        in _candidates.skip(start).take(_visibleCandidateCount - start)) {
-      if (candidate.profilePictureUrl == null && candidate.sameOwner) {
-        _candidatePhotos[candidate.id] = _loadOwnedPhoto(candidate.id);
-      }
     }
   }
 
@@ -275,7 +247,12 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
 
   Widget _searchPicture(GenealogyCandidate candidate) => FutureBuilder<String?>(
     key: ValueKey(candidate.id),
-    future: _candidatePhotos[candidate.id],
+    future: candidate.profilePictureUrl == null && candidate.sameOwner
+        ? _candidatePhotos.putIfAbsent(
+            candidate.id,
+            () => _loadOwnedPhoto(candidate.id),
+          )
+        : _candidatePhotos[candidate.id],
     builder: (context, snapshot) => ClipRRect(
       borderRadius: BorderRadius.circular(6),
       child: SizedBox.square(
@@ -523,11 +500,45 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     }
     final messageInset = widget.searchById ? AppSpacing.l : 0.0;
     final creatingManualRelative = !widget.searchById && widget.editing == null;
+    final footer = <Widget>[
+      if (widget.completeFamily case final complete?)
+        if (_selectedCandidate case final candidate?)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: messageInset),
+            child: OutlinedButton(
+              onPressed: _saving || _writeStarted
+                  ? null
+                  : () async {
+                      if (ModalRoute.of(context)?.isCurrent != true) {
+                        return;
+                      }
+                      final changed = await complete(candidate);
+                      if (changed && context.mounted) {
+                        Navigator.pop(context, true);
+                      }
+                    },
+              child: const Text('Completar rama con una cría'),
+            ),
+          ),
+      if (_error case final message?)
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            messageInset,
+            AppSpacing.m,
+            messageInset,
+            0,
+          ),
+          child: Text(
+            message,
+            style: AppTypography.body6.copyWith(color: AppColors.error),
+          ),
+        ),
+    ];
     return PopScope(
       canPop: !_saving,
       child: GenealogyPageLayout(
         title: widget.title,
-        scrollController: widget.searchById ? _searchScrollController : null,
+        scrollBody: !widget.searchById,
         useBackButton: !widget.searchById,
         titleStyle: widget.searchById ? AppTypography.body1 : null,
         headerBottomSpacing: widget.searchById ? AppSpacing.l : AppSpacing.m,
@@ -552,49 +563,31 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
                 isLoading: _saving,
                 onPressed: _canSave ? _save : null,
               ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: widget.searchById ? 0 : AppSpacing.l,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.searchById) ..._searchFields() else ..._manualFields(),
-              if (widget.completeFamily case final complete?)
-                if (_selectedCandidate case final candidate?)
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: messageInset),
-                    child: OutlinedButton(
-                      onPressed: _saving || _writeStarted
-                          ? null
-                          : () async {
-                              if (ModalRoute.of(context)?.isCurrent != true) {
-                                return;
-                              }
-                              final changed = await complete(candidate);
-                              if (changed && context.mounted) {
-                                Navigator.pop(context, true);
-                              }
-                            },
-                      child: const Text('Completar rama con una cría'),
-                    ),
-                  ),
-              if (_error case final message?)
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    messageInset,
-                    AppSpacing.m,
-                    messageInset,
-                    0,
-                  ),
-                  child: Text(
-                    message,
-                    style: AppTypography.body6.copyWith(color: AppColors.error),
-                  ),
+        child: widget.searchById
+            ? ListView.builder(
+                padding: EdgeInsets.zero,
+                itemCount: 1 + _candidates.length + footer.length,
+                itemBuilder: (_, index) {
+                  if (index == 0) {
+                    return Column(children: _searchFields());
+                  }
+                  final row = index - 1;
+                  if (row >= _candidates.length) {
+                    return footer[row - _candidates.length];
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
+                    child: _candidateTile(_candidates[row]),
+                  );
+                },
+              )
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [..._manualFields(), ...footer],
                 ),
-            ],
-          ),
-        ),
+              ),
       ),
     );
   }
@@ -640,11 +633,8 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     ),
     const SizedBox(height: AppSpacing.l),
     if (_searching) const Center(child: CircularProgressIndicator()),
-    for (final candidate in _candidates.take(_visibleCandidateCount))
-      Padding(
-        padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
-        child: _candidateTile(candidate),
-      ),
+    if (_exactResult && _candidates.isEmpty)
+      const Center(child: Text('No se encontró un animal con ese ID.')),
   ];
 
   Widget _candidateTile(GenealogyCandidate candidate) {

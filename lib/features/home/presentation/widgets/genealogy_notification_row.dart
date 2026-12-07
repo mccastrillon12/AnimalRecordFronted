@@ -61,6 +61,9 @@ class GenealogyNotificationRow extends StatelessWidget {
     final from = details.sourceName;
     final to = details.targetName;
     final child = details.familyChild?.child;
+    if (details.initiatedByChild) {
+      return 'vincular a $to como progenitor de $from';
+    }
     return switch (details.relationship) {
       GenealogyRelationship.partner when details.completionChild != null =>
         'vincular a $from y $to como pareja y a ${details.completionChild!.name} como su cría',

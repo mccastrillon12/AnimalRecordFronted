@@ -134,6 +134,8 @@ class GenealogyRequest {
   final String? initiatorAnimalId;
   final String? familyBranchId;
 
+  final bool initiatedByChild;
+
   GenealogyRelative? get completionChild =>
       initiatorAnimalId != null &&
           familyPartner?.inviteChildrenSeparately == false
@@ -182,6 +184,7 @@ class GenealogyRequest {
     this.approvals,
     this.initiatorAnimalId,
     this.familyBranchId,
+    this.initiatedByChild = false,
   });
 }
 
@@ -346,6 +349,12 @@ abstract interface class AnimalGenealogyRepository {
     String intentId, {
     required bool partner,
   });
+  Future<void> requestFirstParent(
+    String animalId,
+    String parentAnimalId,
+    String intentId,
+  );
+
   Future<void> requestBranchPartner(
     String animalId,
     String branchId,

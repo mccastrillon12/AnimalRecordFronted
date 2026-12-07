@@ -200,6 +200,14 @@ class ModalPageLayout extends StatelessWidget {
                               keepBottomActionAboveKeyboard,
                           child: LayoutBuilder(
                             builder: (context, viewportConstraints) {
+                              if (!scrollBody) {
+                                return Column(
+                                  children: [
+                                    _buildHeaderTitle(),
+                                    Expanded(child: child),
+                                  ],
+                                );
+                              }
                               Widget content = SizedBox(
                                 width: double.infinity,
                                 child: Column(
