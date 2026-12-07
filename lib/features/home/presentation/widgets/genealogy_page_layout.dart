@@ -21,6 +21,7 @@ class GenealogyPageLayout extends StatelessWidget {
     this.bottomChild,
     this.bottomPadding,
     this.scrollBody = true,
+    this.scrollController,
   });
 
   final String title;
@@ -34,6 +35,7 @@ class GenealogyPageLayout extends StatelessWidget {
   final Widget? bottomChild;
   final EdgeInsetsGeometry? bottomPadding;
   final bool scrollBody;
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context) => ModalPageLayout(
@@ -78,6 +80,7 @@ class GenealogyPageLayout extends StatelessWidget {
           ]
         : null,
     scrollBody: scrollBody,
+    scrollController: scrollController,
     bottomChild: bottomChild,
     bottomPadding: bottomPadding,
     child: Column(

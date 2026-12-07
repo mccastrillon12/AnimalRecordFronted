@@ -1851,6 +1851,53 @@ void main() {
     },
   );
 
+  testWidgets('shows more ID matches in batches of ten while scrolling', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    when(() => repository.suggestAnimals('root', 'AR-F')).thenAnswer(
+      (_) async => List.generate(
+        23,
+        (index) => GenealogyCandidate(
+          id: 'candidate-$index',
+          name: 'Candidato $index',
+          code: 'AR-F${100 + index}',
+          sameOwner: false,
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GenealogyRelativeForm(
+          animal: _animal,
+          repository: repository,
+          relationship: GenealogyRelationship.child,
+          title: 'Cría',
+          searchById: true,
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(EditableText), 'F');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    final scroll = tester
+        .widget<SingleChildScrollView>(find.byType(SingleChildScrollView).first)
+        .controller!;
+    expect(find.text('Candidato 9'), findsOneWidget);
+    expect(find.text('Candidato 10'), findsNothing);
+
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(find.text('Candidato 19'), findsOneWidget);
+    expect(find.text('Candidato 20'), findsNothing);
+
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(find.text('Candidato 22'), findsOneWidget);
+    verify(() => repository.suggestAnimals('root', 'AR-F')).called(1);
+  });
+
   testWidgets(
     'finds matches from the first letter and shows the pending parent link',
     (tester) async {
@@ -1983,8 +2030,7 @@ void main() {
         of: card,
         matching: find.text('lore***@exam***'),
       );
-      final resultsTitle = find.text('Animales encontrados');
-      expect(tester.widget<Text>(resultsTitle).style, AppTypography.body3);
+      expect(find.text('Animales encontrados'), findsNothing);
       expect(tester.widget<Text>(code).style, AppTypography.body4);
       for (final tutorField in [owner, email]) {
         expect(
@@ -1993,17 +2039,12 @@ void main() {
         );
       }
       expect(
-        tester.getTopLeft(resultsTitle).dy -
-            tester.getBottomLeft(searchField).dy,
+        tester.getTopLeft(card).dy - tester.getBottomLeft(searchField).dy,
         24,
       );
       expect(
-        tester.getTopLeft(card).dy - tester.getBottomLeft(resultsTitle).dy,
-        16,
-      );
-      expect(
         tester.getTopLeft(resultImage).dx,
-        tester.getTopLeft(resultsTitle).dx,
+        tester.getTopLeft(searchField).dx,
       );
       expect(
         tester.getCenter(owner).dy,

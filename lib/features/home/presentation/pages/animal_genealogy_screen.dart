@@ -986,17 +986,14 @@ class _AnimalTreeState extends State<_AnimalTree> {
         familyPartner?.relativeAnimalId != null &&
         partnerOwner != null;
     final requestChild = registeredPair && partnerOwner == false;
-    final searchUnavailable = anchor != null || hasSavedChildren
-        ? 'Puedes consultar el ID. Para guardar un vínculo por ID, el animal de origen debe estar registrado.'
-        : addingChild &&
-              familyBranchId != null &&
-              (partnerId == null || familyPartner?.isManual == true)
-        ? 'Esta rama antigua admite crías por detalles. Para agregar una cría por ID, la pareja debe estar en una rama persistente.'
-        : addingChild &&
-              familyPartner?.relativeAnimalId != null &&
-              partnerOwner == null
-        ? 'No se pudo verificar quién es el tutor de ${familyPartner!.name}.'
-        : null;
+    final searchUnavailable =
+        anchor != null ||
+        hasSavedChildren ||
+        (addingChild &&
+            ((familyBranchId != null &&
+                    (partnerId == null || familyPartner?.isManual == true)) ||
+                (familyPartner?.relativeAnimalId != null &&
+                    partnerOwner == null)));
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -1022,14 +1019,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
                     drafts[id] = GenealogyRelationship.child;
                   }
                 },
-          linkUnavailableReason: action == _RelativeAction.search
-              ? searchUnavailable
-              : null,
+          linkUnavailable:
+              action == _RelativeAction.search && searchUnavailable,
           searchById: action == _RelativeAction.search,
           canUploadPhoto: !requestChild,
-          notice: action == _RelativeAction.search && requestChild
-              ? _partnerApprovalNotice(familyPartner!.name)
-              : null,
           validateCandidate: familyAsChild == null
               ? null
               : (candidate) =>
@@ -1081,9 +1074,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
     if (!mounted) return;
     if (changed != false) _refresh();
   }
-
-  String _partnerApprovalNotice(String partner) =>
-      'La propuesta se enviará a las cuentas que deban aprobarla, incluido el tutor de $partner.';
 
   Future<bool> _completeFamilyAsPartner(GenealogyCandidate root) async {
     final changed = await Navigator.push<bool>(
@@ -1226,13 +1216,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
               ? 'Selecciona un animal diferente de la cría.'
               : null,
           submitLabel: completionChild != null ? 'Enviar solicitud' : null,
-          notice: completionChild != null
-              ? 'La solicitud propone la pareja y la filiación de ${completionChild.name}.'
-              : action == _RelativeAction.search && replacement
-              ? 'Al confirmar la pareja, cada cría se aprobará por separado.'
-              : action == _RelativeAction.search && requestChild
-              ? _partnerApprovalNotice(familyPartner!.name)
-              : null,
           saveRegistered: (candidate, key) async {
             final member = GenealogyMemberInput.registered(candidate.id);
             if (partner && (!candidate.sameOwner || completionChild != null)) {
