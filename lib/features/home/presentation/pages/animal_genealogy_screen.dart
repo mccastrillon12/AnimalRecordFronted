@@ -121,6 +121,8 @@ class _AnimalTreeState extends State<_AnimalTree> {
   final _familyBranchOrder = <String?, List<String>>{};
   String? _newDraftId;
   final _newFamilySlot = GlobalKey();
+  final _sharedFamilyFocus = GlobalKey();
+  String? _focusedFamilyLayout;
   String? _newSlotAnchor;
   _Branch? _newSlotBranch;
   final _photos = <String, ({DateTime expiresAt, Future<String?> value})>{};
@@ -335,6 +337,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
             branch.partner,
             ...branch.children,
           ],
+          for (final branch in _savedBranches) ...branch.children,
         ].nonNulls)
           if (!relative.isManual && !relative.pending)
             if (relative.relativeAnimalId case final id? when id != _animal.id)
@@ -352,7 +355,36 @@ class _AnimalTreeState extends State<_AnimalTree> {
           }
         }),
       );
-      return Map.fromEntries(families.nonNulls);
+      final result = Map.fromEntries(families.nonNulls);
+      final childPaths = <String, String>{};
+      for (final entry in result.entries) {
+        for (final branch in entry.value.branches) {
+          for (final child in branch.children) {
+            final childId = child.relativeAnimalId;
+            if (childId != null &&
+                childId != _animal.id &&
+                childId != entry.key &&
+                !ids.contains(childId)) {
+              childPaths.putIfAbsent(childId, () => entry.key);
+            }
+          }
+        }
+      }
+      final childFamilies = await Future.wait(
+        childPaths.entries.map((entry) async {
+          try {
+            final family = await widget.repository.connected(
+              _animal.id,
+              entry.key,
+              via: [entry.value],
+            );
+            return MapEntry(entry.key, family);
+          } catch (_) {
+            return null;
+          }
+        }),
+      );
+      return {...result, ...Map.fromEntries(childFamilies.nonNulls)};
     } catch (_) {
       return {};
     }
@@ -2129,21 +2161,21 @@ class _AnimalTreeState extends State<_AnimalTree> {
           return FutureBuilder<Map<String, List<GenealogyRelative>>>(
             future: _branchParents,
             builder: (context, parents) =>
-                !parents.hasData &&
-                    parents.connectionState == ConnectionState.waiting
+                parents.connectionState == ConnectionState.waiting
                 ? const Center(child: CircularProgressIndicator())
                 : FutureBuilder<Map<String, ConnectedGenealogy>>(
                     future: _relatedFamilies,
-                    builder: (context, families) => LayoutBuilder(
-                      builder: (context, constraints) => _diagram(
-                        snapshot.data!,
-                        parents.data ?? const {},
-                        constraints.maxWidth,
-                        families.connectionState == ConnectionState.done
-                            ? families.data ?? const {}
-                            : const {},
-                      ),
-                    ),
+                    builder: (context, families) =>
+                        families.connectionState == ConnectionState.waiting
+                        ? const Center(child: CircularProgressIndicator())
+                        : LayoutBuilder(
+                            builder: (context, constraints) => _diagram(
+                              snapshot.data!,
+                              parents.data ?? const {},
+                              constraints.maxWidth,
+                              families.data ?? const {},
+                            ),
+                          ),
                   ),
           );
         },
@@ -2199,14 +2231,53 @@ class _AnimalTreeState extends State<_AnimalTree> {
     const nodeGutter = 44.0;
     double childOverhang(int count) =>
         count > 1 ? (count - 1) * childSpacing / 2 : 0;
-    double coupleHalfSpan(List<GenealogyFamilyBranch> branches) {
-      var maxChildren = 0;
-      for (final branch in branches) {
-        if (branch.children.length > maxChildren) {
-          maxChildren = branch.children.length;
+    List<double> siblingOffsets(List<GenealogyRelative?> children) {
+      final offsets = <double>[];
+      var x = 0.0;
+      for (final child in children) {
+        offsets.add(x);
+        x += childSpacing;
+        if (child?.relativeAnimalId case final childId?) {
+          final related = relatedFamilies[childId];
+          var room = 0.0;
+          for (final branch
+              in related?.branches ?? const <PersistentGenealogyBranch>[]) {
+            if (branch.partner == null ||
+                branch.partnershipEnded ||
+                (genealogyMemberId(branch.root) != childId &&
+                    genealogyMemberId(branch.partner!) != childId)) {
+              continue;
+            }
+            final width =
+                2 * (parentGap + childOverhang(branch.children.length));
+            if (width > room) room = width;
+          }
+          x += room;
         }
       }
-      return parentGap + childOverhang(maxChildren);
+      return offsets;
+    }
+
+    List<double> siblingDistances(
+      List<GenealogyRelative> siblings,
+      int direction,
+    ) {
+      if (direction > 0) {
+        return siblingOffsets([null, ...siblings]).skip(1).toList();
+      }
+      final offsets = siblingOffsets([...siblings.reversed, null]);
+      return [
+        for (final offset in offsets.reversed.skip(1)) offsets.last - offset,
+      ];
+    }
+
+    double coupleHalfSpan(List<GenealogyFamilyBranch> branches) {
+      var maxWidth = 0.0;
+      for (final branch in branches) {
+        final width = siblingOffsets(branch.children).lastOrNull ?? 0;
+        if (width > maxWidth) maxWidth = width;
+      }
+      return parentGap + maxWidth / 2;
     }
 
     final rootY =
@@ -2276,9 +2347,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
       GenealogyRelative? coupleAnchor,
       bool connected = false,
       bool firstParent = false,
+      bool shared = false,
     }) {
       final isPlaceholder = !isRoot && item == null;
-      final diameter = isRoot ? 68.0 : 60.0;
+      final diameter = isRoot && !shared ? 68.0 : 60.0;
       String? captionFor(_RegisteredPreview? preview) {
         final profile = preview?.animal;
         final date = profile?.unknownBirthDate == true
@@ -2343,12 +2415,16 @@ class _AnimalTreeState extends State<_AnimalTree> {
           width: diameter,
           height: diameter,
           child: _GenealogyCircle(
-            key: isNewSlot ? _newFamilySlot : null,
+            key: isRoot && shared
+                ? _sharedFamilyFocus
+                : isNewSlot
+                ? _newFamilySlot
+                : null,
             label: isRoot ? _name : item?.name ?? label,
             picture: isPlaceholder
                 ? null
                 : _picture(
-                    item,
+                    isRoot ? null : item,
                     diameter,
                     animalId: registeredChild?.relativeAnimalId,
                     connected: connected,
@@ -2376,10 +2452,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
                     firstParent: firstParent,
                   )
                 : action,
-            onBadge: connected
-                ? null
-                : isRoot
+            onBadge: isRoot
                 ? (_editable ? () => _addBranch(tree) : null)
+                : connected
+                ? null
                 : (!_editable
                       ? null
                       : item?.readOnly == true
@@ -2396,7 +2472,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
                       : item?.isManual == true
                       ? null
                       : action),
-            showMore: item != null && !item.isManual,
+            showMore: !isRoot && item != null && !item.isManual,
           ),
         ),
       );
@@ -2456,10 +2532,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
     }) {
       if (children.isEmpty) return;
       final railY = y - childRailInset;
-      final firstX =
-          (childCenterX ?? junction.dx) - childOverhang(children.length);
+      final offsets = siblingOffsets(children);
+      final firstX = (childCenterX ?? junction.dx) - offsets.last / 2;
       for (final (index, child) in children.indexed) {
-        final x = firstX + index * childSpacing;
+        final x = firstX + offsets[index];
         final position = Offset(x, y);
         if (child?.pending == true) {
           final start = partner?.pending == true
@@ -2517,26 +2593,41 @@ class _AnimalTreeState extends State<_AnimalTree> {
       GenealogyRelative? anchor,
       bool connected = false,
     }) {
-      final fathers = _relatives(relatives, GenealogyRelationship.father);
-      final mothers = _relatives(relatives, GenealogyRelationship.mother);
-      final parents = relatives.where((item) => item.relationship.isParent);
-      final father = fathers.firstOrNull;
-      final mother = mothers.firstOrNull;
-      final remaining = parents.where(
-        (item) => item != father && item != mother,
-      );
-      final firstParentId = anchor == null && !connected
+      final parents = relatives
+          .where((item) => item.relationship.isParent)
+          .toList();
+      final firstParentId = anchor == null
           ? _branchesAsChild.singleOrNull?.root.relativeAnimalId
-          : null;
-      final branchRoot = firstParentId == null || parents.length > 2
-          ? null
-          : parents
-                .where((parent) => parent.relativeAnimalId == firstParentId)
-                .firstOrNull;
-      final left = branchRoot ?? father ?? remaining.firstOrNull;
-      final right = branchRoot != null
-          ? parents.where((item) => item != left).firstOrNull
-          : mother ?? remaining.where((item) => item != left).firstOrNull;
+          : relatedFamilies[anchor.relativeAnimalId]?.branches
+                .where(
+                  (branch) => branch.children.any(
+                    (child) =>
+                        genealogyMemberId(child) == genealogyMemberId(anchor),
+                  ),
+                )
+                .singleOrNull
+                ?.root
+                .relativeAnimalId;
+      parents.sort((a, b) {
+        if (firstParentId != null) {
+          final aFirst = a.relativeAnimalId == firstParentId;
+          final bFirst = b.relativeAnimalId == firstParentId;
+          if (aFirst != bFirst) return aFirst ? -1 : 1;
+        }
+        if (a.pending != b.pending) return a.pending ? 1 : -1;
+        final aCreated = a.createdAt;
+        final bCreated = b.createdAt;
+        if ((aCreated == null) != (bCreated == null)) {
+          return aCreated == null ? 1 : -1;
+        }
+        if (aCreated != null && bCreated != null) {
+          final order = aCreated.compareTo(bCreated);
+          if (order != 0) return order;
+        }
+        return genealogyMemberId(a).compareTo(genealogyMemberId(b));
+      });
+      final left = parents.firstOrNull;
+      final right = parents.skip(1).firstOrNull;
       final canAddParent = !connected && _canAddParents(parents, anchor);
       final firstParent = anchor == null && parents.isEmpty;
       final awaitingFirstParent =
@@ -2579,19 +2670,17 @@ class _AnimalTreeState extends State<_AnimalTree> {
         lines.add((junction, descendant));
       }
       if (siblings.isNotEmpty) {
+        final distances = siblingDistances(siblings, side);
         final railY = descendant.dy - childRailInset;
         final railStart = Offset(junction.dx, railY);
-        final railEnd = railStart.translate(
-          side * siblings.length * childSpacing,
-          0,
-        );
+        final railEnd = railStart.translate(side * distances.last, 0);
         lines.addAll([
           (junction, railStart),
           (railStart, railEnd),
           if (!needsSideLane) (railStart, descendant),
         ]);
         for (final (index, sibling) in siblings.indexed) {
-          final x = junction.dx + side * (index + 1) * childSpacing;
+          final x = junction.dx + side * distances[index];
           final position = Offset(x, descendant.dy);
           lines.add((Offset(x, railY), position));
           node(
@@ -2676,6 +2765,254 @@ class _AnimalTreeState extends State<_AnimalTree> {
         }
       }
     }
+
+    Widget diagramContent() {
+      final content = Column(
+        children: [
+          const SizedBox(height: 4),
+          if (_sectionErrors.isNotEmpty) ...[
+            Text(
+              'Secciones pendientes: ${_sectionErrors.map((section) => switch (section) {
+                GenealogySection.manualRelatives => 'parientes manuales',
+                GenealogySection.registeredLinks => 'vínculos registrados',
+                GenealogySection.familyBranches => 'ramas',
+                GenealogySection.outgoingRequests => 'solicitudes enviadas',
+              }).join(', ')}.',
+              textAlign: TextAlign.center,
+            ),
+            TextButton(onPressed: _refresh, child: const Text('Reintentar')),
+          ],
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: viewportWidth),
+              child: Center(
+                child: SizedBox(
+                  width: rightEdge - leftEdge,
+                  height: bottom - topEdge,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned.fill(
+                        child: Transform.translate(
+                          offset: Offset(0, -topEdge),
+                          child: CustomPaint(
+                            painter: _GenealogyLines(
+                              lines,
+                              pendingLines,
+                              circleClearances,
+                              labelClearances,
+                              -leftEdge,
+                            ),
+                          ),
+                        ),
+                      ),
+                      for (final node in nodes)
+                        Positioned(
+                          left: node.left! - leftEdge,
+                          top: node.top! - topEdge,
+                          width: node.width,
+                          height: node.height,
+                          child: node.child,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (empty && _sectionErrors.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(36, 12, 36, 32),
+              child: Text(
+                _editable
+                    ? 'Toca el "+" de $_name para empezar a llenar su árbol generacional'
+                    : '$_name aún no tiene parentescos registrados.',
+                textAlign: TextAlign.center,
+                style: AppTypography.body4.copyWith(color: AppColors.greyMedio),
+              ),
+            ),
+        ],
+      );
+      return RefreshIndicator(
+        onRefresh: _reloadTree,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: content,
+        ),
+      );
+    }
+
+    final sharedBranches = _sharedBranches(tree, relatedFamilies);
+    if (sharedBranches.isNotEmpty) {
+      final familyRoot = sharedBranches.first.root;
+      final sharedChildren = [
+        for (final branch in sharedBranches) ...branch.children,
+      ];
+      final sharedMembers = {
+        for (final relative in [
+          ...items,
+          for (final branch in displayedBranches)
+            ...[branch.partner, ...branch.children].nonNulls,
+        ])
+          genealogyMemberId(relative): relative,
+      };
+      const familyOrigin = Offset(0, 86);
+      bottom = familyOrigin.dy + 76;
+      void familyNode(Offset position, GenealogyRelative member) {
+        final id = genealogyMemberId(member);
+        final current = id == _animal.id;
+        final local = sharedMembers[id];
+        node(
+          position,
+          member.name,
+          item: local ?? member,
+          isRoot: current,
+          connected: !current && local == null,
+          shared: true,
+        );
+      }
+
+      familyNode(familyOrigin, familyRoot);
+      final unions = <String, List<PersistentGenealogyBranch>>{};
+      for (final branch in sharedBranches) {
+        (unions[genealogyMemberId(branch.root)] ??= []).add(branch);
+      }
+      final spans = <String, double>{};
+      final extents = <String, double>{};
+      late double Function(String) familyExtent;
+      List<double> childOffsets(List<GenealogyRelative> children) {
+        final offsets = <double>[];
+        var x = 0.0;
+        for (final child in children) {
+          offsets.add(x);
+          x += childSpacing + familyExtent(genealogyMemberId(child));
+        }
+        return offsets;
+      }
+
+      double unionSpan(String id) => spans.putIfAbsent(id, () {
+        final branches = unions[id];
+        if (branches == null) return 0;
+        var widest = 0.0;
+        for (final branch in branches) {
+          final offsets = childOffsets(orderGenealogyChildren(branch.children));
+          final width = offsets.lastOrNull ?? 0;
+          if (width > widest) widest = width;
+        }
+        return parentGap + widest / 2;
+      });
+      familyExtent = (id) => extents.putIfAbsent(id, () {
+        final branches = unions[id];
+        if (branches == null) return 0;
+        final span = unionSpan(id);
+        var right = 2 * span;
+        for (final branch in branches) {
+          final children = orderGenealogyChildren(branch.children);
+          if (children.isEmpty) continue;
+          final lastOffset = childOffsets(children).last;
+          final edge =
+              span +
+              lastOffset / 2 +
+              familyExtent(genealogyMemberId(children.last));
+          if (edge > right) right = edge;
+        }
+        return right;
+      });
+
+      double drawUnions(Offset origin, GenealogyRelative root) {
+        final id = genealogyMemberId(root);
+        final branches = unions[id];
+        if (branches == null) return origin.dy;
+        final span = unionSpan(id);
+        var rowY = origin.dy;
+        var lastRow = rowY;
+        for (final (index, branch) in branches.indexed) {
+          final partner = branch.partner!;
+          final start = Offset(origin.dx, rowY);
+          final end = start.translate(2 * span, 0);
+          final junction = start.translate(span, 0);
+          lastRow = rowY;
+          lines.add((start, end));
+          familyNode(end, partner);
+
+          final localBranch = displayedBranches
+              .where((family) => family.id == branch.id)
+              .firstOrNull;
+          if (_editable && localBranch != null) {
+            nodes.add(
+              _junction(
+                junction,
+                () => _addCoupleChild(localBranch),
+                label: 'Agregar cría de Pareja ${index + 1}',
+              ),
+            );
+          } else if (branch.children.any(
+            (child) => child.relativeAnimalId == _animal.id,
+          )) {
+            final parents = items.where(
+              (item) =>
+                  item.relationship.isParent &&
+                  (genealogyMemberId(item) == id ||
+                      genealogyMemberId(item) == genealogyMemberId(partner)),
+            );
+            if (_canAddChild(parents: parents)) {
+              nodes.add(
+                _junction(
+                  junction,
+                  () => _addParentsChild(null, parents),
+                  label: 'Agregar cría de los progenitores de $_name',
+                ),
+              );
+            }
+          }
+
+          final children = orderGenealogyChildren(branch.children);
+          var lowest = rowY;
+          if (children.isNotEmpty) {
+            final offsets = childOffsets(children);
+            final railY = rowY + generationGap - childRailInset;
+            lines.add((junction, Offset(junction.dx, railY)));
+            for (final (childIndex, child) in children.indexed) {
+              final position = Offset(
+                junction.dx - offsets.last / 2 + offsets[childIndex],
+                rowY + generationGap,
+              );
+              final rail = Offset(position.dx, railY);
+              lines.addAll([
+                (Offset(junction.dx, railY), rail),
+                (rail, position),
+              ]);
+              familyNode(position, child);
+              final childBottom = drawUnions(position, child);
+              if (childBottom > lowest) lowest = childBottom;
+            }
+          }
+          rowY = lowest + partnerRowGap;
+        }
+        if (lastRow != origin.dy) {
+          lines.add((origin, Offset(origin.dx, lastRow)));
+        }
+        return rowY - partnerRowGap;
+      }
+
+      drawUnions(familyOrigin, familyRoot);
+      final layoutId = [
+        _animal.id,
+        for (final branch in sharedBranches) branch.id,
+        for (final child in sharedChildren) genealogyMemberId(child),
+      ].join('/');
+      if (_focusedFamilyLayout != layoutId) {
+        _focusedFamilyLayout = layoutId;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_sharedFamilyFocus.currentContext case final target?) {
+            Scrollable.ensureVisible(target, alignment: .5);
+          }
+        });
+      }
+      return diagramContent();
+    }
+    _focusedFamilyLayout = null;
 
     if (showParents) {
       parentRow(rootPosition, rootY - generationGap, items);
@@ -2763,12 +3100,12 @@ class _AnimalTreeState extends State<_AnimalTree> {
     if (familyBranches.length > 1) {
       lines.add((rootPosition, Offset(rootPosition.dx, laneY)));
     }
-    for (final (index, sibling)
-        in (showParents ? const <GenealogyRelative>[] : siblings).indexed) {
-      final position = Offset(
-        rootPosition.dx - (index + 1) * childSpacing,
-        rootY,
-      );
+    final standaloneSiblings = showParents
+        ? const <GenealogyRelative>[]
+        : siblings;
+    final distances = siblingDistances(standaloneSiblings, -1);
+    for (final (index, sibling) in standaloneSiblings.indexed) {
+      final position = Offset(rootPosition.dx - distances[index], rootY);
       node(position, 'Cría ${index + 2}', item: sibling);
     }
     node(rootPosition, _name, isRoot: true);
@@ -2999,8 +3336,28 @@ class _AnimalTreeState extends State<_AnimalTree> {
                 branch.children.nonNulls.any(isNew))
               branch,
         ];
-        final halfSpan = coupleHalfSpan(extraBranches);
-        var rowY = source.dy;
+        final aligned = branches.where((branch) {
+          final partner = branch.partner;
+          final position = partner == null
+              ? null
+              : positions[genealogyMemberId(partner)];
+          return position != null &&
+              position.dx > source.dx &&
+              position.dy == source.dy;
+        }).firstOrNull;
+        final alignedPartner = aligned?.partner;
+        final alignedPosition = alignedPartner == null
+            ? null
+            : positions[genealogyMemberId(alignedPartner)];
+        final halfSpan = alignedPosition == null
+            ? coupleHalfSpan(extraBranches)
+            : (alignedPosition.dx - source.dx) / 2;
+        var rowY =
+            source.dy +
+            (aligned == null
+                ? 0
+                : partnerRowGap +
+                      (aligned.children.isEmpty ? 0 : generationGap));
         for (final branch in extraBranches) {
           final partner =
               branch.previousPartner || branch.partner?.pending == true
@@ -3029,14 +3386,17 @@ class _AnimalTreeState extends State<_AnimalTree> {
             );
             final childY = coupleY + generationGap;
             var childCenterX = middle.dx;
-            final childOffsets = [
-              for (var index = 0; index < children.length; index++)
-                index * childSpacing - childOverhang(children.length),
-            ];
-            while (childOffsets.any(
-              (offset) => isOccupied(Offset(childCenterX + offset, childY)),
-            )) {
-              childCenterX -= childSpacing;
+            final offsets = siblingOffsets(children);
+            bool childRowOccupied() => offsets.any(
+              (offset) => isOccupied(
+                Offset(childCenterX + offset - offsets.last / 2, childY),
+              ),
+            );
+            if (childRowOccupied()) {
+              childCenterX = middle.dx - childSpacing - offsets.last / 2;
+              while (childRowOccupied()) {
+                childCenterX -= childSpacing;
+              }
             }
             childrenRow(
               middle,
@@ -3051,24 +3411,34 @@ class _AnimalTreeState extends State<_AnimalTree> {
             );
           } else {
             if (partner == null && children.isEmpty) continue;
+            final span = halfSpan;
+            bool crossesRelative(double y) => circleClearances.any(
+              (circle) =>
+                  !circle.contains(source) &&
+                  circle.left < source.dx + 2 * span &&
+                  circle.right > source.dx &&
+                  circle.top - 6 < y &&
+                  circle.bottom + 6 > y,
+            );
+            final offsets = siblingOffsets(children);
+            final childWidth = offsets.lastOrNull ?? 0;
             bool rowOccupied(double y) =>
-                isOccupied(Offset(source.dx + 2 * halfSpan, y)) ||
-                [
-                  for (var index = 0; index < children.length; index++)
+                crossesRelative(y) ||
+                isOccupied(Offset(source.dx + 2 * span, y)) ||
+                offsets.any(
+                  (offset) => isOccupied(
                     Offset(
-                      source.dx +
-                          halfSpan -
-                          childOverhang(children.length) +
-                          index * childSpacing,
+                      source.dx + span - childWidth / 2 + offset,
                       y + generationGap,
                     ),
-                ].any(isOccupied);
+                  ),
+                );
             while (rowOccupied(rowY)) {
               rowY += partnerRowGap;
             }
             final start = Offset(source.dx, rowY);
-            final junction = start.translate(halfSpan, 0);
-            final position = start.translate(2 * halfSpan, 0);
+            final junction = start.translate(span, 0);
+            final position = start.translate(2 * span, 0);
             if (start != source) lines.add((source, start));
             lines.add((start, position));
             node(
@@ -3098,80 +3468,100 @@ class _AnimalTreeState extends State<_AnimalTree> {
         leftEdge -= (viewportWidth - mainWidth) / 2;
       }
     }
-    final content = Column(
-      children: [
-        const SizedBox(height: 4),
-        if (_sectionErrors.isNotEmpty) ...[
-          Text(
-            'Secciones pendientes: ${_sectionErrors.map((section) => switch (section) {
-              GenealogySection.manualRelatives => 'parientes manuales',
-              GenealogySection.registeredLinks => 'vínculos registrados',
-              GenealogySection.familyBranches => 'ramas',
-              GenealogySection.outgoingRequests => 'solicitudes enviadas',
-            }).join(', ')}.',
-            textAlign: TextAlign.center,
-          ),
-          TextButton(onPressed: _refresh, child: const Text('Reintentar')),
-        ],
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: viewportWidth),
-            child: Center(
-              child: SizedBox(
-                width: rightEdge - leftEdge,
-                height: bottom - topEdge,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned.fill(
-                      child: Transform.translate(
-                        offset: Offset(0, -topEdge),
-                        child: CustomPaint(
-                          painter: _GenealogyLines(
-                            lines,
-                            pendingLines,
-                            circleClearances,
-                            labelClearances,
-                            -leftEdge,
-                          ),
-                        ),
-                      ),
-                    ),
-                    for (final node in nodes)
-                      Positioned(
-                        left: node.left! - leftEdge,
-                        top: node.top! - topEdge,
-                        width: node.width,
-                        height: node.height,
-                        child: node.child,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (empty && _sectionErrors.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(36, 12, 36, 32),
-            child: Text(
-              _editable
-                  ? 'Toca el "+" de $_name para empezar a llenar su árbol generacional'
-                  : '$_name aún no tiene parentescos registrados.',
-              textAlign: TextAlign.center,
-              style: AppTypography.body4.copyWith(color: AppColors.greyMedio),
-            ),
-          ),
-      ],
-    );
-    return RefreshIndicator(
-      onRefresh: _reloadTree,
-      child: SingleChildScrollView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        child: content,
-      ),
-    );
+    return diagramContent();
+  }
+
+  List<PersistentGenealogyBranch> _sharedBranches(
+    List<GenealogyRelative> tree,
+    Map<String, ConnectedGenealogy> relatedFamilies,
+  ) {
+    if (_animal.isHistorical ||
+        _drafts.isNotEmpty ||
+        _expandedAncestors.isNotEmpty ||
+        _familyDrafts.values.any((drafts) => drafts.isNotEmpty) ||
+        _sectionErrors.isNotEmpty) {
+      return const [];
+    }
+    final available =
+        {
+          for (final family in relatedFamilies.values)
+            for (final branch in family.branches) branch.id: branch,
+          for (final branch in _savedBranches) branch.id: branch,
+        }..removeWhere(
+          (_, branch) =>
+              branch.partner == null &&
+              branch.pendingPartner == null &&
+              branch.children.isEmpty &&
+              branch.pendingChildren.isEmpty,
+        );
+    final branches = available.values.toList();
+    if (branches.isEmpty ||
+        !branches.any((branch) => branch.children.isNotEmpty)) {
+      return const [];
+    }
+    final childrenIds = {
+      for (final branch in branches)
+        for (final child in branch.children) genealogyMemberId(child),
+    };
+    final rootId = {
+      for (final branch in branches) genealogyMemberId(branch.root),
+    }.difference(childrenIds).singleOrNull;
+    if (rootId == null) return const [];
+    final byRoot = <String, List<PersistentGenealogyBranch>>{};
+    final members = {rootId};
+    for (final branch in branches) {
+      final ownerId = genealogyMemberId(branch.root);
+      (byRoot[ownerId] ??= []).add(branch);
+      final partner = branch.partner;
+      if (partner == null ||
+          branch.partnershipEnded ||
+          branch.pendingPartner != null ||
+          branch.pendingChildren.isNotEmpty ||
+          !members.add(genealogyMemberId(partner))) {
+        return const [];
+      }
+      final partnerId = genealogyMemberId(partner);
+      for (final child in branch.children) {
+        final parents = child.parentIds;
+        if (child.pending ||
+            (parents != null &&
+                (!parents.contains(ownerId) || !parents.contains(partnerId))) ||
+            !members.add(genealogyMemberId(child))) {
+          return const [];
+        }
+      }
+    }
+    if (!members.contains(_animal.id) ||
+        [
+          ...tree,
+          for (final family in relatedFamilies.values) ...family.relatives,
+        ].any(
+          (item) => item.pending || !members.contains(genealogyMemberId(item)),
+        )) {
+      return const [];
+    }
+    int branchOrder(PersistentGenealogyBranch a, PersistentGenealogyBranch b) {
+      if (a.children.isEmpty != b.children.isEmpty) {
+        return a.children.isEmpty ? 1 : -1;
+      }
+      return a.id.compareTo(b.id);
+    }
+
+    final ordered = <PersistentGenealogyBranch>[];
+    void visit(String id) {
+      final unions = byRoot.remove(id);
+      if (unions == null) return;
+      unions.sort(branchOrder);
+      ordered.addAll(unions);
+      for (final branch in unions) {
+        for (final child in branch.children) {
+          visit(genealogyMemberId(child));
+        }
+      }
+    }
+
+    visit(rootId);
+    return byRoot.isEmpty ? ordered : const [];
   }
 
   List<GenealogyRelative> _relatives(
@@ -3246,7 +3636,7 @@ class _GenealogyLines extends CustomPainter {
             crossing.dy < bottom.dy &&
             !originalJunctions.contains(crossing)) {
           canvas.clipRect(
-            Rect.fromCenter(center: crossing, width: 8, height: 8),
+            Rect.fromCenter(center: crossing, width: 8, height: 14),
             clipOp: ClipOp.difference,
             doAntiAlias: false,
           );

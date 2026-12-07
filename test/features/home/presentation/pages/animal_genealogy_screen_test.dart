@@ -1,3 +1,4 @@
+import 'dart:async' show Completer;
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -3877,7 +3878,7 @@ void main() {
     },
   );
 
-  testWidgets('places a newly loaded sibling beside the child at the root', (
+  testWidgets('keeps the same family layout when highlighting each animal', (
     tester,
   ) async {
     final repository = _Repository();
@@ -3895,8 +3896,8 @@ void main() {
     );
     const branch = PersistentGenealogyBranch(
       id: 'family',
-      root: father,
-      partner: mother,
+      root: mother,
+      partner: father,
       revision: '1',
       children: [
         GenealogyRelative(
@@ -3913,8 +3914,53 @@ void main() {
           relationship: GenealogyRelationship.child,
           parentIds: ['father', 'mother'],
         ),
+        GenealogyRelative(
+          id: 'second-sibling',
+          relativeAnimalId: 'second-sibling',
+          name: 'Milu',
+          relationship: GenealogyRelationship.child,
+        ),
       ],
     );
+    const secondFamily = PersistentGenealogyBranch(
+      id: 'second-family',
+      root: mother,
+      partner: GenealogyRelative(
+        id: 'second-partner',
+        relativeAnimalId: 'second-partner',
+        name: 'Segunda pareja',
+        relationship: GenealogyRelationship.partner,
+      ),
+      children: [],
+      revision: '1',
+    );
+    const childFamily = PersistentGenealogyBranch(
+      id: 'child-family',
+      root: GenealogyRelative(
+        id: 'second-sibling',
+        relativeAnimalId: 'second-sibling',
+        name: 'Milu',
+        relationship: GenealogyRelationship.child,
+      ),
+      partner: GenealogyRelative(
+        id: 'child-partner',
+        relativeAnimalId: 'child-partner',
+        name: 'Pareja de Milu',
+        relationship: GenealogyRelationship.partner,
+      ),
+      children: [],
+      revision: '1',
+    );
+    void stubChildFamily(String viewer, {List<String> via = const []}) {
+      when(
+        () => repository.connected(viewer, 'second-sibling', via: via),
+      ).thenAnswer(
+        (_) async =>
+            (relatives: <GenealogyRelative>[], branches: [childFamily]),
+      );
+    }
+
+    stubChildFamily('root');
     when(
       () => repository.tree('root'),
     ).thenAnswer((_) async => [father, mother]);
@@ -3922,23 +3968,139 @@ void main() {
       () => repository.familyBranches('root'),
     ).thenAnswer((_) async => [branch]);
     for (final parent in ['father', 'mother']) {
-      when(
-        () => repository.connected('root', parent),
-      ).thenAnswer(
-        (_) async => (relatives: <GenealogyRelative>[], branches: [branch]),
+      when(() => repository.connected('root', parent)).thenAnswer(
+        (_) async => (
+          relatives: <GenealogyRelative>[],
+          branches: [branch, if (parent == 'mother') secondFamily],
+        ),
       );
     }
 
-    await openTree(tester, repository);
+    final connectedMother = Completer<ConnectedGenealogy>();
+    var connectedReadStarted = false;
+    when(() => repository.connected('root', 'mother')).thenAnswer((_) {
+      connectedReadStarted = true;
+      return connectedMother.future;
+    });
     Finder circle(String name) => find.byWidgetPredicate(
       (widget) => widget is Semantics && widget.properties.label == name,
     );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(380, 670);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AnimalGenealogyScreen(animal: _animal, repository: repository),
+      ),
+    );
+    for (var frame = 0; frame < 10 && !connectedReadStarted; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(connectedReadStarted, isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(circle('Thor'), findsNothing);
+
+    connectedMother.complete((
+      relatives: <GenealogyRelative>[],
+      branches: [branch, secondFamily],
+    ));
+    await tester.pumpAndSettle();
     expect(circle('Thor'), findsOneWidget);
     expect(circle('Pelos'), findsOneWidget);
-    final child = tester.getCenter(circle('Thor'));
-    final sibling = tester.getCenter(circle('Pelos'));
-    expect(sibling.dy, child.dy);
-    expect((child.dx - sibling.dx).abs(), greaterThanOrEqualTo(98));
+    expect(circle('Milu'), findsOneWidget);
+    final siblings = [
+      tester.getCenter(circle('Pelos')),
+      tester.getCenter(circle('Milu')),
+      tester.getCenter(circle('Thor')),
+    ]..sort((a, b) => a.dx.compareTo(b.dx));
+    expect(siblings.map((sibling) => sibling.dy).toSet(), hasLength(1));
+    expect(siblings[1].dx - siblings[0].dx, 106);
+    final milu = tester.getCenter(circle('Milu'));
+    final miluPartner = tester.getCenter(circle('Pareja de Milu'));
+    expect(miluPartner.dy, milu.dy);
+    expect(miluPartner.dx, greaterThan(milu.dx));
+    expect(siblings[2].dx - miluPartner.dx, 106);
+    final silvestre = tester.getCenter(circle('Silvestre'));
+    expect(tester.getCenter(circle('Athena')).dx, lessThan(silvestre.dx));
+    final secondPartner = tester.getCenter(circle('Segunda pareja'));
+    expect(secondPartner.dx, silvestre.dx);
+    expect(secondPartner.dy, greaterThan(siblings.first.dy));
+    const names = [
+      'Athena',
+      'Silvestre',
+      'Thor',
+      'Pelos',
+      'Milu',
+      'Segunda pareja',
+      'Pareja de Milu',
+    ];
+    List<Offset> positions() {
+      final origin = tester.getCenter(circle('Athena'));
+      return [
+        for (final name in names) tester.getCenter(circle(name)) - origin,
+      ];
+    }
+
+    List<(Offset, Offset)> links() {
+      final diagram = tester.widget<CustomPaint>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint &&
+              widget.painter?.runtimeType.toString() == '_GenealogyLines',
+        ),
+      );
+      return (diagram.painter as dynamic).lines as List<(Offset, Offset)>;
+    }
+
+    String activeNode() =>
+        (tester.widget(
+                      find.byWidgetPredicate(
+                        (widget) =>
+                            widget.runtimeType.toString() ==
+                                '_GenealogyCircle' &&
+                            (widget as dynamic).root == true,
+                      ),
+                    )
+                    as dynamic)
+                .label
+            as String;
+    final expected = positions();
+    final expectedLinks = links();
+    expect(activeNode(), 'Thor');
+    for (final (id, name, branches) in [
+      ('mother', 'Athena', [branch, secondFamily]),
+      ('father', 'Silvestre', [branch]),
+      ('second-partner', 'Segunda pareja', [secondFamily]),
+      ('sibling', 'Pelos', [branch]),
+    ]) {
+      when(() => repository.tree(id)).thenAnswer((_) async => []);
+      when(
+        () => repository.familyBranches(id),
+      ).thenAnswer((_) async => branches);
+      when(() => repository.connected(id, 'mother')).thenAnswer(
+        (_) async => (
+          relatives: <GenealogyRelative>[],
+          branches: [branch, secondFamily],
+        ),
+      );
+      stubChildFamily(id, via: id == 'second-partner' ? ['mother'] : const []);
+      await openTree(
+        tester,
+        repository,
+        animal: AnimalModel(
+          id: id,
+          name: name,
+          code: 'AR-F010',
+          family: 'Felino',
+          species: 'CAT',
+        ),
+      );
+      expect(positions(), expected);
+      expect(links(), expectedLinks);
+      expect(activeNode(), name);
+    }
   });
 
   testWidgets('draws authorized relatives automatically in the same tree', (
