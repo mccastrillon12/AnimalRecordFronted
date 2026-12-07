@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/network/api_client.dart';
+import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/services/media_file_service.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -1227,7 +1228,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Eliminar'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Eliminar'));
     await tester.pumpAndSettle();
     final vacant = find.text('Prog. 1');
     expect(tester.getCenter(vacant).dx, lessThan(tester.getCenter(cow).dx));
@@ -1252,6 +1253,53 @@ void main() {
       tester.widget<CustomRadioButton<GenealogySex>>(female).groupValue,
       GenealogySex.female,
     );
+
+    registerFallbackValue(const GenealogyMemberInput.registered('fallback'));
+    final attempts = <(String, String, DateTime?, GenealogySex?)>[];
+    when(
+      () => repository.addBranchMember(
+        'root',
+        'family',
+        any(),
+        any(),
+        partner: true,
+        childAnimalId: 'root',
+      ),
+    ).thenAnswer((call) async {
+      final details =
+          (call.positionalArguments[2] as GenealogyMemberInput).manual!;
+      attempts.add((
+        call.positionalArguments[3] as String,
+        details.name,
+        details.birthDate,
+        details.sex,
+      ));
+      if (attempts.length == 1) {
+        throw const ApiException(message: 'Sin conexión');
+      }
+      throw GenealogyWriteFailure.parentageApprovalUnverified;
+    });
+    await tester.enterText(find.byType(EditableText).first, 'Pelusa');
+    tester
+        .widget<CustomDateField>(find.byType(CustomDateField).first)
+        .onChanged!(DateTime(2020));
+    await tester.pump();
+    final save = find.text('Guardar');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(attempts, hasLength(2));
+    expect(attempts.last, attempts.first);
+    expect(
+      find.textContaining('No se pudo verificar la aprobación'),
+      findsOneWidget,
+    );
+    Navigator.of(tester.element(find.byType(GenealogyRelativeForm))).pop();
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(vacant).dx, lessThan(tester.getCenter(cow).dx));
+    expect(find.text('Pelusa'), findsNothing);
   });
 
   testWidgets('opens a shared manual child using the viewers branch', (
@@ -2013,12 +2061,26 @@ void main() {
       expect(find.text('Fallecido'), findsOneWidget);
       expect(find.text('Octubre 9, 2025'), findsOneWidget);
       expect(find.text('Edad al fallecer: 7 años'), findsOneWidget);
+      final add = find.widgetWithText(ElevatedButton, 'Agregar');
+      expect(tester.widget<ElevatedButton>(add).onPressed, isNotNull);
+      await tester.tap(find.text('Mango'));
+      await tester.pumpAndSettle();
+      expect(find.text('Fallecido'), findsNothing);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      expect(tester.widget<ElevatedButton>(add).onPressed, isNull);
       await tester.enterText(input, 'F013');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
       expect(find.text('Pino'), findsOneWidget);
       expect(find.text('Fallecido'), findsOneWidget);
       expect(find.textContaining('Edad al fallecer'), findsNothing);
+      await tester.tap(find.text('Pino'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<ElevatedButton>(add).onPressed, isNotNull);
+      await tester.tap(find.text('Pino'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pino'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(add).onPressed, isNull);
     },
   );
 
@@ -3025,7 +3087,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Eliminar cría'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Eliminar'));
       await tester.pumpAndSettle();
       expect(find.text('Pareja 1'), findsNothing);
       expect(find.byTooltip('Agregar cría de Pareja 1'), findsNothing);
@@ -3114,7 +3176,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Eliminar cría'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Eliminar'));
       await tester.pumpAndSettle();
       expect(relatives, hasLength(1));
       expect(find.text('Nube\n(6 meses aprox.)'), findsOneWidget);
@@ -3967,7 +4029,20 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Eliminar'));
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Eliminar'));
+      expect(
+        find.text(
+          '¿Está seguro de que desea eliminar a Luna del árbol genealógico?',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Esta acción también eliminará todos los lazos genealógicos '
+          'que dependan de este vínculo.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Eliminar'));
       await tester.pumpAndSettle();
       verify(
         () => repository.removeBranchMember(

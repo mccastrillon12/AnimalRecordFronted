@@ -7,6 +7,7 @@ import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/utils/animal_image_url.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
+import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/entities/genealogy_family_branch.dart';
@@ -904,6 +905,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
     } on GenealogyWriteFailure catch (error) {
       if (mounted &&
           (error == GenealogyWriteFailure.conflict ||
+              error == GenealogyWriteFailure.parentageApprovalUnverified ||
               error == GenealogyWriteFailure.parentLimit)) {
         _refresh();
       }
@@ -1694,27 +1696,19 @@ class _AnimalTreeState extends State<_AnimalTree> {
             role != GenealogyRelationship.sibling
         ? (branchId, memberId, role)
         : null;
-    const label = 'Eliminar';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(label),
-        content: Text(
-          manual
-              ? '¿Quieres eliminar a ${relative.name} de esta genealogía?'
-              : '¿Quieres quitar el vínculo con ${relative.name} de ambos árboles?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancelar'),
-          ),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(label),
-          ),
-        ],
+      builder: (dialogContext) => ConfirmDialog(
+        title:
+            '¿Está seguro de que desea eliminar a ${relative.name} '
+            'del árbol genealógico?',
+        description:
+            'Esta acción también eliminará todos los lazos '
+            'genealógicos que dependan de este vínculo.',
+        confirmLabel: 'Eliminar',
+        headerSpacing: 38,
+        closeOnConfirm: false,
+        onConfirm: () => Navigator.pop(dialogContext, true),
       ),
     );
     if (!mounted || confirmed != true || !_editable || _busy) return;

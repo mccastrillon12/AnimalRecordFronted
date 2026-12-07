@@ -446,6 +446,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         _saving = false;
         _requiresReload =
             error == GenealogyWriteFailure.conflict ||
+            error == GenealogyWriteFailure.parentageApprovalUnverified ||
             error == GenealogyWriteFailure.missing;
         final validationError =
             error is ApiException &&
@@ -463,6 +464,8 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             'El pariente se guardó, pero la foto cambió. Cierra para actualizar el árbol.',
           GenealogyWriteFailure.parentLimit =>
             'Este animal ya tiene dos progenitores.',
+          GenealogyWriteFailure.parentageApprovalUnverified =>
+            'No se pudo verificar la aprobación del parentesco para los tutores actuales. Cierra el formulario para revisar el árbol actualizado.',
           GenealogyWriteFailure.conflict =>
             'Este parentesco entra en conflicto con el árbol actual.',
           ApiException(path: null, :final message) => message,
@@ -646,7 +649,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         minVerticalPadding: AppSpacing.m,
         minTileHeight: _candidatePhotoSize + 2 * AppSpacing.m,
         selected: selected,
-        onTap: _writeStarted ? null : () => _selectCandidate(candidate),
+        onTap: _writeStarted ? null : () => _toggleCandidate(candidate),
         leading: _searchPicture(candidate),
         title: Wrap(
           spacing: AppSpacing.xs,
@@ -683,29 +686,25 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     );
   }
 
-  Future<void> _selectCandidate(GenealogyCandidate candidate) async {
+  Future<void> _toggleCandidate(GenealogyCandidate candidate) async {
     _searchFocus.unfocus();
     final alreadySelected = _selectedCandidate?.id == candidate.id;
+    final intentId = _uuid.v4();
     setState(() {
-      if (!alreadySelected) {
-        _intentId = _uuid.v4();
-        _selectedDetails = null;
-      }
-      _selectedCandidate = candidate;
+      _intentId = intentId;
+      _selectedCandidate = alreadySelected ? null : candidate;
+      _selectedDetails = null;
+      _error = null;
     });
-    if (_exactResult || _selectedDetails != null || candidate.code.isEmpty) {
+    if (alreadySelected || _exactResult || candidate.code.isEmpty) {
       return;
     }
-    final version = _searchVersion;
     try {
       final details = await widget.repository.findAnimal(
         widget.animal.id,
         candidate.code,
       );
-      if (!mounted ||
-          version != _searchVersion ||
-          _selectedCandidate?.id != candidate.id ||
-          details?.id != candidate.id) {
+      if (!mounted || intentId != _intentId || details?.id != candidate.id) {
         return;
       }
       setState(() => _selectedDetails = details);

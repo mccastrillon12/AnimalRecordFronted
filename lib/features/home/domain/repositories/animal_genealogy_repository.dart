@@ -291,6 +291,7 @@ enum GenealogyWriteFailure implements Exception {
   forbidden,
   missing,
   parentLimit,
+  parentageApprovalUnverified,
   conflict,
   unsupportedPartner,
   invalidData,

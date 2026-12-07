@@ -18,6 +18,7 @@ class ConfirmDialog extends StatelessWidget {
   final VoidCallback? onCancel;
   final VoidCallback? onClose;
   final bool showCloseButton;
+  final double headerSpacing;
   final bool closeOnConfirm;
   final bool isDismissEnabled;
   final double width;
@@ -39,6 +40,7 @@ class ConfirmDialog extends StatelessWidget {
     this.onCancel,
     this.onClose,
     this.showCloseButton = true,
+    this.headerSpacing = 28,
     this.closeOnConfirm = true,
     this.isDismissEnabled = true,
     this.width = 347,
@@ -62,7 +64,7 @@ class ConfirmDialog extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (showCloseButton || headerLeading != null)
-                    const SizedBox(height: 28),
+                    SizedBox(height: headerSpacing),
                   // Title
                   SizedBox(
                     width: double.infinity,

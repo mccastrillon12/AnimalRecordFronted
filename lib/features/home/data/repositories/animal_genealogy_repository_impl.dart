@@ -701,6 +701,10 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
             when error.backendMessage ==
                 'This animal already has two parents' =>
           GenealogyWriteFailure.parentLimit,
+        409
+            when error.backendMessage ==
+                'The original parentage approval could not be verified for the current owners' =>
+          GenealogyWriteFailure.parentageApprovalUnverified,
         409 => GenealogyWriteFailure.conflict,
         400
             when error.backendMessage?.contains(
