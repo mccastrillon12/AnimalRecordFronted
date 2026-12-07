@@ -131,14 +131,24 @@ class GenealogyRequest {
   final GenealogyFamilyInvitation? familyPartner;
   final GenealogyChildInvitation? familyChild;
   final GenealogyApprovals? approvals;
+  final String? initiatorAnimalId;
+  final String? familyBranchId;
+
+  GenealogyRelative? get completionChild =>
+      initiatorAnimalId != null &&
+          familyPartner?.inviteChildrenSeparately == false
+      ? familyPartner?.children.singleOrNull
+      : null;
 
   bool get canDecide =>
-      incoming && status == 'PENDING' && (approvals?.canDecide ?? true);
+      incoming &&
+      status == 'PENDING' &&
+      (approvals?.canDecide ?? (completionChild == null));
   bool get awaitingOtherApproval =>
       status == 'PENDING' && approvals?.viewerDecision == 'ACCEPT';
 
   String codeFor(String? animalId) {
-    final child = familyChild?.child;
+    final child = familyChild?.child ?? completionChild;
     if (animalId != null) {
       if (child?.relativeAnimalId == animalId) return child?.code ?? '';
       if (sourceAnimalId == animalId) return sourceCode;
@@ -170,6 +180,8 @@ class GenealogyRequest {
     this.familyPartner,
     this.familyChild,
     this.approvals,
+    this.initiatorAnimalId,
+    this.familyBranchId,
   });
 }
 
@@ -339,7 +351,15 @@ abstract interface class AnimalGenealogyRepository {
     String branchId,
     String candidateId,
     String intentId, {
-    required bool inviteChildrenSeparately,
+    bool inviteChildrenSeparately = false,
+    String? childAnimalId,
+  });
+  Future<void> requestFamilyCompletion(
+    String animalId,
+    String intentId, {
+    required String rootAnimalId,
+    required String candidateAnimalId,
+    required String childAnimalId,
   });
   Future<void> requestFamilyChild(
     String animalId,

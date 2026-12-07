@@ -25,6 +25,7 @@ import 'package:animal_record/features/home/presentation/pages/animal_transfer_r
 import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_partial_result_text.dart';
 import 'package:animal_record/features/home/presentation/widgets/genealogy_notification_row.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -86,8 +87,6 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
   bool _active = true;
   bool _opening = false;
   final _loading = AppLoadingOverlay(barrierColor: Colors.black26);
-  final _genealogyRequests = <String, Future<GenealogyRequest>>{};
-  final _animalIcons = <String, Future<({String code, String species})?>>{};
   final _decisionsInProgress = <String>{};
   String? _ownerId;
   NotificationItem? _focusedNotification;
@@ -118,7 +117,6 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       onResume: () {
         _active = true;
         if (_sameAccount) {
-          setState(_genealogyRequests.clear);
           unawaited(_cubit.checkForUpdates());
         }
       },
@@ -132,18 +130,6 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
         unawaited(_cubit.checkForUpdates());
       }
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncLoading());
-  }
-
-  void _syncLoading() {
-    if (!mounted) return;
-    if (_sameAccount &&
-        _cubit.state.loading &&
-        _cubit.state.unreadCount == null) {
-      _loading.show(context);
-    } else if (!_opening) {
-      _loading.hide();
-    }
   }
 
   bool get _sameAccount => _ownerId != null && _ownerId == _session?.user.id;
@@ -154,7 +140,6 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
 
   Future<void> _refreshInbox() async {
     if (!_sameAccount) return;
-    setState(_genealogyRequests.clear);
     await _cubit.refresh();
   }
 
@@ -302,13 +287,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     } finally {
       _decisionsInProgress.remove(request.id);
       if (mounted && _sameAccount) {
-        setState(() {
-          if (updated == null) {
-            _genealogyRequests.remove(request.id);
-          } else {
-            _genealogyRequests[request.id] = Future.value(updated);
-          }
-        });
+        setState(() => _cubit.updateGenealogyRequest(request.id, updated));
         _refresh();
       }
     }
@@ -335,10 +314,10 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
         builder: (context) {
           final id = item.genealogyRequestId;
           final animalId = item.animalId;
-          return FutureBuilder<GenealogyRequest>(
+          return FutureBuilder<GenealogyRequest?>(
             future: id == null
                 ? null
-                : _genealogyRequests.putIfAbsent(
+                : _cubit.genealogyRequest(
                     id,
                     () => di.sl<AnimalGenealogyRepository>().request(id),
                   ),
@@ -352,7 +331,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                     code.isEmpty &&
                         animalId != null &&
                         snapshot.connectionState != ConnectionState.waiting
-                    ? _animalIcons.putIfAbsent(
+                    ? _cubit.animalIcon(
                         animalId,
                         () => _loadAnimalIcon(animalId),
                       )
@@ -387,11 +366,37 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
   @override
   void dispose() {
     _updates?.cancel();
-    _cubit.compact();
     _loading.hide();
     _lifecycle.dispose();
     unawaited(_received?.cancel());
     super.dispose();
+  }
+
+  Widget _whenInboxReady(
+    TransferNotificationsState state,
+    Widget Function() inbox,
+  ) {
+    const loading = Center(child: CircularProgressIndicator());
+    if (state.loading && state.items.isEmpty) return loading;
+
+    final requestIds = {
+      for (final item in _itemsWithFocus(state.items))
+        if (item.isGenealogy && item.genealogyRequestId != null)
+          item.genealogyRequestId!,
+    };
+    final pending = [
+      for (final id in requestIds)
+        _cubit.genealogyRequest(
+          id,
+          () => di.sl<AnimalGenealogyRepository>().request(id),
+        ),
+    ].where((request) => request is! SynchronousFuture<GenealogyRequest?>);
+    if (pending.isEmpty) return inbox();
+    return FutureBuilder<List<GenealogyRequest?>>(
+      future: Future.wait(pending),
+      builder: (_, snapshot) =>
+          snapshot.connectionState == ConnectionState.done ? inbox() : loading,
+    );
   }
 
   @override
@@ -438,122 +443,123 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
           ? const Center(
               child: Text('Inicia sesión para ver tus notificaciones.'),
             )
-          : BlocConsumer<
-              TransferNotificationsCubit,
-              TransferNotificationsState
-            >(
-              listener: (_, _) => _syncLoading(),
-              builder: (context, state) => Column(
-                children: [
-                  ColoredBox(
-                    color: AppColors.bgBlancoAntiFlash,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.m,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              state.unreadCount == null
-                                  ? 'Nuevas'
-                                  : 'Nuevas (${state.unreadCount})',
-                              style: AppTypography.body4,
+          : BlocBuilder<TransferNotificationsCubit, TransferNotificationsState>(
+              builder: (context, state) => _whenInboxReady(
+                state,
+                () => Column(
+                  children: [
+                    ColoredBox(
+                      color: AppColors.bgBlancoAntiFlash,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.m,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                state.unreadCount == null
+                                    ? 'Nuevas'
+                                    : 'Nuevas (${state.unreadCount})',
+                                style: AppTypography.body4,
+                              ),
                             ),
-                          ),
-                          Flexible(
-                            flex: 2,
-                            child: TextButton(
-                              style: TextButton.styleFrom(
-                                foregroundColor: AppColors.primaryFrances,
-                                textStyle: AppTypography.body4,
-                                minimumSize: const Size(0, AppSpacing.xl),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: AppSpacing.xxs,
+                            Flexible(
+                              flex: 2,
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.primaryFrances,
+                                  textStyle: AppTypography.body4,
+                                  minimumSize: const Size(0, AppSpacing.xl),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: AppSpacing.xxs,
+                                  ),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                 ),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed:
-                                  state.loading || (state.unreadCount ?? 0) == 0
-                                  ? null
-                                  : _cubit.markAllRead,
-                              child: const Text(
-                                'Marcar todo leído',
-                                textAlign: TextAlign.end,
+                                onPressed:
+                                    state.loading ||
+                                        (state.unreadCount ?? 0) == 0
+                                    ? null
+                                    : _cubit.markAllRead,
+                                child: const Text(
+                                  'Marcar todo leído',
+                                  textAlign: TextAlign.end,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: RefreshIndicator(
-                      onRefresh: _refreshInbox,
-                      child: CustomScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        slivers: [
-                          if (_itemsWithFocus(state.items).isEmpty &&
-                              !state.loading &&
-                              state.error == null &&
-                              state.cursor == null)
-                            const SliverFillRemaining(
-                              hasScrollBody: false,
-                              child: Center(
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.m,
-                                  ),
-                                  child: EmptyStateMessage(
-                                    'No tienes notificaciones todavía.',
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: _refreshInbox,
+                        child: CustomScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            if (_itemsWithFocus(state.items).isEmpty &&
+                                !state.loading &&
+                                state.error == null &&
+                                state.cursor == null)
+                              const SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.m,
+                                    ),
+                                    child: EmptyStateMessage(
+                                      'No tienes notificaciones todavía.',
+                                    ),
                                   ),
                                 ),
-                              ),
-                            )
-                          else
-                            SliverList.list(
-                              children: [
-                                if (state.error != null)
-                                  ListTile(
-                                    title: Text(state.error!),
-                                    trailing: TextButton(
-                                      onPressed: _refresh,
-                                      child: const Text('Actualizar'),
+                              )
+                            else
+                              SliverList.list(
+                                children: [
+                                  if (state.error != null)
+                                    ListTile(
+                                      title: Text(state.error!),
+                                      trailing: TextButton(
+                                        onPressed: _refresh,
+                                        child: const Text('Actualizar'),
+                                      ),
                                     ),
-                                  ),
-                                for (final row in _notificationRows(
-                                  _itemsWithFocus(state.items),
-                                )) ...[
-                                  if (row.item.isGenealogy)
-                                    _genealogyRow(row.item, row.unreadIds)
-                                  else
-                                    _NotificationRow(
-                                      item: row.item,
-                                      onOpen: () =>
-                                          _open(row.item, row.unreadIds),
-                                      onRead:
-                                          row.unreadIds.isNotEmpty &&
-                                              !state.loading
-                                          ? () => _markRead(row.unreadIds)
-                                          : null,
+                                  for (final row in _notificationRows(
+                                    _itemsWithFocus(state.items),
+                                  )) ...[
+                                    if (row.item.isGenealogy)
+                                      _genealogyRow(row.item, row.unreadIds)
+                                    else
+                                      _NotificationRow(
+                                        item: row.item,
+                                        onOpen: () =>
+                                            _open(row.item, row.unreadIds),
+                                        onRead:
+                                            row.unreadIds.isNotEmpty &&
+                                                !state.loading
+                                            ? () => _markRead(row.unreadIds)
+                                            : null,
+                                      ),
+                                    const Divider(height: 1),
+                                  ],
+                                  if (state.cursor != null)
+                                    TextButton(
+                                      onPressed: state.loading
+                                          ? null
+                                          : _cubit.loadMore,
+                                      child: const Text('Cargar más'),
                                     ),
-                                  const Divider(height: 1),
                                 ],
-                                if (state.cursor != null)
-                                  TextButton(
-                                    onPressed: state.loading
-                                        ? null
-                                        : _cubit.loadMore,
-                                    child: const Text('Cargar más'),
-                                  ),
-                              ],
-                            ),
-                        ],
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
     );

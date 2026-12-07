@@ -62,6 +62,8 @@ class GenealogyNotificationRow extends StatelessWidget {
     final to = details.targetName;
     final child = details.familyChild?.child;
     return switch (details.relationship) {
+      GenealogyRelationship.partner when details.completionChild != null =>
+        'vincular a $from y $to como pareja y a ${details.completionChild!.name} como su cría',
       GenealogyRelationship.partner => 'vincular a $from y $to como pareja',
       GenealogyRelationship.child
           when child != null &&
@@ -107,7 +109,9 @@ class GenealogyNotificationRow extends StatelessWidget {
     }
     final from = details.sourceName;
     final to = details.targetName;
-    final message = details.relationship == GenealogyRelationship.partner
+    final message =
+        details.relationship == GenealogyRelationship.partner &&
+            details.completionChild == null
         ? ' indicó un vínculo de pareja entre $from y $to.'
         : ' quiere $action.';
     final extra =
@@ -243,7 +247,11 @@ class GenealogyNotificationRow extends StatelessWidget {
                             onPressed: onDecide == null
                                 ? null
                                 : () => onDecide!(true),
-                            child: const Text('Confirmar'),
+                            child: Text(
+                              details?.completionChild == null
+                                  ? 'Confirmar'
+                                  : 'Aceptar',
+                            ),
                           ),
                         ],
                       ),

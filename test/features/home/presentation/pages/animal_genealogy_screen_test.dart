@@ -142,7 +142,117 @@ const _animal = AnimalModel(
 
 void main() {
   test(
-    'family decisions use the response and reread an uncertain result',
+    'completes the same branch and reads approvals for each viewer',
+    () async {
+      const requestPath = '/animal-genealogy/requests/request';
+      final calls = <RequestOptions>[];
+      var failed = false;
+      var accepted = false;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              calls.add(options);
+              if (calls.length == 1) {
+                failed = true;
+                handler.reject(DioException(requestOptions: options));
+                return;
+              }
+              if (options.path.endsWith('/decision')) accepted = true;
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  statusCode: 200,
+                  data: {
+                    'id': 'request',
+                    'direction': 'INCOMING',
+                    'relationship': 'PARTNER',
+                    'status': 'PENDING',
+                    'source': {'animalId': 'silvestre', 'name': 'Silvestre'},
+                    'target': {'animalId': 'athena', 'name': 'Athena'},
+                    'familyPartner': {
+                      'familyBranchId': 'branch',
+                      'initiatorAnimalId': 'pelos',
+                      'children': [
+                        {'id': 'pelos', 'type': 'REGISTERED', 'name': 'Pelos'},
+                      ],
+                      'approvals': {
+                        'required': 2,
+                        'accepted': accepted ? 1 : 0,
+                        'canDecide': !accepted,
+                        'viewerDecision': accepted ? 'ACCEPT' : null,
+                      },
+                    },
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      final repository = AnimalGenealogyRepositoryImpl(
+        ApiClient(
+          dio: dio,
+          logger: Logger(level: Level.off),
+        ),
+        _Media(),
+      );
+      Future<void> submit() => repository.requestBranchPartner(
+        'pelos',
+        'branch',
+        'athena',
+        'branch-intent',
+        childAnimalId: 'pelos',
+      );
+      await expectLater(submit(), throwsA(anything));
+      expect(failed, isTrue);
+      await submit();
+      expect(
+        calls.take(2).map((call) => call.path),
+        List.filled(
+          2,
+          '/animals/pelos/genealogy/family-branches/branch/partner-requests',
+        ),
+      );
+      for (final call in calls.take(2)) {
+        expect(call.headers['Idempotency-Key'], 'branch-intent');
+        expect(call.data, {
+          'candidateAnimalId': 'athena',
+          'childAnimalId': 'pelos',
+        });
+      }
+      expect(calls[2].path, requestPath);
+      await repository.requestFamilyCompletion(
+        'athena',
+        'completion-intent',
+        rootAnimalId: 'silvestre',
+        candidateAnimalId: 'athena',
+        childAnimalId: 'pelos',
+      );
+      expect(
+        calls[3].path,
+        '/animals/athena/genealogy/family-completion-requests',
+      );
+      expect(calls[3].headers['Idempotency-Key'], 'completion-intent');
+      expect(calls[3].data, {
+        'rootAnimalId': 'silvestre',
+        'candidateAnimalId': 'athena',
+        'childAnimalId': 'pelos',
+      });
+      final pending = await repository.request('request');
+      expect(pending.familyBranchId, 'branch');
+      expect(pending.initiatorAnimalId, 'pelos');
+      expect(pending.completionChild?.name, 'Pelos');
+      expect(pending.canDecide, isTrue);
+      final updated = await repository.decide('request', accept: true);
+      expect(calls[calls.length - 2].path, '$requestPath/decision');
+      expect(calls.last.path, requestPath);
+      expect(updated.awaitingOtherApproval, isTrue);
+      expect(updated.canDecide, isFalse);
+    },
+  );
+
+  test(
+    'family decisions read current state after successful and uncertain writes',
     () async {
       const path = '/animal-genealogy/requests/request';
       final payload = {
@@ -173,7 +283,7 @@ void main() {
           InterceptorsWrapper(
             onRequest: (options, handler) {
               operations.add(options.method);
-              if (operations.length == 2) {
+              if (operations.length == 3) {
                 handler.reject(
                   DioException(
                     requestOptions: options,
@@ -196,7 +306,7 @@ void main() {
                   statusCode: 200,
                   data: {
                     ...payload,
-                    if (options.method == 'GET') 'status': 'ACCEPTED',
+                    if (operations.length == 4) 'status': 'ACCEPTED',
                   },
                 ),
               );
@@ -226,7 +336,7 @@ void main() {
         (await repository.decide('request', accept: true)).status,
         'ACCEPTED',
       );
-      expect(operations, ['POST', 'POST', 'GET']);
+      expect(operations, ['POST', 'GET', 'POST', 'GET']);
     },
   );
 
@@ -2660,6 +2770,7 @@ void main() {
       final rootActions = find.byTooltip('Agregar parentesco de Thor');
       await tester.tap(rootActions);
       await tester.pumpAndSettle();
+      expect(find.byType(ListTile), findsNWidgets(3));
       expect(
         tester
             .widget<ListTile>(find.widgetWithText(ListTile, 'Progenitores'))

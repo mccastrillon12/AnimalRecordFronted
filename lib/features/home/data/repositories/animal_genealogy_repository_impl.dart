@@ -139,7 +139,21 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
           ),
       if (outgoing != null)
         for (final item in lists[2])
-          if (item['status'] == 'PENDING' &&
+          if (item case {
+            'status': 'PENDING',
+            'target': {'animalId': final String targetId},
+            'familyPartner': {
+              'initiatorAnimalId': final String initiatorId,
+              'familyBranchId': final String branchId,
+            },
+          } when targetId == animalId && initiatorId == animalId)
+            _member(
+              item['source'] as Map<String, dynamic>,
+              GenealogyRelationship.partner,
+              branchId: branchId,
+              requestId: item['id'] as String,
+            )
+          else if (item['status'] == 'PENDING' &&
               ((item['source'] as Map)['animalId'] == animalId ||
                   item['familyChild'] != null &&
                       (item['target'] as Map)['animalId'] == animalId))
@@ -741,12 +755,41 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     String branchId,
     String candidateId,
     String intentId, {
-    required bool inviteChildrenSeparately,
+    bool inviteChildrenSeparately = false,
+    String? childAnimalId,
   }) async {
-    await _postIntent('${_branchPath(animalId, branchId)}/partner-requests', {
-      'candidateAnimalId': candidateId,
-      if (inviteChildrenSeparately) 'inviteChildrenSeparately': true,
-    }, intentId);
+    if (inviteChildrenSeparately && childAnimalId != null) {
+      throw ArgumentError(
+        'A combined request cannot invite children separately',
+      );
+    }
+    final created = await _postIntent(
+      '${_branchPath(animalId, branchId)}/partner-requests',
+      {
+        'candidateAnimalId': candidateId,
+        if (childAnimalId != null) 'childAnimalId': childAnimalId,
+        if (inviteChildrenSeparately) 'inviteChildrenSeparately': true,
+      },
+      intentId,
+    );
+    if (childAnimalId != null) await request(created['id'] as String);
+  }
+
+  @override
+  Future<void> requestFamilyCompletion(
+    String animalId,
+    String intentId, {
+    required String rootAnimalId,
+    required String candidateAnimalId,
+    required String childAnimalId,
+  }) async {
+    final created =
+        await _postIntent('${_base(animalId)}/family-completion-requests', {
+          'rootAnimalId': rootAnimalId,
+          'candidateAnimalId': candidateAnimalId,
+          'childAnimalId': childAnimalId,
+        }, intentId);
+    await request(created['id'] as String);
   }
 
   @override
@@ -762,13 +805,20 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     if (branchId != null && partnerAnimalId != null) {
       throw ArgumentError('Choose either a branch or a legacy partner');
     }
-    await _postIntent('${_base(animalId)}/family-child-requests', {
-      if (branchId != null) 'familyBranchId': branchId,
-      if (partnerAnimalId != null) 'partnerAnimalId': partnerAnimalId,
-      'child': _memberBody(child),
-      if (associateConfirmed) 'associateConfirmed': true,
-      if (linkExistingChild) 'linkExistingChild': true,
-    }, intentId);
+    final created =
+        await _postIntent('${_base(animalId)}/family-child-requests', {
+          if (branchId != null) 'familyBranchId': branchId,
+          if (partnerAnimalId != null) 'partnerAnimalId': partnerAnimalId,
+          'child': _memberBody(child),
+          if (associateConfirmed) 'associateConfirmed': true,
+          if (linkExistingChild) 'linkExistingChild': true,
+        }, intentId);
+    if (branchId == null &&
+        partnerAnimalId == null &&
+        child.animalId != null &&
+        created['status'] != null) {
+      await request(created['id'] as String);
+    }
   }
 
   @override
@@ -916,7 +966,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     final target = item['target'] as Map;
     final partner = item['familyPartner'] as Map?;
     final child = item['familyChild'] as Map?;
-    final approvals = child?['approvals'] as Map?;
+    final approvals = (partner?['approvals'] ?? child?['approvals']) as Map?;
     return GenealogyRequest(
       id: item['id'] as String,
       sourceName: source['name'] as String,
@@ -943,11 +993,17 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       expiresAt: DateTime.tryParse(item['expiresAt'] as String? ?? ''),
       resolvedAt: DateTime.tryParse(item['resolvedAt'] as String? ?? ''),
       linkId: item['linkId'] as String?,
+      initiatorAnimalId: partner?['initiatorAnimalId'] as String?,
+      familyBranchId:
+          (partner?['familyBranchId'] ??
+                  child?['familyBranchId'] ??
+                  item['familyBranchId'])
+              as String?,
       approvals: approvals == null
           ? null
           : (
-              requiredCount: approvals['required'] as int,
-              accepted: approvals['accepted'] as int,
+              requiredCount: approvals['required'] as int? ?? 0,
+              accepted: approvals['accepted'] as int? ?? 0,
               canDecide: approvals['canDecide'] == true,
               viewerDecision: approvals['viewerDecision'] as String?,
             ),
@@ -997,7 +1053,12 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         data: {'decision': accept ? 'ACCEPT' : 'REJECT'},
       );
       final item = response.data;
-      if (item != null && item['id'] == requestId) return _request(item);
+      if (item != null &&
+          item['id'] == requestId &&
+          item['familyChild'] == null &&
+          item['familyPartner'] == null) {
+        return _request(item);
+      }
     } on ApiException catch (error) {
       if (error.statusCode != null &&
           error.statusCode != 409 &&

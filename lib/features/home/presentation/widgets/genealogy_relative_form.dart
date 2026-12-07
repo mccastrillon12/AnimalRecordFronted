@@ -37,6 +37,8 @@ class GenealogyRelativeForm extends StatefulWidget {
   final void Function(String id)? onCreated;
   final String? linkUnavailableReason;
   final String? notice;
+  final String? submitLabel;
+  final Future<bool> Function(GenealogyCandidate)? completeFamily;
   final bool searchById;
   final bool canUploadPhoto;
   final Future<void> Function(GenealogyCandidate candidate, String intentId)?
@@ -63,6 +65,8 @@ class GenealogyRelativeForm extends StatefulWidget {
     this.onCreated,
     this.linkUnavailableReason,
     this.notice,
+    this.submitLabel,
+    this.completeFamily,
     required this.searchById,
     this.canUploadPhoto = true,
     this.saveRegistered,
@@ -519,11 +523,13 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         bottomChild: widget.searchById && _candidates.isEmpty
             ? const SizedBox.shrink()
             : CustomButton(
-                text: widget.searchById
-                    ? 'Agregar'
-                    : widget.editing != null
-                    ? 'Guardar cambios'
-                    : 'Guardar',
+                text:
+                    widget.submitLabel ??
+                    (widget.searchById
+                        ? 'Agregar'
+                        : widget.editing != null
+                        ? 'Guardar cambios'
+                        : 'Guardar'),
                 isLoading: _saving,
                 onPressed: _canSave ? _save : null,
               ),
@@ -545,6 +551,25 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
                   child: Text(notice, style: AppTypography.body4),
                 ),
               if (widget.searchById) ..._searchFields() else ..._manualFields(),
+              if (widget.completeFamily case final complete?)
+                if (_selectedCandidate case final candidate?)
+                  Padding(
+                    padding: EdgeInsets.symmetric(horizontal: messageInset),
+                    child: OutlinedButton(
+                      onPressed: _saving || _writeStarted
+                          ? null
+                          : () async {
+                              if (ModalRoute.of(context)?.isCurrent != true) {
+                                return;
+                              }
+                              final changed = await complete(candidate);
+                              if (changed && context.mounted) {
+                                Navigator.pop(context, true);
+                              }
+                            },
+                      child: const Text('Completar rama con una cría'),
+                    ),
+                  ),
               if (widget.linkUnavailableReason case final reason?)
                 Padding(
                   padding: EdgeInsets.symmetric(horizontal: messageInset),

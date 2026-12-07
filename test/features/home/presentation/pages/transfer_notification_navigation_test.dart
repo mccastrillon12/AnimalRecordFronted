@@ -14,6 +14,7 @@ import 'package:animal_record/features/home/domain/entities/animal_transfer_data
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
@@ -49,6 +50,109 @@ class _GenealogyRepository extends Mock implements AnimalGenealogyRepository {
 class _GetAnimal extends Mock implements GetAnimalByIdUseCase {}
 
 void main() {
+  testWidgets('muestra carga y reutiliza el aviso de genealogía al reabrir', (
+    tester,
+  ) async {
+    final auth = _AuthBloc();
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    final repository = _Repository();
+    final genealogy = _GenealogyRepository();
+    di.sl.registerSingleton<AnimalGenealogyRepository>(genealogy);
+    addTearDown(() => di.sl.unregister<AnimalGenealogyRepository>());
+    final cubit = TransferNotificationsCubit(repository);
+    addTearDown(cubit.close);
+    final page = Completer<TransferPage<NotificationItem>>();
+    final detail = Completer<GenealogyRequest>();
+    final secondDetail = Completer<GenealogyRequest>();
+    when(() => repository.listNotifications()).thenAnswer((_) => page.future);
+    when(() => repository.unreadNotificationCount()).thenAnswer((_) async => 0);
+    when(() => genealogy.request('request')).thenAnswer((_) => detail.future);
+    when(
+      () => genealogy.request('second'),
+    ).thenAnswer((_) => secondDetail.future);
+
+    final screen = BlocProvider<AuthBloc>.value(
+      value: auth,
+      child: MaterialApp(
+        home: AnimalTransferNotificationsScreen(
+          repository: repository,
+          notifications: cubit,
+        ),
+      ),
+    );
+    await tester.pumpWidget(screen);
+    final loading = find.byType(CircularProgressIndicator);
+    expect(loading, findsOneWidget);
+    final loadingCenter = tester.getCenter(loading);
+    page.complete(
+      const TransferPage([
+        NotificationItem(
+          id: 'notice',
+          transferId: '',
+          genealogyRequestId: 'request',
+          title: '',
+          text: '',
+          type: NotificationItem.genealogyAccepted,
+        ),
+        NotificationItem(
+          id: 'second-notice',
+          transferId: '',
+          genealogyRequestId: 'second',
+          title: '',
+          text: '',
+          type: NotificationItem.genealogyAccepted,
+        ),
+      ], null),
+    );
+    await tester.pump();
+    expect(loading, findsOneWidget);
+    expect(tester.getCenter(loading), loadingCenter);
+    expect(find.text('Parentesco confirmado'), findsNothing);
+
+    detail.complete(
+      GenealogyRequest(
+        id: 'request',
+        sourceName: 'Thor',
+        targetName: 'Berlín',
+        targetAnimalId: 'berlin',
+        responderName: 'María Ruiz',
+        relationship: GenealogyRelationship.child,
+        status: 'ACCEPTED',
+        incoming: false,
+      ),
+    );
+    final message = find.textContaining(
+      'María Ruiz aceptó',
+      findRichText: true,
+    );
+    await tester.pump();
+    expect(loading, findsOneWidget);
+    expect(message, findsNothing);
+    secondDetail.complete(
+      GenealogyRequest(
+        id: 'second',
+        sourceName: 'Thor',
+        targetName: 'Berlín',
+        targetAnimalId: 'berlin',
+        responderName: 'Camila',
+        relationship: GenealogyRelationship.child,
+        status: 'ACCEPTED',
+        incoming: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(message, findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(screen);
+    expect(message, findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    verify(() => repository.listNotifications()).called(1);
+    verify(() => genealogy.request('request')).called(1);
+    verify(() => genealogy.request('second')).called(1);
+  });
+
   for (final (accept, fromPush, partial) in [
     (true, false, false),
     (false, false, false),
