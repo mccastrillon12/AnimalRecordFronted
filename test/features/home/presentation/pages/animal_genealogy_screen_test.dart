@@ -3877,6 +3877,70 @@ void main() {
     },
   );
 
+  testWidgets('places a newly loaded sibling beside the child at the root', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    const father = GenealogyRelative(
+      id: 'father',
+      relativeAnimalId: 'father',
+      name: 'Silvestre',
+      relationship: GenealogyRelationship.father,
+    );
+    const mother = GenealogyRelative(
+      id: 'mother',
+      relativeAnimalId: 'mother',
+      name: 'Athena',
+      relationship: GenealogyRelationship.mother,
+    );
+    const branch = PersistentGenealogyBranch(
+      id: 'family',
+      root: father,
+      partner: mother,
+      revision: '1',
+      children: [
+        GenealogyRelative(
+          id: 'root',
+          relativeAnimalId: 'root',
+          name: 'Thor',
+          relationship: GenealogyRelationship.child,
+          parentIds: ['father', 'mother'],
+        ),
+        GenealogyRelative(
+          id: 'sibling',
+          relativeAnimalId: 'sibling',
+          name: 'Pelos',
+          relationship: GenealogyRelationship.child,
+          parentIds: ['father', 'mother'],
+        ),
+      ],
+    );
+    when(
+      () => repository.tree('root'),
+    ).thenAnswer((_) async => [father, mother]);
+    when(
+      () => repository.familyBranches('root'),
+    ).thenAnswer((_) async => [branch]);
+    for (final parent in ['father', 'mother']) {
+      when(
+        () => repository.connected('root', parent),
+      ).thenAnswer(
+        (_) async => (relatives: <GenealogyRelative>[], branches: [branch]),
+      );
+    }
+
+    await openTree(tester, repository);
+    Finder circle(String name) => find.byWidgetPredicate(
+      (widget) => widget is Semantics && widget.properties.label == name,
+    );
+    expect(circle('Thor'), findsOneWidget);
+    expect(circle('Pelos'), findsOneWidget);
+    final child = tester.getCenter(circle('Thor'));
+    final sibling = tester.getCenter(circle('Pelos'));
+    expect(sibling.dy, child.dy);
+    expect((child.dx - sibling.dx).abs(), greaterThanOrEqualTo(98));
+  });
+
   testWidgets('draws authorized relatives automatically in the same tree', (
     tester,
   ) async {

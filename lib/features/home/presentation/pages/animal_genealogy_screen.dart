@@ -2446,6 +2446,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       Offset junction,
       double y,
       List<GenealogyRelative?> children, {
+      double? childCenterX,
       GenealogyRelative? anchor,
       GenealogyRelative? partner,
       String? familyBranchId,
@@ -2455,7 +2456,8 @@ class _AnimalTreeState extends State<_AnimalTree> {
     }) {
       if (children.isEmpty) return;
       final railY = y - childRailInset;
-      final firstX = junction.dx - childOverhang(children.length);
+      final firstX =
+          (childCenterX ?? junction.dx) - childOverhang(children.length);
       for (final (index, child) in children.indexed) {
         final x = firstX + index * childSpacing;
         final position = Offset(x, y);
@@ -3025,10 +3027,22 @@ class _AnimalTreeState extends State<_AnimalTree> {
               (source.dx + partnerPosition.dx) / 2,
               coupleY,
             );
+            final childY = coupleY + generationGap;
+            var childCenterX = middle.dx;
+            final childOffsets = [
+              for (var index = 0; index < children.length; index++)
+                index * childSpacing - childOverhang(children.length),
+            ];
+            while (childOffsets.any(
+              (offset) => isOccupied(Offset(childCenterX + offset, childY)),
+            )) {
+              childCenterX -= childSpacing;
+            }
             childrenRow(
               middle,
-              coupleY + generationGap,
+              childY,
               children,
+              childCenterX: childCenterX,
               anchor: anchor,
               partner: partner,
               rootPosition: source,
