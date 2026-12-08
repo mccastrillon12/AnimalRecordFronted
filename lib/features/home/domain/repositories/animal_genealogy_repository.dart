@@ -28,6 +28,7 @@ class GenealogyFamilyPartner {
 
 class GenealogyRelative {
   final String id;
+  final String? memberId;
   final String name;
   final GenealogyRelationship relationship;
   final String? anchorId;
@@ -54,6 +55,7 @@ class GenealogyRelative {
 
   const GenealogyRelative({
     required this.id,
+    this.memberId,
     required this.name,
     required this.relationship,
     this.anchorId,

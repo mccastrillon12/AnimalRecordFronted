@@ -399,6 +399,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     };
     return GenealogyRelative(
       id: requestId ?? id ?? (throw const FormatException('Missing member ID')),
+      memberId: id,
       relativeAnimalId: manual ? null : id,
       name:
           details['name'] as String? ??
@@ -592,25 +593,38 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     final path =
         '${_base(rootId)}/connected/${Uri.encodeComponent(relativeId)}';
     Map<String, dynamic>? profile;
-    Future<List<Map<String, dynamic>>> section(String name) => _list(
-      path,
-      query: {'section': name, if (via.isNotEmpty) 'via': via.join(',')},
-      onPage: (data) {
-        if (data['animal'] case final Map<String, dynamic> animal) {
-          profile = animal;
+    ApiException? denied;
+    Future<List<Map<String, dynamic>>?> section(String name) async {
+      try {
+        return await _list(
+          path,
+          query: {'section': name, if (via.isNotEmpty) 'via': via.join(',')},
+          onPage: (data) {
+            if (data['animal'] case final Map<String, dynamic> animal) {
+              profile = animal;
+            }
+          },
+        );
+      } on ApiException catch (error) {
+        if (error.statusCode == 403 || error.statusCode == 404) {
+          denied = error;
+          return null;
         }
-      },
-    );
+        rethrow;
+      }
+    }
+
     final sections = await Future.wait([
       section('manual-relatives'),
       section('registered-links'),
       section('family-branches'),
     ]);
+    if (sections.every((section) => section == null)) throw denied!;
     return (
       relatives: [
-        for (final item in sections[0])
+        for (final item in sections[0] ?? const [])
           _manual(item, relativeId, readOnly: true),
-        for (final item in sections[1])
+        for (final item in sections[1] ?? const [])
           _registeredLink(
             item,
             readOnly: true,
@@ -619,7 +633,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
           ),
       ],
       branches: [
-        for (final item in sections[2])
+        for (final item in sections[2] ?? const [])
           _branch(
             item,
             readOnly: true,
@@ -801,16 +815,19 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     String intentId, {
     required bool partner,
     String? childAnimalId,
-  }) async => _branch(
-    await _postIntent(
-      '${_branchPath(animalId, branchId)}/${partner ? 'partner' : 'children'}',
-      {
-        ..._memberBody(member),
-        if (childAnimalId != null) 'childAnimalId': childAnimalId,
-      },
-      intentId,
-    ),
-  );
+  }) async {
+    final updated = _branch(
+      await _postIntent(
+        '${_branchPath(animalId, branchId)}/${partner ? 'partner' : 'children'}',
+        {
+          ..._memberBody(member),
+          if (childAnimalId != null) 'childAnimalId': childAnimalId,
+        },
+        intentId,
+      ),
+    );
+    return updated;
+  }
 
   @override
   Future<void> requestFirstParent(
@@ -885,14 +902,45 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     if (branchId != null && partnerAnimalId != null) {
       throw ArgumentError('Choose either a branch or a legacy partner');
     }
-    final created =
-        await _postIntent('${_base(animalId)}/family-child-requests', {
-          if (branchId != null) 'familyBranchId': branchId,
-          if (partnerAnimalId != null) 'partnerAnimalId': partnerAnimalId,
-          'child': _memberBody(child),
-          if (associateConfirmed) 'associateConfirmed': true,
-          if (linkExistingChild) 'linkExistingChild': true,
-        }, intentId);
+    Future<Map<String, dynamic>> send() async {
+      try {
+        final response = await _api.post<Map<String, dynamic>>(
+          '${_base(animalId)}/family-child-requests',
+          data: {
+            if (branchId != null) 'familyBranchId': branchId,
+            if (partnerAnimalId != null) 'partnerAnimalId': partnerAnimalId,
+            'child': _memberBody(child),
+            if (associateConfirmed) 'associateConfirmed': true,
+            if (linkExistingChild) 'linkExistingChild': true,
+          },
+          options: Options(headers: {'Idempotency-Key': intentId}),
+        );
+        return response.data!;
+      } on ApiException catch (error) {
+        const directMessage =
+            'Use the direct family branch operation for animals of the same owner';
+        if (error.statusCode != 409 ||
+            (error.backendMessage ?? error.message) != directMessage ||
+            partnerAnimalId != null ||
+            associateConfirmed) {
+          rethrow;
+        }
+        if (branchId == null) {
+          await createBranch(animalId, intentId, child: child);
+        } else {
+          await addBranchMember(
+            animalId,
+            branchId,
+            child,
+            intentId,
+            partner: false,
+          );
+        }
+        return {};
+      }
+    }
+
+    final created = await _write(send());
     if (branchId == null &&
         partnerAnimalId == null &&
         child.animalId != null &&
