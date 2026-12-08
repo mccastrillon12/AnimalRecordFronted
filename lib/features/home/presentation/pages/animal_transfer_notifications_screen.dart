@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:animal_record/features/home/presentation/navigation/vaccination_notification_destination.dart';
+import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_notification_feedback.dart';
@@ -15,7 +16,9 @@ import 'package:animal_record/core/widgets/feedback/empty_state_message.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
+import 'package:animal_record/features/home/domain/repositories/agenda_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
+import 'package:animal_record/features/home/domain/services/agenda_dates.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
@@ -91,6 +94,10 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
   final _decisionsInProgress = <String>{};
   String? _ownerId;
   NotificationItem? _focusedNotification;
+  final _calendarMessages = <String, Future<String?>>{};
+  static final _calendarDate = RegExp(
+    r'\b(?:\d{2}/\d{2}/\d{4}|\d{4}-\d{2}-\d{2})\b',
+  );
 
   late final TransferNotificationsCubit _cubit;
   AuthSuccess? get _session {
@@ -173,6 +180,22 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       return;
     }
     _opening = true;
+    if (item.isCalendarReminder) {
+      try {
+        if (item.calendarEventId case final eventId?) {
+          if (item.readAt == null) unawaited(_markRead([item.id]));
+          openAgendaFromNotification(Navigator.of(context), eventId);
+        } else {
+          ErrorDisplay.showError(
+            context,
+            'No se pudo abrir esta notificación.',
+          );
+        }
+      } finally {
+        _opening = false;
+      }
+      return;
+    }
     if (item.isVaccinationReminder) {
       await _openVaccination(item);
       return;
@@ -261,6 +284,54 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     } finally {
       _loading.hide();
       _opening = false;
+    }
+  }
+
+  Widget _notificationRow(
+    NotificationItem item,
+    List<String> unreadIds, {
+    required bool loading,
+  }) {
+    Widget row([String? calendarMessage]) => _NotificationRow(
+      item: item,
+      calendarMessage: calendarMessage,
+      onOpen: () => _open(item, unreadIds),
+      onRead: unreadIds.isNotEmpty && !loading
+          ? () => _markRead(unreadIds)
+          : null,
+    );
+    final eventId = item.calendarEventId;
+    if (!item.isCalendarReminder ||
+        eventId == null ||
+        _calendarDate.hasMatch(item.text) ||
+        !di.sl.isRegistered<AgendaRepository>()) {
+      return row();
+    }
+    return FutureBuilder<String?>(
+      future: _calendarMessages.putIfAbsent(
+        item.id,
+        () => _loadCalendarMessage(eventId),
+      ),
+      builder: (_, snapshot) => row(snapshot.data),
+    );
+  }
+
+  Future<String?> _loadCalendarMessage(String eventId) async {
+    try {
+      final event = (await di.sl<AgendaRepository>().get(eventId)).draft;
+      String date(DateTime day) =>
+          AgendaDates.dateKey(day).split('-').reversed.join('/');
+      final intro = 'Recuerde que tiene un evento programado ${event.name}';
+      if (event.allDay) {
+        final end = AgendaDates.day(event.end, -1);
+        return date(event.start) == date(end)
+            ? '$intro el ${date(event.start)}, todo el día.'
+            : '$intro del ${date(event.start)} al ${date(end)}, todo el día.';
+      }
+      return '$intro el ${date(event.start)} a las ${AgendaDates.clockTime(event.start)} '
+          'hasta ${date(event.end)} a las ${AgendaDates.clockTime(event.end)}';
+    } catch (_) {
+      return null;
     }
   }
 
@@ -565,15 +636,10 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                                     if (row.item.isGenealogy)
                                       _genealogyRow(row.item, row.unreadIds)
                                     else
-                                      _NotificationRow(
-                                        item: row.item,
-                                        onOpen: () =>
-                                            _open(row.item, row.unreadIds),
-                                        onRead:
-                                            row.unreadIds.isNotEmpty &&
-                                                !state.loading
-                                            ? () => _markRead(row.unreadIds)
-                                            : null,
+                                      _notificationRow(
+                                        row.item,
+                                        row.unreadIds,
+                                        loading: state.loading,
                                       ),
                                     const Divider(height: 1),
                                   ],
@@ -688,11 +754,13 @@ class _NotificationRow extends StatelessWidget {
     required this.item,
     required this.onOpen,
     this.onRead,
+    this.calendarMessage,
   });
 
   final NotificationItem item;
   final VoidCallback onOpen;
   final VoidCallback? onRead;
+  final String? calendarMessage;
 
   static final _sentenceEnd = RegExp(r'[.!?…][»”"\]]*$');
   static final _vaccinationText = RegExp(
@@ -769,6 +837,12 @@ class _NotificationRow extends StatelessWidget {
     required TextStyle regular,
     required TextStyle emphasis,
   }) {
+    if (item.isCalendarReminder) {
+      final message = calendarMessage ?? item.text.trim();
+      return [
+        TextSpan(text: message.isEmpty ? item.title : message, style: regular),
+      ];
+    }
     if (item.isVaccinationReminder) {
       final name = _vaccinationText.firstMatch(item.text.trim())?.group(1);
       final date = item.vaccinationReminder?.nextDoseDate ?? '';
@@ -893,6 +967,12 @@ class _NotificationRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final unread = item.readAt == null;
     final date = _formatDate(item.createdAt);
+    final reminder = item.isVaccinationReminder || item.isCalendarReminder;
+    final category = switch (item.type) {
+      NotificationItem.calendarReminderType => 'Agenda',
+      NotificationItem.vaccinationReminderType => 'Vacunación',
+      _ => null,
+    };
     final regular = AppTypography.body4.copyWith(
       color: AppColors.primaryIndigo,
       height: 1.45,
@@ -919,7 +999,7 @@ class _NotificationRow extends StatelessWidget {
                         backgroundColor: AppColors.bgHielo,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: item.isVaccinationReminder
+                            color: reminder
                                 ? AppColors.greyNegroV2
                                 : AppColors.primaryIndigo,
                             borderRadius: const BorderRadius.all(
@@ -929,9 +1009,7 @@ class _NotificationRow extends StatelessWidget {
                           child: Padding(
                             padding: const EdgeInsets.all(3),
                             child: Icon(
-                              item.isVaccinationReminder
-                                  ? Icons.event_note
-                                  : Icons.north_east,
+                              reminder ? Icons.event_note : Icons.north_east,
                               size: 16,
                               color: Colors.white,
                             ),
@@ -968,10 +1046,8 @@ class _NotificationRow extends StatelessWidget {
                         ),
                         const SizedBox(height: 9),
                         Text(
-                          item.isVaccinationReminder
-                              ? (date == null
-                                    ? 'Vacunación'
-                                    : 'Vacunación $date')
+                          category != null
+                              ? (date == null ? category : '$category $date')
                               : date == null
                               ? 'Mis Animales.'
                               : 'Mis Animales - $date',

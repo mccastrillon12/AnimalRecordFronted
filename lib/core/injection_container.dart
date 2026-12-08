@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:animal_record/features/home/domain/repositories/animal_history_repository.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
+import 'package:animal_record/features/home/data/repositories/agenda_repository_impl.dart';
+import 'package:animal_record/features/home/domain/repositories/agenda_repository.dart';
 import 'package:animal_record/features/home/domain/services/animal_write_access.dart';
 import 'package:animal_record/features/home/data/services/remote_animal_write_access.dart';
 import 'package:animal_record/features/medical_documents/domain/services/medical_document_write_access.dart';
@@ -563,8 +565,10 @@ Future<void> init() async {
 
   sl.registerLazySingleton(() => dio);
   sl.registerLazySingleton(() => ApiClient(dio: dio, logger: sl<Logger>()));
+  sl.registerLazySingleton<AgendaRepository>(() => AgendaRepositoryImpl(sl()));
   sl.registerLazySingleton<AnimalGenealogyRepository>(
-    () => AnimalGenealogyRepositoryImpl(sl<ApiClient>(), sl<MediaFileService>()),
+    () =>
+        AnimalGenealogyRepositoryImpl(sl<ApiClient>(), sl<MediaFileService>()),
   );
   sl.registerLazySingleton<FirebasePushNotifications>(
     () => FirebasePushNotifications(

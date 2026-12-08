@@ -5,7 +5,8 @@ class TransferPushTarget {
     : genealogyRequestId = null,
       documentId = null,
       vaccinationId = null,
-      animalId = null;
+      animalId = null,
+      calendarEventId = null;
 
   const TransferPushTarget.genealogy(
     this.notificationId,
@@ -13,7 +14,8 @@ class TransferPushTarget {
   ) : transferId = '',
       documentId = null,
       vaccinationId = null,
-      animalId = null;
+      animalId = null,
+      calendarEventId = null;
 
   const TransferPushTarget.vaccination(
     this.notificationId,
@@ -21,7 +23,15 @@ class TransferPushTarget {
     this.vaccinationId,
     this.animalId,
   ) : transferId = '',
-      genealogyRequestId = null;
+      genealogyRequestId = null,
+      calendarEventId = null;
+
+  const TransferPushTarget.calendar(this.notificationId, this.calendarEventId)
+    : transferId = '',
+      genealogyRequestId = null,
+      documentId = null,
+      vaccinationId = null,
+      animalId = null;
 
   final String notificationId;
   final String transferId;
@@ -29,6 +39,7 @@ class TransferPushTarget {
   final String? documentId;
   final String? vaccinationId;
   final String? animalId;
+  final String? calendarEventId;
   static final _id = RegExp(
     r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
     caseSensitive: false,
@@ -38,6 +49,12 @@ class TransferPushTarget {
     if (data == null || data['schemaVersion'] != '1') return null;
     final notification = data['notificationId'];
     if (notification is! String || !_id.hasMatch(notification)) return null;
+    if (data['type'] == NotificationItem.calendarReminderType) {
+      final eventId = data['calendarEventId'];
+      return eventId is String && _id.hasMatch(eventId)
+          ? TransferPushTarget.calendar(notification, eventId)
+          : null;
+    }
     if (data['type'] == NotificationItem.vaccinationReminderType) {
       final document = data['documentId'];
       final vaccination = data['vaccinationId'];
@@ -70,6 +87,9 @@ class TransferPushTarget {
 
   bool matches(NotificationItem item) {
     if (item.id != notificationId) return false;
+    if (calendarEventId != null) {
+      return item.isCalendarReminder && item.calendarEventId == calendarEventId;
+    }
     if (documentId != null) {
       return item.isVaccinationReminder &&
           item.animalId == animalId &&

@@ -113,7 +113,9 @@ class FirebasePushNotifications implements PushNotifications {
   Future<void> presentForeground(ForegroundPush message) async {
     if (!_android || !_active || _account == null) return;
     final type = message.data['type'];
+    final isCalendar = type == calendarEventReminderType;
     final title = switch (type) {
+      calendarEventReminderType => 'Recordatorio de Agenda',
       'ANIMAL_GENEALOGY_REQUEST_RECEIVED' => 'Nueva solicitud de parentesco',
       'ANIMAL_VACCINATION_REMINDER' => 'Recordatorio de vacunación',
       _ => 'Te acaban de transferir animales.',
@@ -121,12 +123,13 @@ class FirebasePushNotifications implements PushNotifications {
     try {
       await _androidChannel.invokeMethod<void>('show', {
         'data': message.data,
-        'title': message.title ?? title,
-        'body':
-            message.body ??
-            (type == 'ANIMAL_VACCINATION_REMINDER'
-                ? 'Consulta la fecha de la próxima dosis en Animal Record.'
-                : 'Revisa la solicitud en Animal Record.'),
+        'title': isCalendar ? title : message.title ?? title,
+        'body': isCalendar
+            ? 'Tienes un evento programado en Animal Record.'
+            : message.body ??
+                  (type == 'ANIMAL_VACCINATION_REMINDER'
+                      ? 'Consulta la fecha de la próxima dosis en Animal Record.'
+                      : 'Revisa la solicitud en Animal Record.'),
       });
     } on PlatformException {
       _logger.warning(

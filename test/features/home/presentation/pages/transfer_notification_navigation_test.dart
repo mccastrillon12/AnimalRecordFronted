@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -15,6 +16,7 @@ import 'package:animal_record/features/home/domain/repositories/animal_genealogy
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
+import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
@@ -50,6 +52,117 @@ class _GenealogyRepository extends Mock implements AnimalGenealogyRepository {
 class _GetAnimal extends Mock implements GetAnimalByIdUseCase {}
 
 void main() {
+  testWidgets('renders the agenda reminder and opens Agenda with its event ID', (
+    tester,
+  ) async {
+    final auth = _AuthBloc();
+    final repository = _Repository();
+    const item = NotificationItem(
+      id: 'calendar-notice',
+      transferId: '',
+      calendarEventId: '11111111-1111-4111-8111-111111111111',
+      title: 'Recordatorio de Agenda',
+      text:
+          'Recuerde que tiene un evento programado Consulta de Thor el 16/12/2026 a las 7:00 p.m.',
+      type: NotificationItem.calendarReminderType,
+    );
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    when(
+      () => repository.listNotifications(),
+    ).thenAnswer((_) async => const TransferPage([item], null));
+    when(() => repository.unreadNotificationCount()).thenAnswer((_) async => 1);
+    when(
+      () => repository.markNotificationRead(item.id),
+    ).thenAnswer((_) async => DateTime(2026));
+
+    Object? arguments;
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: auth,
+        child: MaterialApp(
+          home: AnimalTransferNotificationsScreen(repository: repository),
+          routes: {
+            AppRoutes.home: (context) {
+              arguments = ModalRoute.of(context)?.settings.arguments;
+              return const Scaffold(body: Text('Agenda abierta'));
+            },
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final message = find.text(item.text, findRichText: true);
+    expect(message, findsOneWidget);
+    expect(find.text('Agenda'), findsOneWidget);
+    expect(find.byIcon(Icons.event_note), findsOneWidget);
+    expect(find.byTooltip('Marcar como leída'), findsOneWidget);
+
+    await tester.tap(message);
+    await tester.pumpAndSettle();
+    expect(find.text('Agenda abierta'), findsOneWidget);
+    expect(arguments, {
+      homeInitialSectionArgument: homeAgendaSection,
+      homeAgendaEventArgument: item.calendarEventId,
+    });
+    verify(() => repository.markNotificationRead(item.id)).called(1);
+  });
+
+  testWidgets('opens Agenda from the initial calendar push', (tester) async {
+    final auth = _AuthBloc();
+    final repository = _Repository();
+    final push = _Push();
+    const notificationId = '11111111-1111-4111-8111-111111111111';
+    const eventId = '22222222-2222-4222-8222-222222222222';
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    when(
+      () => push.received,
+    ).thenAnswer((_) => const Stream<ForegroundPush>.empty());
+    when(
+      () => push.opened,
+    ).thenAnswer((_) => const Stream<Map<String, dynamic>>.empty());
+    when(() => push.syncInstallation(any())).thenAnswer((_) async {});
+    when(() => push.takeInitialMessage()).thenAnswer(
+      (_) async => {
+        'type': NotificationItem.calendarReminderType,
+        'schemaVersion': '1',
+        'notificationId': notificationId,
+        'calendarEventId': eventId,
+      },
+    );
+    when(
+      () => repository.markNotificationRead(notificationId),
+    ).thenAnswer((_) async => DateTime(2026));
+
+    Object? arguments;
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: auth,
+        child: MaterialApp(
+          home: TransferPushCoordinator(
+            repository: repository,
+            push: push,
+            child: const Scaffold(body: Text('Inicio')),
+          ),
+          routes: {
+            AppRoutes.home: (context) {
+              arguments = ModalRoute.of(context)?.settings.arguments;
+              return const Scaffold(body: Text('Agenda abierta'));
+            },
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Agenda abierta'), findsOneWidget);
+    expect(arguments, {
+      homeInitialSectionArgument: homeAgendaSection,
+      homeAgendaEventArgument: eventId,
+    });
+    verify(() => repository.markNotificationRead(notificationId)).called(1);
+  });
+
   testWidgets('marca el aviso de eliminación como leído sin navegar', (
     tester,
   ) async {

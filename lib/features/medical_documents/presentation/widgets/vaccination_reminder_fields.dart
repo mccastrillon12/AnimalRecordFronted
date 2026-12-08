@@ -1,7 +1,7 @@
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
-import 'package:animal_record/core/widgets/dropdowns/app_multi_search_dropdown.dart';
+import 'package:animal_record/core/widgets/inputs/reminder_days_field.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:flutter/material.dart';
 
@@ -26,13 +26,6 @@ class VaccinationReminderFields extends StatelessWidget {
   final ValueChanged<bool>? onEnabledChanged;
   final ValueChanged<List<int>>? onDaysChanged;
   final bool showDate;
-
-  static String _label(int days) => switch (days) {
-    7 => '1 semana antes',
-    1 => '1 día antes',
-    0 => 'Mismo día',
-    _ => '$days días antes',
-  };
 
   @override
   Widget build(BuildContext context) {
@@ -67,18 +60,10 @@ class VaccinationReminderFields extends StatelessWidget {
           const SizedBox(height: AppSpacing.l),
         ],
         if (enabled)
-          AppMultiSearchDropdown<int>(
-            label: 'Notificar recordatorio',
+          ReminderDaysField(
             labelTooltip: 'Elige cuándo recibir el aviso de la próxima dosis.',
-            hint: 'Seleccionar',
-            items: const [7, 1, 0],
-            selectedItems: daysBefore,
-            itemAsString: _label,
-            isInline: true,
-            searchable: false,
-            closeOnSelection: true,
-            onChanged: onDaysChanged ?? (_) {},
-            enabled: onDaysChanged != null,
+            selectedDays: daysBefore,
+            onChanged: onDaysChanged,
           ),
       ],
     );

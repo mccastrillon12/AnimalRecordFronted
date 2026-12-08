@@ -96,9 +96,15 @@ class _AppMultiSearchDropdownState<T> extends State<AppMultiSearchDropdown<T>> {
     super.didUpdateWidget(oldWidget);
     // Sync if parent resets the list externally
     if (oldWidget.selectedItems != widget.selectedItems) {
-      setState(() {
-        _selected = List<T>.from(widget.selectedItems);
-      });
+      _selected = List<T>.from(widget.selectedItems);
+    }
+    if (oldWidget.items != widget.items) {
+      final query = _searchController.text.trim().toLowerCase();
+      _filtered = widget.items
+          .where(
+            (item) => widget.itemAsString(item).toLowerCase().contains(query),
+          )
+          .toList();
     }
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_creation_modal.dart';
+import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 
 class NavigationMenu extends StatefulWidget {
   final ValueChanged<String?>? onSectionChanged;
@@ -22,8 +23,10 @@ class _NavigationMenuState extends State<NavigationMenu> {
   /// null = Inicio (home default).
   String? _sectionForIndex(int index) {
     switch (index) {
+      case 2:
+        return homeAgendaSection;
       case 3:
-        return 'mis_animales';
+        return homeMyAnimalsSection;
       case 4:
         return null; // Inicio
       case 5:
@@ -35,7 +38,9 @@ class _NavigationMenuState extends State<NavigationMenu> {
 
   int _indexForSection(String? section) {
     switch (section) {
-      case 'mis_animales':
+      case homeAgendaSection:
+        return 2;
+      case homeMyAnimalsSection:
         return 3;
       case 'vaccination_cards':
         return 5;

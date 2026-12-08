@@ -1,4 +1,4 @@
-import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/widgets/feedback/app_loading_indicator.dart';
 import 'package:flutter/material.dart';
 
 class AppLoadingOverlay {
@@ -19,15 +19,7 @@ class AppLoadingOverlay {
             Positioned.fill(
               child: ModalBarrier(color: barrierColor, dismissible: false),
             ),
-            const Center(
-              child: SizedBox.square(
-                dimension: 36,
-                child: CircularProgressIndicator(
-                  color: AppColors.primaryFrances,
-                  semanticsLabel: 'Cargando',
-                ),
-              ),
-            ),
+            const Center(child: AppLoadingIndicator()),
           ],
         ),
       ),

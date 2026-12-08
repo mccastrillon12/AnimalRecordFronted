@@ -392,6 +392,7 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
     id: json['id'] as String,
     transferId: json['transferId'] as String? ?? '',
     genealogyRequestId: json['genealogyRequestId'] as String?,
+    calendarEventId: json['calendarEventId'] as String?,
     genealogyRemovalActorName:
         (json['genealogyRemoval'] as Map?)?['actorName'] as String?,
     animalId: json['animalId'] as String?,

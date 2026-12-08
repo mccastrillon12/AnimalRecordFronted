@@ -110,7 +110,7 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
     TopMenuItem(
       svgPath: 'assets/icons/agenda.svg',
       label: 'Agenda',
-      onTap: () {},
+      onTap: () => openAgendaFromFloatingMenu(context),
     ),
     TopMenuItem(
       svgPath: 'assets/icons/animales.svg',

@@ -132,4 +132,23 @@ void main() {
     );
     expect(TransferPushTarget.parse({...data, 'documentId': null}), isNull);
   });
+
+  test('accepts a calendar reminder carrying the event UUID', () {
+    const id = '22222222-2222-4222-8222-222222222222';
+    final data = {
+      'schemaVersion': '1',
+      'type': NotificationItem.calendarReminderType,
+      'notificationId': valid['notificationId'],
+      'calendarEventId': id,
+    };
+    expect(TransferPushTarget.parse(data)?.calendarEventId, id);
+    expect(
+      TransferPushTarget.parse({...data, 'calendarEventId': '../other'}),
+      isNull,
+    );
+    expect(
+      TransferPushTarget.parse({...data, 'calendarEventId': null}),
+      isNull,
+    );
+  });
 }

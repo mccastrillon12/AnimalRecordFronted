@@ -28,6 +28,7 @@ class CustomTextField extends StatefulWidget {
   final bool? obscureText;
   final VoidCallback? onToggleVisibility;
   final int? maxLength;
+  final int maxLines;
   final List<TextInputFormatter>? inputFormatters;
   final VoidCallback? onEditingComplete;
   final TextInputAction? textInputAction;
@@ -71,6 +72,7 @@ class CustomTextField extends StatefulWidget {
     this.obscureText,
     this.onToggleVisibility,
     this.maxLength,
+    this.maxLines = 1,
     this.inputFormatters,
     this.onEditingComplete,
     this.textInputAction,
@@ -277,7 +279,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
         Padding(
           padding: const EdgeInsets.only(top: 0),
           child: SizedBox(
-            height: AppSpacing.inputHeight,
+            height: widget.maxLines == 1 ? AppSpacing.inputHeight : null,
             child: TextFormField(
               controller: widget.controller,
               initialValue: widget.initialValue,
@@ -302,6 +304,7 @@ class _CustomTextFieldState extends State<CustomTextField> {
               validator: widget.validator,
               onChanged: _onChanged,
               maxLength: widget.maxLength ?? (widget.isPassword ? 20 : 50),
+              maxLines: widget.maxLines,
               maxLengthEnforcement: MaxLengthEnforcement.enforced,
               buildCounter:
                   (

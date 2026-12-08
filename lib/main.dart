@@ -141,7 +141,12 @@ class MyApp extends StatelessWidget {
               push: di.sl<PushNotifications>(),
               repository: di.sl<AnimalTransferRepository>(),
               previewCache: di.sl<IncomingTransferPreviewRepository>(),
-              child: HomeScreen(initialSection: initialSection),
+              child: HomeScreen(
+                initialSection: initialSection,
+                initialAgendaEventId: arguments is Map
+                    ? arguments[homeAgendaEventArgument] as String?
+                    : null,
+              ),
             );
           },
           AppRoutes.notifications: (context) =>
