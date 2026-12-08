@@ -6,6 +6,27 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 const homeInitialSectionArgument = 'initialSection';
 const homeMyAnimalsSection = 'mis_animales';
+const homeAgendaSection = 'agenda';
+const homeAgendaEventArgument = 'agendaEventId';
+
+void openAgendaFromNotification(NavigatorState navigator, String eventId) {
+  navigator.pushNamedAndRemoveUntil<void>(
+    AppRoutes.home,
+    (_) => false,
+    arguments: {
+      homeInitialSectionArgument: homeAgendaSection,
+      homeAgendaEventArgument: eventId,
+    },
+  );
+}
+
+void openAgendaFromFloatingMenu(BuildContext context) {
+  Navigator.of(context).pushNamedAndRemoveUntil<void>(
+    AppRoutes.home,
+    (_) => false,
+    arguments: const {homeInitialSectionArgument: homeAgendaSection},
+  );
+}
 
 /// Opens the vaccination record directly when there is no animal to choose.
 ///

@@ -8,6 +8,7 @@ import 'package:animal_record/core/widgets/feedback/app_loading_overlay.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
+import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/navigation/vaccination_notification_destination.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
@@ -145,6 +146,12 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
         mounted && account != null && account == _currentUserId;
     _loading.show(context);
     try {
+      if (target.calendarEventId case final eventId?) {
+        _loading.hide();
+        unawaited(_markRead(target.notificationId));
+        openAgendaFromNotification(navigator, eventId);
+        return;
+      }
       final notice = await widget.repository.getNotification(
         target.notificationId,
       );

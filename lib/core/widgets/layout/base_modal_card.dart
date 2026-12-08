@@ -58,6 +58,10 @@ class BaseModalCard extends StatelessWidget {
 
   /// Optional widget fixed at the bottom of the modal (e.g. a button).
   final Widget? bottomChild;
+  final Widget? outsideBottomChild;
+  final Color? headerColor;
+  final bool alignHeaderStart;
+  final TextStyle? titleStyle;
 
   /// Whether the child content should be scrollable with a custom scrollbar.
   final bool scrollable;
@@ -74,6 +78,10 @@ class BaseModalCard extends StatelessWidget {
     this.onBack,
     this.showBackButton = false,
     this.bottomChild,
+    this.outsideBottomChild,
+    this.headerColor,
+    this.alignHeaderStart = false,
+    this.titleStyle,
     this.scrollable = false,
     this.contentHorizontalPadding = 24,
   });
@@ -85,25 +93,39 @@ class BaseModalCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 80),
         child: Material(
           color: Colors.transparent,
-          child: Container(
-            width: 343,
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(context).size.height - 160,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: AppBorders.medium(),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // — Header —
-                _buildHeader(context),
-
-                // — Content —
-                Flexible(child: _buildContent()),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Container(
+                  width: 343,
+                  clipBehavior: headerColor == null
+                      ? Clip.none
+                      : Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: AppBorders.medium(),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: headerColor == null
+                        ? CrossAxisAlignment.center
+                        : CrossAxisAlignment.stretch,
+                    children: [
+                      ColoredBox(
+                        color: headerColor ?? Colors.transparent,
+                        child: _buildHeader(context),
+                      ),
+                      Flexible(child: _buildContent()),
+                    ],
+                  ),
+                ),
+              ),
+              if (outsideBottomChild != null) ...[
+                const SizedBox(height: 16),
+                outsideBottomChild!,
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -114,6 +136,9 @@ class BaseModalCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
       child: Column(
+        crossAxisAlignment: alignHeaderStart
+            ? CrossAxisAlignment.start
+            : CrossAxisAlignment.center,
         children: [
           // Navigation row: back / close icons
           Row(
@@ -138,6 +163,7 @@ class BaseModalCard extends StatelessWidget {
 
               // Close button
               GestureDetector(
+                key: const Key('base-modal-close'),
                 onTap: onClose ?? () => Navigator.pop(context),
                 child: const Icon(
                   Icons.close,
@@ -149,7 +175,7 @@ class BaseModalCard extends StatelessWidget {
           ),
 
           // Title
-          Text(title, style: AppTypography.body3),
+          Text(title, style: titleStyle ?? AppTypography.body3),
 
           // Subtitle
           if (subtitle != null) ...[const SizedBox(height: 2), subtitle!],
@@ -177,7 +203,7 @@ class BaseModalCard extends StatelessWidget {
 
     // Without bottom button
     if (scrollable) {
-      return Flexible(child: _buildScrollableChild());
+      return _buildScrollableChild();
     }
 
     return child;
@@ -193,6 +219,7 @@ class BaseModalCard extends StatelessWidget {
       thumbVisibility: true,
       minThumbLength: 36,
       child: SingleChildScrollView(
+        primary: true,
         padding: EdgeInsets.fromLTRB(
           contentHorizontalPadding,
           0,

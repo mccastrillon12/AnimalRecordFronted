@@ -7,4 +7,6 @@
     <string name="animal_genealogy_channel_name">Genealogía de animales</string>
     <string name="animal_vaccination_channel_id" translatable="false">animal_vaccination</string>
     <string name="animal_vaccination_channel_name">Recordatorios de vacunación</string>
+    <string name="animal_calendar_channel_id" translatable="false">animal_calendar</string>
+    <string name="animal_calendar_channel_name">Recordatorios de Agenda</string>
 </resources>

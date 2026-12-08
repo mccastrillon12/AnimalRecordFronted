@@ -12,6 +12,7 @@ import 'package:animal_record/core/services/token_storage.dart';
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
+import 'package:animal_record/features/home/domain/repositories/agenda_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_incoming_notice.dart';
@@ -20,6 +21,7 @@ import 'package:animal_record/features/shared_files/presentation/cubit/shared_fi
 import 'package:animal_record/features/shared_files/presentation/shared_file_upload_feedback.dart';
 import 'package:animal_record/features/shared_files/presentation/shared_file_upload_result.dart';
 import '../widgets/user_header.dart';
+import '../widgets/agenda_content.dart';
 import '../widgets/navigation_menu.dart';
 import '../widgets/animals_section.dart';
 import '../widgets/my_animals_content.dart';
@@ -27,8 +29,9 @@ import '../widgets/vaccination_cards_content.dart';
 
 class HomeScreen extends StatefulWidget {
   final String? initialSection;
+  final String? initialAgendaEventId;
 
-  const HomeScreen({super.key, this.initialSection});
+  const HomeScreen({super.key, this.initialSection, this.initialAgendaEventId});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -38,6 +41,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Which section of the nav menu is active.
   /// null = Inicio (home), 'mis_animales' = Mis animales page, etc.
   String? _activeSection;
+  bool _agendaVisited = false;
   bool _isPresentingPendingSharedUpload = false;
   final _homeRefreshKey = GlobalKey<RefreshIndicatorState>();
   final _myAnimalsRefreshKey = GlobalKey<RefreshIndicatorState>();
@@ -46,6 +50,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _activeSection = widget.initialSection;
+    _agendaVisited = _activeSection == homeAgendaSection;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<SharedFilesCubit>().grantAccess();
@@ -138,6 +143,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     setState(() {
       _activeSection = section;
+      _agendaVisited |= section == homeAgendaSection;
     });
   }
 
@@ -179,7 +185,7 @@ class _HomeScreenState extends State<HomeScreen> {
             );
             final refreshIndicator = switch (_activeSection) {
               homeMyAnimalsSection => _myAnimalsRefreshKey,
-              'vaccination_cards' => null,
+              homeAgendaSection || 'vaccination_cards' => null,
               _ => _homeRefreshKey,
             };
 
@@ -195,7 +201,32 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: header,
                     ),
 
-                  Expanded(child: _buildContent(state.user.id)),
+                  Expanded(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (_activeSection != homeAgendaSection)
+                          _buildContent(state.user.id),
+                        if (_activeSection == homeAgendaSection ||
+                            _agendaVisited)
+                          Visibility(
+                            visible: _activeSection == homeAgendaSection,
+                            maintainState: true,
+                            child: AgendaContent(
+                              key: ValueKey(state.user.id),
+                              active: _activeSection == homeAgendaSection,
+                              repository: sl<AgendaRepository>(),
+                              initialEventId: widget.initialAgendaEventId,
+                              getAnimals: () => cubit.animals,
+                              refreshAnimals: () async {
+                                await cubit.refreshAnimals();
+                                return cubit.animals;
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             );

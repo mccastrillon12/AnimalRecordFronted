@@ -96,6 +96,20 @@ class ApiClient {
     } on DioException catch (e) {
       final statusCode = e.response?.statusCode;
       final path = e.requestOptions.path;
+      if (path == '/calendar/events' || path.startsWith('/calendar/events/')) {
+        throw ApiException(
+          statusCode: statusCode,
+          message: 'No se pudo completar la solicitud de Agenda.',
+          data: e.response?.data,
+          path: path,
+          isTimeout: switch (e.type) {
+            DioExceptionType.connectionTimeout ||
+            DioExceptionType.sendTimeout ||
+            DioExceptionType.receiveTimeout => true,
+            _ => false,
+          },
+        );
+      }
       final isTransfer =
           path.startsWith('/animal-transfers') ||
           path.startsWith('/animal-ownership-history');

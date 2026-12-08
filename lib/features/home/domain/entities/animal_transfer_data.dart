@@ -1,4 +1,5 @@
 import 'package:equatable/equatable.dart';
+import 'package:animal_record/core/notifications/domain/push_notifications.dart';
 
 class TransferReason extends Equatable {
   final String code;
@@ -259,6 +260,7 @@ class NotificationItem extends Equatable {
   static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
   static const genealogyLinkRemoved = 'ANIMAL_GENEALOGY_LINK_REMOVED';
   static const vaccinationReminderType = 'ANIMAL_VACCINATION_REMINDER';
+  static const calendarReminderType = calendarEventReminderType;
   static const recipientMixedResult = 'ANIMAL_TRANSFER_RECIPIENT_MIXED_RESULT';
 
   bool get changesOwnedAnimals => switch (type) {
@@ -281,9 +283,11 @@ class NotificationItem extends Equatable {
   final String? type;
   final List<String> itemIds;
   final VaccinationReminderNotification? vaccinationReminder;
+  final String? calendarEventId;
 
   bool get isGenealogy => type?.startsWith('ANIMAL_GENEALOGY_') ?? false;
   bool get isVaccinationReminder => type == vaccinationReminderType;
+  bool get isCalendarReminder => type == calendarReminderType;
 
   bool get isTransferInvitation =>
       type == transferReceived || type == 'TRANSFER_REQUEST_RECEIVED';
@@ -308,6 +312,7 @@ class NotificationItem extends Equatable {
     this.type,
     this.itemIds = const [],
     this.vaccinationReminder,
+    this.calendarEventId,
   });
 
   NotificationItem withReadAt(DateTime value) => NotificationItem(
@@ -323,6 +328,7 @@ class NotificationItem extends Equatable {
     type: type,
     itemIds: itemIds,
     vaccinationReminder: vaccinationReminder,
+    calendarEventId: calendarEventId,
   );
 
   @override
@@ -339,5 +345,6 @@ class NotificationItem extends Equatable {
     type,
     itemIds,
     vaccinationReminder,
+    calendarEventId,
   ];
 }

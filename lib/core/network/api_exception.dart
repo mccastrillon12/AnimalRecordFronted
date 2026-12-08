@@ -4,6 +4,7 @@ class ApiException implements Exception {
   final Object? data;
   final String? path;
   final String? retryAfter;
+  final bool isTimeout;
 
   const ApiException({
     required this.message,
@@ -11,6 +12,7 @@ class ApiException implements Exception {
     this.data,
     this.path,
     this.retryAfter,
+    this.isTimeout = false,
   });
 
   /// Original server diagnostics for deliberate inspection, never automatic logs.

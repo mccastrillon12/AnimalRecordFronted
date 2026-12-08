@@ -4,9 +4,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
-import 'package:animal_record/core/theme/app_spacing.dart';
-import 'package:animal_record/core/theme/app_borders.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
+import 'package:animal_record/core/widgets/inputs/picker_field.dart';
 
 class CustomDateField extends StatefulWidget {
   final String label;
@@ -17,6 +16,7 @@ class CustomDateField extends StatefulWidget {
   final bool showAge;
   final TextStyle? valueStyle;
   final DateTime? lastDate;
+  final String Function(DateTime)? fieldDateFormatter;
 
   const CustomDateField({
     super.key,
@@ -28,6 +28,7 @@ class CustomDateField extends StatefulWidget {
     this.showAge = false,
     this.valueStyle,
     this.lastDate,
+    this.fieldDateFormatter,
   });
 
   @override
@@ -257,68 +258,30 @@ class _CustomDateFieldState extends State<CustomDateField>
 
   @override
   Widget build(BuildContext context) {
-    final label = widget.label;
     final enabled = widget.enabled;
     final value = widget.value;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (label.isNotEmpty)
-          SizedBox(
-            height: 18,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(label, style: AppTypography.body6),
-            ),
-          ),
-
-        if (label.isNotEmpty)
-          const SizedBox(height: AppSpacing.inputTopPadding),
-
-        GestureDetector(
-          onTap: _openCalendar,
-          child: Container(
-            height: AppSpacing.inputHeight,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: enabled ? AppColors.white : const Color(0xFFF5F6FA),
-              borderRadius: AppBorders.small(),
-              border: Border.all(
-                color: enabled
-                    ? AppColors.greyBordes
-                    : AppColors.greyDelineante,
-                width: 1.0,
-              ),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    value != null ? _formatDate(value) : widget.hint,
-                    style: value == null
-                        ? AppTypography.body4.copyWith(
-                            color: AppColors.greyBordes,
-                          )
-                        : widget.valueStyle ??
-                              AppTypography.inputValue(enabled: true),
-                  ),
-                ),
-                SvgPicture.asset(
-                  'assets/icons/calendar.svg',
-                  width: 20,
-                  height: 20,
-                  colorFilter: ColorFilter.mode(
-                    enabled
-                        ? AppColors.greyMedio
-                        : Color.lerp(AppColors.greyMedio, Colors.white, 0.6)!,
-                    BlendMode.srcIn,
-                  ),
-                ),
-              ],
-            ),
-          ),
+    return PickerField(
+      label: widget.label,
+      text: value == null
+          ? widget.hint
+          : (widget.fieldDateFormatter ?? _formatDate)(value),
+      textStyle: value == null
+          ? AppTypography.body4.copyWith(color: AppColors.greyBordes)
+          : widget.valueStyle,
+      ellipsize: widget.fieldDateFormatter != null,
+      enabled: enabled,
+      onTap: _openCalendar,
+      icon: SvgPicture.asset(
+        'assets/icons/calendar.svg',
+        width: 20,
+        height: 20,
+        colorFilter: ColorFilter.mode(
+          enabled
+              ? AppColors.greyMedio
+              : Color.lerp(AppColors.greyMedio, Colors.white, 0.6)!,
+          BlendMode.srcIn,
         ),
-      ],
+      ),
     );
   }
 }

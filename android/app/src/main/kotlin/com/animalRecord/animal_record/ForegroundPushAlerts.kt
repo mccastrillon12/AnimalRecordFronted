@@ -16,10 +16,12 @@ internal class ForegroundPushAlerts(private val activity: MainActivity, messenge
     private val channel = MethodChannel(messenger, "com.animalrecord/push_alerts")
     private val genealogyType = "ANIMAL_GENEALOGY_REQUEST_RECEIVED"
     private val vaccinationType = "ANIMAL_VACCINATION_REMINDER"
+    private val calendarType = "CALENDAR_EVENT_REMINDER"
     private fun routingFields(type: String?) =
         listOf("schemaVersion", "type", "notificationId") + when (type) {
             genealogyType -> listOf("genealogyRequestId")
             vaccinationType -> listOf("animalId", "documentId", "vaccinationId")
+            calendarType -> listOf("calendarEventId")
             else -> listOf("transferId")
         }
     private val openAction = "com.animalrecord.OPEN_FOREGROUND_PUSH"
@@ -74,6 +76,7 @@ internal class ForegroundPushAlerts(private val activity: MainActivity, messenge
         val channelId = when (type) {
             genealogyType -> R.string.animal_genealogy_channel_id
             vaccinationType -> R.string.animal_vaccination_channel_id
+            calendarType -> R.string.animal_calendar_channel_id
             else -> R.string.animal_transfers_channel_id
         }
         val notification = NotificationCompat.Builder(activity, activity.getString(channelId))

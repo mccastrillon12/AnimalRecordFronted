@@ -102,6 +102,7 @@ class HttpLogRedactor {
           '/animal-genealogy',
           '/animal-ownership-history',
           '/notifications',
+          '/calendar',
           '/notification-devices',
         ].any((prefix) => path == prefix || path.startsWith('$prefix/')) ||
         path.contains('/download-url') ||

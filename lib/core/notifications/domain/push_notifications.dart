@@ -1,3 +1,5 @@
+const calendarEventReminderType = 'CALENDAR_EVENT_REMINDER';
+
 typedef ForegroundPush = ({
   Map<String, dynamic> data,
   String? title,

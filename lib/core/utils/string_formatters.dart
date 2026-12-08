@@ -16,7 +16,7 @@ class StringFormatters {
     return reference.year - birth.year - (birthdayPassed ? 0 : 1);
   }
 
-  static String formatSpanishDate(DateTime date, {bool padDay = false}) {
+  static String spanishMonthName(int month) {
     const months = [
       'Enero',
       'Febrero',
@@ -31,8 +31,12 @@ class StringFormatters {
       'Noviembre',
       'Diciembre',
     ];
+    return months[month - 1];
+  }
+
+  static String formatSpanishDate(DateTime date, {bool padDay = false}) {
     final day = date.day.toString().padLeft(padDay ? 2 : 1, '0');
-    return '${months[date.month - 1]} $day, ${date.year}';
+    return '${spanishMonthName(date.month)} $day, ${date.year}';
   }
 
   static String formatName(String name) {

@@ -14,6 +14,7 @@ import 'package:animal_record/features/home/presentation/widgets/animal_creation
 import 'package:animal_record/features/home/presentation/widgets/animal_filter_modal.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_list_control_button.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_refresh_header.dart';
+import 'package:animal_record/features/home/presentation/widgets/home_floating_action.dart';
 import 'package:animal_record/features/home/presentation/utils/animal_filter_matcher.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
@@ -344,11 +345,8 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
               ],
             ),
 
-            // FAB — bottom right
-            Positioned(
-              right: AppSpacing.l,
-              bottom: AppSpacing.l,
-              child: _buildFab(context),
+            HomeFloatingAction(
+              buildAction: (button) => _buildFab(context, button),
             ),
           ],
         );
@@ -499,7 +497,7 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
     );
   }
 
-  Widget _buildFab(BuildContext context) {
+  Widget _buildFab(BuildContext context, Widget button) {
     return PopupMenuButton<String>(
       key: const Key('my-animals-actions-menu'),
       onSelected: (value) async {
@@ -627,26 +625,7 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
           ),
         ),
       ],
-      child: Container(
-        width: AppSpacing.iconSizeMedium,
-        height: AppSpacing.iconSizeMedium,
-        decoration: BoxDecoration(
-          color: AppColors.secondaryCoral,
-          borderRadius: BorderRadius.circular(6),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.secondaryCoral.withValues(alpha: 0.4),
-              offset: const Offset(0, 4),
-              blurRadius: 8,
-            ),
-          ],
-        ),
-        child: const Icon(
-          Icons.more_vert_rounded,
-          color: AppColors.white,
-          size: AppSpacing.iconSizeSmall,
-        ),
-      ),
+      child: button,
     );
   }
 }
