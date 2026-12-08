@@ -146,7 +146,7 @@ List<GenealogyFamilyBranch> buildGenealogyBranches(
 }
 
 String genealogyMemberId(GenealogyRelative member) =>
-    member.relativeAnimalId ?? member.id;
+    member.relativeAnimalId ?? member.memberId ?? member.id;
 
 GenealogyRelative _branchRelative(
   GenealogyRelative member,
@@ -169,6 +169,7 @@ GenealogyRelative _branchRelative(
             .firstOrNull;
   return GenealogyRelative(
     id: member.id,
+    memberId: member.memberId,
     relativeAnimalId: member.relativeAnimalId,
     name: member.name,
     relationship: details?.relationship ?? role,
@@ -233,6 +234,16 @@ projectGenealogyBranches(
       final other = currentIsRoot ? partner : root;
       final candidate = branch.pendingPartner;
       final pending = candidate != null;
+      final visibleParentIds = {
+        rootId,
+        if (!branch.partnershipEnded && other != null) genealogyMemberId(other),
+      };
+      for (final child in branch.children) {
+        represented.add((
+          genealogyMemberId(child),
+          GenealogyRelationship.child,
+        ));
+      }
       final pendingChildren = {
         for (final child in tree)
           if (child.pending &&
@@ -249,14 +260,16 @@ projectGenealogyBranches(
       }
       final children = [
         for (final child in branch.children)
-          _branchRelative(
-            child,
-            tree,
-            branchId: branch.id,
-            readOnly:
-                pending ||
-                (child.parentIds != null && !child.parentIds!.contains(rootId)),
-          ),
+          if (child.parentIds?.any(visibleParentIds.contains) != false)
+            _branchRelative(
+              child,
+              tree,
+              branchId: branch.id,
+              readOnly:
+                  pending ||
+                  (child.parentIds != null &&
+                      !child.parentIds!.contains(rootId)),
+            ),
         for (final child in pendingChildren.values)
           if (!branch.children.any(
             (member) => genealogyMemberId(member) == genealogyMemberId(child),
