@@ -2,6 +2,7 @@ import 'package:animal_record/features/home/domain/usecases/animal_history_useca
 import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:animal_record/core/errors/failure.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
 import 'package:animal_record/features/home/domain/entities/create_animal_params.dart';
 import 'package:animal_record/features/home/domain/entities/update_animal_params.dart';
@@ -205,6 +206,40 @@ class AnimalCubit extends Cubit<AnimalState> {
     );
   }
 
+  Future<Failure?> inactivateAnimal(UpdateAnimalParams params) async {
+    if (!_allowWrite(params.id)) {
+      return const ServerFailure('El animal es de solo lectura.');
+    }
+    final generation = _ownerLoadGeneration;
+    final result = await updateAnimalUseCase(params);
+    if (isClosed || generation != _ownerLoadGeneration) {
+      return const ServerFailure('La sesión cambió. Vuelve a abrir la ficha.');
+    }
+    return result.fold(
+      (failure) async {
+        if (failure is ServerFailure && failure.statusCode == 409) {
+          await loadAnimalDetails(params.id);
+        }
+        return failure;
+      },
+      (saved) async {
+        final cached = _animals
+            .where((animal) => animal.id == saved.id && !animal.isHistorical)
+            .firstOrNull;
+        final updated = cached == null
+            ? saved
+            : saved.withOwnershipAccessFrom(cached);
+        _animals = [
+          for (final animal in _animals)
+            if (identical(animal, cached)) updated else animal,
+          if (cached == null) updated,
+        ];
+        emit(AnimalUpdated(updated, allAnimals: _animals));
+        return null;
+      },
+    );
+  }
+
   /// Uploads a profile picture for the given animal.
   ///
   /// The upload workflow is coordinated by [UploadAnimalPictureUseCase].
@@ -342,6 +377,7 @@ class AnimalCubit extends Cubit<AnimalState> {
           otherDiagnosisDetail: a.otherDiagnosisDetail,
           isActive: a.isActive,
           deactivationReason: a.deactivationReason,
+          deathDate: a.deathDate,
           transferStatus: a.transferStatus,
           readOnly: a.readOnly,
           ownershipHistory: a.ownershipHistory,

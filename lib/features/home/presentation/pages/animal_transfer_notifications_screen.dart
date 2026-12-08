@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_notification_feedback.dart';
 
@@ -13,12 +14,18 @@ import 'package:animal_record/core/widgets/feedback/empty_state_message.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
+import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
+import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_partial_result_text.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_notification_row.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -29,12 +36,14 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
     this.push,
     this.notifications,
     this.previewCache,
+    this.initialNotification,
   });
 
   final AnimalTransferRepository repository;
   final PushNotifications? push;
   final TransferNotificationsCubit? notifications;
   final IncomingTransferPreviewRepository? previewCache;
+  final NotificationItem? initialNotification;
 
   @override
   Widget build(BuildContext context) {
@@ -42,6 +51,7 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
       repository: repository,
       push: push,
       previewCache: previewCache,
+      initialNotification: initialNotification,
     );
     if (notifications case final cubit?) {
       return BlocProvider.value(value: cubit, child: body);
@@ -58,11 +68,13 @@ class _NotificationsBody extends StatefulWidget {
     required this.repository,
     this.push,
     this.previewCache,
+    this.initialNotification,
   });
 
   final AnimalTransferRepository repository;
   final PushNotifications? push;
   final IncomingTransferPreviewRepository? previewCache;
+  final NotificationItem? initialNotification;
 
   @override
   State<_NotificationsBody> createState() => _NotificationsBodyState();
@@ -75,7 +87,9 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
   bool _active = true;
   bool _opening = false;
   final _loading = AppLoadingOverlay(barrierColor: Colors.black26);
+  final _decisionsInProgress = <String>{};
   String? _ownerId;
+  NotificationItem? _focusedNotification;
 
   late final TransferNotificationsCubit _cubit;
   AuthSuccess? get _session {
@@ -88,6 +102,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     super.initState();
     _cubit = context.read<TransferNotificationsCubit>();
     _ownerId = _session?.user.id;
+    _focusedNotification = widget.initialNotification;
     if (_ownerId case final id?) {
       _cubit.useAccount(id);
       unawaited(_cubit.ensureLoaded());
@@ -101,7 +116,9 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     _lifecycle = AppLifecycleListener(
       onResume: () {
         _active = true;
-        if (_sameAccount) unawaited(_cubit.checkForUpdates());
+        if (_sameAccount) {
+          unawaited(_cubit.checkForUpdates());
+        }
       },
       onHide: () => _active = false,
       onInactive: () => _active = false,
@@ -113,18 +130,6 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
         unawaited(_cubit.checkForUpdates());
       }
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncLoading());
-  }
-
-  void _syncLoading() {
-    if (!mounted) return;
-    if (_sameAccount &&
-        _cubit.state.loading &&
-        _cubit.state.unreadCount == null) {
-      _loading.show(context);
-    } else if (!_opening) {
-      _loading.hide();
-    }
   }
 
   bool get _sameAccount => _ownerId != null && _ownerId == _session?.user.id;
@@ -133,15 +138,39 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     if (mounted && _sameAccount) unawaited(_cubit.refresh());
   }
 
+  Future<void> _refreshInbox() async {
+    if (!_sameAccount) return;
+    await _cubit.refresh();
+  }
+
   Future<void> _markRead(Iterable<String> ids) async {
     for (final id in ids) {
       if (!mounted || !_sameAccount) return;
-      await _cubit.markRead(id);
+      final readAt = await _cubit.markRead(id);
+      final focused = _focusedNotification;
+      if (mounted && _sameAccount && focused?.id == id && readAt != null) {
+        setState(() => _focusedNotification = focused!.withReadAt(readAt));
+      }
     }
+  }
+
+  List<NotificationItem> _itemsWithFocus(List<NotificationItem> items) {
+    final focused = _focusedNotification;
+    if (focused == null) return items;
+    final loaded = items.where((item) => item.id == focused.id).firstOrNull;
+    return [
+      loaded ?? focused,
+      for (final item in items)
+        if (item.id != focused.id) item,
+    ];
   }
 
   Future<void> _open(NotificationItem item, List<String> unreadIds) async {
     if (_opening || !_sameAccount) return;
+    if (item.isGenealogy) {
+      await _markRead(unreadIds);
+      return;
+    }
     _opening = true;
     final sentPending = item.type == 'ANIMAL_TRANSFER_PENDING';
     final sentExpired = item.type == 'ANIMAL_TRANSFER_EXPIRED';
@@ -203,14 +232,171 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     }
   }
 
+  Future<void> _openGenealogy(String animalId) async {
+    try {
+      final result = await di.sl<GetAnimalByIdUseCase>()(animalId);
+      if (!mounted || !_sameAccount) return;
+      final animal = result.fold((_) => null, (animal) => animal);
+      if (animal?.id == animalId) {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => AnimalGenealogyScreen(
+              animal: AnimalModel.fromEntity(animal!),
+              repository: di.sl<AnimalGenealogyRepository>(),
+            ),
+          ),
+        );
+        return;
+      }
+    } catch (_) {
+      // The confirmed decision stays recorded if the animal can't be loaded.
+    }
+    if (mounted && _sameAccount) {
+      ErrorDisplay.showError(
+        context,
+        'No se pudo abrir la genealogía del animal.',
+      );
+    }
+  }
+
+  Future<void> _decideGenealogy(
+    GenealogyRequest request,
+    List<String> unreadIds,
+    bool accept, {
+    String? animalId,
+  }) async {
+    if (!_sameAccount ||
+        !request.canDecide ||
+        !_decisionsInProgress.add(request.id)) {
+      return;
+    }
+    setState(() {});
+    final genealogy = di.sl<AnimalGenealogyRepository>();
+    GenealogyRequest? updated;
+    try {
+      updated = await genealogy.decide(request.id, accept: accept);
+      if (!mounted || !_sameAccount) return;
+      await _markRead(unreadIds);
+      if (accept && updated.status == 'ACCEPTED' && mounted && _sameAccount) {
+        await _openGenealogy(animalId ?? updated.targetAnimalId);
+      }
+    } catch (_) {
+      if (mounted && _sameAccount) {
+        ErrorDisplay.showError(context, 'No se pudo registrar la decisión.');
+      }
+    } finally {
+      _decisionsInProgress.remove(request.id);
+      if (mounted && _sameAccount) {
+        setState(() => _cubit.updateGenealogyRequest(request.id, updated));
+        _refresh();
+      }
+    }
+  }
+
+  Future<({String code, String species})?> _loadAnimalIcon(String id) async {
+    if (!di.sl.isRegistered<GetAnimalByIdUseCase>()) return null;
+    try {
+      final result = await di.sl<GetAnimalByIdUseCase>()(id);
+      return result.fold(
+        (_) => null,
+        (animal) => animal.id == id
+            ? (code: animal.code ?? '', species: animal.species)
+            : null,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _genealogyRow(NotificationItem item, List<String> unreadIds) =>
+      Builder(
+        key: ValueKey(item.id),
+        builder: (context) {
+          final id = item.genealogyRequestId;
+          final animalId = item.animalId;
+          return FutureBuilder<GenealogyRequest?>(
+            future: id == null
+                ? null
+                : _cubit.genealogyRequest(
+                    id,
+                    () => di.sl<AnimalGenealogyRepository>().request(id),
+                  ),
+            builder: (context, snapshot) {
+              final request = snapshot.data;
+              final code = request?.codeFor(animalId) ?? '';
+              final received = item.type == NotificationItem.genealogyReceived;
+              final canDecide = received && request?.canDecide == true;
+              return FutureBuilder<({String code, String species})?>(
+                future:
+                    code.isEmpty &&
+                        animalId != null &&
+                        snapshot.connectionState != ConnectionState.waiting
+                    ? _cubit.animalIcon(
+                        animalId,
+                        () => _loadAnimalIcon(animalId),
+                      )
+                    : null,
+                builder: (context, icon) => GenealogyNotificationRow(
+                  item: item,
+                  request: request,
+                  code: code.isEmpty ? icon.data?.code ?? '' : code,
+                  species: code.isEmpty ? icon.data?.species ?? '' : '',
+                  onRead: unreadIds.isEmpty
+                      ? null
+                      : () => unawaited(_markRead(unreadIds)),
+                  showActions: canDecide,
+                  onDecide:
+                      canDecide &&
+                          snapshot.connectionState == ConnectionState.done &&
+                          !_decisionsInProgress.contains(request?.id)
+                      ? (accept) => _decideGenealogy(
+                          request!,
+                          unreadIds,
+                          accept,
+                          animalId: animalId,
+                        )
+                      : null,
+                ),
+              );
+            },
+          );
+        },
+      );
+
   @override
   void dispose() {
     _updates?.cancel();
-    _cubit.compact();
     _loading.hide();
     _lifecycle.dispose();
     unawaited(_received?.cancel());
     super.dispose();
+  }
+
+  Widget _whenInboxReady(
+    TransferNotificationsState state,
+    Widget Function() inbox,
+  ) {
+    const loading = Center(child: CircularProgressIndicator());
+    if (state.loading && state.items.isEmpty) return loading;
+
+    final requestIds = {
+      for (final item in _itemsWithFocus(state.items))
+        if (item.isGenealogy && item.genealogyRequestId != null)
+          item.genealogyRequestId!,
+    };
+    final pending = [
+      for (final id in requestIds)
+        _cubit.genealogyRequest(
+          id,
+          () => di.sl<AnimalGenealogyRepository>().request(id),
+        ),
+    ].where((request) => request is! SynchronousFuture<GenealogyRequest?>);
+    if (pending.isEmpty) return inbox();
+    return FutureBuilder<List<GenealogyRequest?>>(
+      future: Future.wait(pending),
+      builder: (_, snapshot) =>
+          snapshot.connectionState == ConnectionState.done ? inbox() : loading,
+    );
   }
 
   @override
@@ -257,119 +443,123 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
           ? const Center(
               child: Text('Inicia sesión para ver tus notificaciones.'),
             )
-          : BlocConsumer<
-              TransferNotificationsCubit,
-              TransferNotificationsState
-            >(
-              listener: (_, _) => _syncLoading(),
-              builder: (context, state) => Column(
-                children: [
-                  ColoredBox(
-                    color: AppColors.bgBlancoAntiFlash,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.m,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              state.unreadCount == null
-                                  ? 'Nuevas'
-                                  : 'Nuevas (${state.unreadCount})',
-                              style: AppTypography.body4,
+          : BlocBuilder<TransferNotificationsCubit, TransferNotificationsState>(
+              builder: (context, state) => _whenInboxReady(
+                state,
+                () => Column(
+                  children: [
+                    ColoredBox(
+                      color: AppColors.bgBlancoAntiFlash,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.m,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                state.unreadCount == null
+                                    ? 'Nuevas'
+                                    : 'Nuevas (${state.unreadCount})',
+                                style: AppTypography.body4,
+                              ),
                             ),
-                          ),
-                          Flexible(
-                            flex: 2,
-                            child: TextButton(
-                              style: TextButton.styleFrom(
-                                foregroundColor: AppColors.primaryFrances,
-                                textStyle: AppTypography.body4,
-                                minimumSize: const Size(0, AppSpacing.xl),
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: AppSpacing.xxs,
+                            Flexible(
+                              flex: 2,
+                              child: TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.primaryFrances,
+                                  textStyle: AppTypography.body4,
+                                  minimumSize: const Size(0, AppSpacing.xl),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: AppSpacing.xxs,
+                                  ),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                 ),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed:
-                                  state.loading || (state.unreadCount ?? 0) == 0
-                                  ? null
-                                  : _cubit.markAllRead,
-                              child: const Text(
-                                'Marcar todo leído',
-                                textAlign: TextAlign.end,
+                                onPressed:
+                                    state.loading ||
+                                        (state.unreadCount ?? 0) == 0
+                                    ? null
+                                    : _cubit.markAllRead,
+                                child: const Text(
+                                  'Marcar todo leído',
+                                  textAlign: TextAlign.end,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: RefreshIndicator(
-                      onRefresh: _cubit.refresh,
-                      child: CustomScrollView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        slivers: [
-                          if (state.items.isEmpty &&
-                              !state.loading &&
-                              state.error == null &&
-                              state.cursor == null)
-                            const SliverFillRemaining(
-                              hasScrollBody: false,
-                              child: Center(
-                                child: Padding(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.m,
-                                  ),
-                                  child: EmptyStateMessage(
-                                    'No tienes notificaciones todavía.',
-                                  ),
-                                ),
-                              ),
-                            )
-                          else
-                            SliverList.list(
-                              children: [
-                                if (state.error != null)
-                                  ListTile(
-                                    title: Text(state.error!),
-                                    trailing: TextButton(
-                                      onPressed: _refresh,
-                                      child: const Text('Actualizar'),
+                    Expanded(
+                      child: RefreshIndicator(
+                        onRefresh: _refreshInbox,
+                        child: CustomScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          slivers: [
+                            if (_itemsWithFocus(state.items).isEmpty &&
+                                !state.loading &&
+                                state.error == null &&
+                                state.cursor == null)
+                              const SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: AppSpacing.m,
+                                    ),
+                                    child: EmptyStateMessage(
+                                      'No tienes notificaciones todavía.',
                                     ),
                                   ),
-                                for (final row in _notificationRows(
-                                  state.items,
-                                )) ...[
-                                  _NotificationRow(
-                                    item: row.item,
-                                    onOpen: () =>
-                                        _open(row.item, row.unreadIds),
-                                    onRead:
-                                        row.unreadIds.isNotEmpty &&
-                                            !state.loading
-                                        ? () => _markRead(row.unreadIds)
-                                        : null,
-                                  ),
-                                  const Divider(height: 1),
+                                ),
+                              )
+                            else
+                              SliverList.list(
+                                children: [
+                                  if (state.error != null)
+                                    ListTile(
+                                      title: Text(state.error!),
+                                      trailing: TextButton(
+                                        onPressed: _refresh,
+                                        child: const Text('Actualizar'),
+                                      ),
+                                    ),
+                                  for (final row in _notificationRows(
+                                    _itemsWithFocus(state.items),
+                                  )) ...[
+                                    if (row.item.isGenealogy)
+                                      _genealogyRow(row.item, row.unreadIds)
+                                    else
+                                      _NotificationRow(
+                                        item: row.item,
+                                        onOpen: () =>
+                                            _open(row.item, row.unreadIds),
+                                        onRead:
+                                            row.unreadIds.isNotEmpty &&
+                                                !state.loading
+                                            ? () => _markRead(row.unreadIds)
+                                            : null,
+                                      ),
+                                    const Divider(height: 1),
+                                  ],
+                                  if (state.cursor != null)
+                                    TextButton(
+                                      onPressed: state.loading
+                                          ? null
+                                          : _cubit.loadMore,
+                                      child: const Text('Cargar más'),
+                                    ),
                                 ],
-                                if (state.cursor != null)
-                                  TextButton(
-                                    onPressed: state.loading
-                                        ? null
-                                        : _cubit.loadMore,
-                                    child: const Text('Cargar más'),
-                                  ),
-                              ],
-                            ),
-                        ],
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
     );

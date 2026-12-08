@@ -9,6 +9,48 @@ import 'package:mocktail/mocktail.dart';
 class _Repository extends Mock implements AnimalTransferRepository {}
 
 void main() {
+  test('conserva las páginas cargadas y agrega avisos nuevos por id', () async {
+    const latest = NotificationItem(
+      id: 'latest',
+      transferId: '',
+      title: '',
+      text: '',
+    );
+    const older = NotificationItem(
+      id: 'older',
+      transferId: '',
+      title: '',
+      text: '',
+    );
+    const added = NotificationItem(
+      id: 'added',
+      transferId: '',
+      title: '',
+      text: '',
+    );
+    final repository = _Repository();
+    var firstPage = const TransferPage([latest], 'older-page');
+    when(
+      () => repository.listNotifications(),
+    ).thenAnswer((_) async => firstPage);
+    when(
+      () => repository.listNotifications(cursor: 'older-page'),
+    ).thenAnswer((_) async => const TransferPage([older], 'remaining'));
+    when(() => repository.unreadNotificationCount()).thenAnswer((_) async => 2);
+    final cubit = TransferNotificationsCubit(repository)..useAccount('owner');
+    addTearDown(cubit.close);
+
+    await cubit.ensureLoaded();
+    await cubit.loadMore();
+    await cubit.ensureLoaded();
+    verify(() => repository.listNotifications()).called(1);
+
+    firstPage = const TransferPage([added, latest], 'new-cursor');
+    await cubit.refresh();
+    expect(cubit.state.items, [added, latest, older]);
+    expect(cubit.state.cursor, 'remaining');
+  });
+
   test(
     'omite una comprobación si el contador aún se está consultando',
     () async {

@@ -6,14 +6,16 @@ import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_borders.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
 
-class CustomDateField extends StatelessWidget {
+class CustomDateField extends StatefulWidget {
   final String label;
   final String hint;
   final DateTime? value;
   final ValueChanged<DateTime>? onChanged;
   final bool enabled;
   final bool showAge;
+  final TextStyle? valueStyle;
 
   const CustomDateField({
     super.key,
@@ -23,18 +25,57 @@ class CustomDateField extends StatelessWidget {
     this.onChanged,
     this.enabled = true,
     this.showAge = false,
+    this.valueStyle,
   });
 
-  String _formatDate(DateTime date) {
-    const months = [
-      'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
-      'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
-    ];
-    final monthName = months[date.month - 1];
-    final dayStr = date.day.toString().padLeft(2, '0');
-    final formattedDate = '$monthName $dayStr, ${date.year}';
+  @override
+  State<CustomDateField> createState() => _CustomDateFieldState();
+}
 
-    if (!showAge) return formattedDate;
+class _CustomDateFieldState extends State<CustomDateField>
+    with WidgetsBindingObserver {
+  bool _waitingForKeyboard = false;
+  bool _dialogOpen = false;
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (!_waitingForKeyboard || View.of(context).viewInsets.bottom > 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_waitingForKeyboard ||
+          View.of(context).viewInsets.bottom > 0) {
+        return;
+      }
+      _waitingForKeyboard = false;
+      WidgetsBinding.instance.removeObserver(this);
+      if (ModalRoute.of(context)?.isCurrent != false) _pickDate(context);
+    });
+  }
+
+  void _openCalendar() {
+    if (!widget.enabled || _waitingForKeyboard || _dialogOpen) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (View.of(context).viewInsets.bottom == 0) {
+      _pickDate(context);
+    } else {
+      _waitingForKeyboard = true;
+      WidgetsBinding.instance.addObserver(this);
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    final formattedDate = StringFormatters.formatSpanishDate(
+      date,
+      padDay: true,
+    );
+
+    if (!widget.showAge) return formattedDate;
 
     final now = DateTime.now();
     int ageYears = now.year - date.year;
@@ -67,11 +108,11 @@ class CustomDateField extends StatelessWidget {
   }
 
   Future<void> _pickDate(BuildContext context) async {
-    if (!enabled) return;
-    FocusManager.instance.primaryFocus?.unfocus();
+    if (!widget.enabled || _dialogOpen) return;
+    _dialogOpen = true;
 
     final now = DateTime.now();
-    DateTime tempDate = value ?? now;
+    DateTime tempDate = widget.value ?? now;
 
     final picked = await showDialog<DateTime>(
       context: context,
@@ -85,106 +126,133 @@ class CustomDateField extends StatelessWidget {
             GlobalCupertinoLocalizations.delegate,
           ],
           child: Theme(
-          data: Theme.of(context).copyWith(
-            textTheme: GoogleFonts.notoSansTextTheme(Theme.of(context).textTheme),
-            colorScheme: const ColorScheme.light(
-              primary: AppColors.primaryFrances,
-              onPrimary: Colors.white,
-              surface: Colors.white,
-              onSurface: AppColors.greyTextos,
-            ),
-            textButtonTheme: TextButtonThemeData(
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.primaryFrances,
-                textStyle: AppTypography.body3,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            data: Theme.of(context).copyWith(
+              textTheme: GoogleFonts.notoSansTextTheme(
+                Theme.of(context).textTheme,
+              ),
+              colorScheme: const ColorScheme.light(
+                primary: AppColors.primaryFrances,
+                onPrimary: Colors.white,
+                surface: Colors.white,
+                onSurface: AppColors.greyTextos,
+              ),
+              textButtonTheme: TextButtonThemeData(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primaryFrances,
+                  textStyle: AppTypography.body3,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
               ),
             ),
-          ),
-          child: Transform.scale(
-            scale: 0.85,
-            child: Dialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 320),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
-                  child: StatefulBuilder(
-                    builder: (context, setState) {
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Compact header
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text('Seleccionar fecha', style: AppTypography.body6.copyWith(color: AppColors.greyMedio)),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _formatDate(tempDate),
-                                  style: AppTypography.heading1.copyWith(fontSize: 24),
-                                ),
-                              ],
+            child: Transform.scale(
+              scale: 0.85,
+              child: Dialog(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                insetPadding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 24,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+                    child: StatefulBuilder(
+                      builder: (context, setState) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Compact header
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Seleccionar fecha',
+                                    style: AppTypography.body6.copyWith(
+                                      color: AppColors.greyMedio,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _formatDate(tempDate),
+                                    style: AppTypography.heading1.copyWith(
+                                      fontSize: 24,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          const Divider(height: 1),
-                          
-                          // Calendar body
-                          CalendarDatePicker(
-                            initialDate: tempDate,
-                            firstDate: DateTime(1990),
-                            lastDate: now,
-                            onDateChanged: (DateTime date) {
-                              setState(() {
-                                tempDate = date;
-                              });
-                            },
-                          ),
+                            const SizedBox(height: 8),
+                            const Divider(height: 1),
 
-                          // Actions tightly packed
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(context),
-                                  child: const Text('Cancelar'),
-                                ),
-                                const SizedBox(width: 16),
-                                TextButton(
-                                  onPressed: () => Navigator.pop(context, tempDate),
-                                  child: const Text('OK'),
-                                ),
-                              ],
+                            // Calendar body
+                            CalendarDatePicker(
+                              initialDate: tempDate,
+                              firstDate: DateTime(1990),
+                              lastDate: now,
+                              onDateChanged: (DateTime date) {
+                                setState(() {
+                                  tempDate = date;
+                                });
+                              },
                             ),
-                          ),
-                        ],
-                      );
-                    },
+
+                            // Actions tightly packed
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    child: const Text('Cancelar'),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, tempDate),
+                                    child: const Text('OK'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ));
+        );
       },
     );
 
-    if (picked != null) {
-      onChanged?.call(picked);
+    _dialogOpen = false;
+    if (mounted && picked != null) {
+      widget.onChanged?.call(DateUtils.dateOnly(picked));
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final label = widget.label;
+    final enabled = widget.enabled;
+    final value = widget.value;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -201,7 +269,7 @@ class CustomDateField extends StatelessWidget {
           const SizedBox(height: AppSpacing.inputTopPadding),
 
         GestureDetector(
-          onTap: () => _pickDate(context),
+          onTap: _openCalendar,
           child: Container(
             height: AppSpacing.inputHeight,
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -209,7 +277,9 @@ class CustomDateField extends StatelessWidget {
               color: enabled ? AppColors.white : const Color(0xFFF5F6FA),
               borderRadius: AppBorders.small(),
               border: Border.all(
-                color: enabled ? AppColors.greyBordes : AppColors.greyDelineante,
+                color: enabled
+                    ? AppColors.greyBordes
+                    : AppColors.greyDelineante,
                 width: 1.0,
               ),
             ),
@@ -217,12 +287,13 @@ class CustomDateField extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    value != null ? _formatDate(value!) : hint,
-                    style: AppTypography.body4.copyWith(
-                      color: value != null
-                          ? AppColors.greyNegroV2
-                          : AppColors.greyBordes,
-                    ),
+                    value != null ? _formatDate(value) : widget.hint,
+                    style: value == null
+                        ? AppTypography.body4.copyWith(
+                            color: AppColors.greyBordes,
+                          )
+                        : widget.valueStyle ??
+                              AppTypography.inputValue(enabled: true),
                   ),
                 ),
                 SvgPicture.asset(

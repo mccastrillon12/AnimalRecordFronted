@@ -35,6 +35,9 @@ class AnimalRemoteDataSourceImpl implements AnimalRemoteDataSource {
     Map<String, dynamic> data,
   ) async {
     final response = await apiClient.put('/animals/$id', data: data);
+    if (data['isActive'] == false && data.containsKey('deactivationReason')) {
+      return getAnimalById(id);
+    }
 
     dynamic responseData = response.data;
     if (responseData is String) {

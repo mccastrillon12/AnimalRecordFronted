@@ -114,8 +114,8 @@ class AnimalInfoBasicTab extends StatelessWidget {
     if (localPhotoPath != null) {
       return Image.file(
         File(localPhotoPath!),
-        width: 96,
-        height: 96,
+        width: AnimalPhotoEditPreview.size,
+        height: AnimalPhotoEditPreview.size,
         fit: BoxFit.cover,
         alignment: Alignment.center,
       );
@@ -127,17 +127,17 @@ class AnimalInfoBasicTab extends StatelessWidget {
         child: SvgPicture.asset(
           _iconForFamily(animal.family),
           width: AppSpacing.iconSizeMedium,
-          height: 35,
+          height: AnimalPhotoEditPreview.iconHeight,
         ),
       );
     }
 
     return AnimalPicture(
       animal: animal,
-      width: 96,
-      height: 96,
+      width: AnimalPhotoEditPreview.size,
+      height: AnimalPhotoEditPreview.size,
       iconSize: AppSpacing.iconSizeMedium,
-      iconHeight: 35,
+      iconHeight: AnimalPhotoEditPreview.iconHeight,
       iconColor: null,
     );
   }
@@ -153,26 +153,10 @@ class AnimalInfoBasicTab extends StatelessWidget {
           Center(
             child: Column(
               children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Container(
-                      width: 96,
-                      height: 96,
-                      decoration: BoxDecoration(
-                        color: AppColors.bgHielo,
-                        borderRadius: AppBorders.medium(),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: _buildPhotoContent(),
-                    ),
-                    if (!readOnly)
-                      Positioned(
-                        top: AppSpacing.xs,
-                        right: AppSpacing.xs,
-                        child: AnimalPhotoEditButton(onTap: onEditPhoto),
-                      ),
-                  ],
+                AnimalPhotoEditPreview(
+                  onEditPhoto: onEditPhoto,
+                  showEditButton: !readOnly,
+                  child: _buildPhotoContent(),
                 ),
                 const SizedBox(height: AppSpacing.m),
                 Row(

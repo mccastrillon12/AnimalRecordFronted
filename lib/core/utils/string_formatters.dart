@@ -1,4 +1,40 @@
 class StringFormatters {
+  static DateTime? parseCivilDate(String? value) {
+    if (value == null || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
+      return null;
+    }
+    final date = DateTime.tryParse(value);
+    return date != null && date.toIso8601String().substring(0, 10) == value
+        ? date
+        : null;
+  }
+
+  static int ageInYears(DateTime birth, DateTime reference) {
+    final birthdayPassed =
+        reference.month > birth.month ||
+        (reference.month == birth.month && reference.day >= birth.day);
+    return reference.year - birth.year - (birthdayPassed ? 0 : 1);
+  }
+
+  static String formatSpanishDate(DateTime date, {bool padDay = false}) {
+    const months = [
+      'Enero',
+      'Febrero',
+      'Marzo',
+      'Abril',
+      'Mayo',
+      'Junio',
+      'Julio',
+      'Agosto',
+      'Septiembre',
+      'Octubre',
+      'Noviembre',
+      'Diciembre',
+    ];
+    final day = date.day.toString().padLeft(padDay ? 2 : 1, '0');
+    return '${months[date.month - 1]} $day, ${date.year}';
+  }
+
   static String formatName(String name) {
     if (name.isEmpty) return '';
 

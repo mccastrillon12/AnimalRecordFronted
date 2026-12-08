@@ -62,6 +62,7 @@ class AnimalModel {
   final List<OwnerHistoryPeriod> ownerHistory;
   final bool isActive;
   final String? deactivationReason;
+  final String? deathDate;
   final String? transferStatus;
   final bool readOnly;
   final AnimalOwnershipHistory? ownershipHistory;
@@ -111,6 +112,7 @@ class AnimalModel {
     this.ownerHistory = const [],
     this.isActive = true,
     this.deactivationReason,
+    this.deathDate,
     this.transferStatus,
     this.readOnly = false,
     this.ownershipHistory,
@@ -178,7 +180,7 @@ class AnimalModel {
     if (entity.unknownBirthDate &&
         entity.approximateAgeMinMonths != null &&
         entity.approximateAgeMaxMonths != null) {
-      calculatedAgeDisplay = _approximateAgeLabel(
+      calculatedAgeDisplay = approximateAgeLabel(
         entity.approximateAgeMinMonths!,
         entity.approximateAgeMaxMonths!,
       );
@@ -238,6 +240,7 @@ class AnimalModel {
       ownerHistory: entity.ownerHistory,
       isActive: entity.isActive,
       deactivationReason: entity.deactivationReason,
+      deathDate: entity.deathDate,
       transferStatus: entity.transferStatus,
       readOnly: entity.readOnly,
       ownershipHistory: entity.ownershipHistory,
@@ -279,6 +282,7 @@ class AnimalModel {
     approximateAgeMaxMonths: approximateAgeMaxMonths,
     isActive: isActive,
     deactivationReason: deactivationReason,
+    deathDate: deathDate,
     createdAt: createdAt,
     updatedAt: updatedAt,
     ownerName: ownerName,
@@ -304,7 +308,14 @@ class AnimalModel {
   }
 
   /// Reverse-maps (min, max) months to a human-readable approximate age label.
-  static String _approximateAgeLabel(int min, int max) {
+  static String approximateAgeLabel(int min, int max) {
+    if (min == max) {
+      if (min >= 12 && min % 12 == 0) {
+        final years = min ~/ 12;
+        return '$years ${years == 1 ? 'año' : 'años'}';
+      }
+      return '$min ${min == 1 ? 'mes' : 'meses'}';
+    }
     const ranges = {
       '0-6 meses': (0, 6),
       '7-11 meses': (7, 11),

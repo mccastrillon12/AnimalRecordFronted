@@ -1,4 +1,5 @@
 import 'package:dartz/dartz.dart';
+import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/errors/failure.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
 import 'package:animal_record/features/home/domain/entities/create_animal_params.dart';
@@ -40,6 +41,8 @@ class AnimalRepositoryImpl implements AnimalRepository {
         params.toJson(),
       );
       return Right(result);
+    } on ApiException catch (error) {
+      return Left(ServerFailure(error.message, statusCode: error.statusCode));
     } catch (e) {
       String errorMsg = e.toString().replaceFirst('Exception: ', '');
       return Left(ServerFailure(errorMsg));

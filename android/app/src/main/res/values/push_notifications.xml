@@ -3,4 +3,6 @@
     <color name="push_brand_blue">#1A345C</color>
     <string name="animal_transfers_channel_id" translatable="false">animal_transfers</string>
     <string name="animal_transfers_channel_name">Transferencias de animales</string>
+    <string name="animal_genealogy_channel_id" translatable="false">animal_genealogy</string>
+    <string name="animal_genealogy_channel_name">Genealogía de animales</string>
 </resources>

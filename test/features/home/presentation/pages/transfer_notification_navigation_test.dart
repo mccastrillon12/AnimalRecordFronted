@@ -1,22 +1,31 @@
 import 'dart:async';
 
+import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/notifications/domain/push_notifications.dart';
+import 'package:animal_record/core/widgets/display/app_user_avatar.dart';
 import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/data/services/incoming_transfer_cache.dart';
+import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
+import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_notifications_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_push_coordinator.dart';
+import 'package:animal_record/features/home/presentation/widgets/genealogy_notification_row.dart';
 import 'package:animal_record/features/home/presentation/widgets/notification_bell.dart';
 import 'package:animal_record/core/widgets/feedback/custom_snackbar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dartz/dartz.dart' show Right;
 import 'package:mocktail/mocktail.dart';
 
 class _Repository extends Mock implements AnimalTransferRepository {}
@@ -25,7 +34,520 @@ class _AuthBloc extends Mock implements AuthBloc {}
 
 class _Push extends Mock implements PushNotifications {}
 
+class _GenealogyRepository extends Mock implements AnimalGenealogyRepository {
+  _GenealogyRepository() {
+    when(
+      () => familyBranches(any(), periodId: any(named: 'periodId')),
+    ).thenAnswer((_) async => []);
+  }
+
+  @override
+  GenealogyTreeReader beginTreeRead({GenealogyReadError? onError}) =>
+      (animalId, {periodId, registeredOnly = false}) =>
+          tree(animalId, periodId: periodId);
+}
+
+class _GetAnimal extends Mock implements GetAnimalByIdUseCase {}
+
 void main() {
+  testWidgets('marca el aviso de eliminación como leído sin navegar', (
+    tester,
+  ) async {
+    final auth = _AuthBloc();
+    final repository = _Repository();
+    final loadAnimal = _GetAnimal();
+    di.sl.registerSingleton<GetAnimalByIdUseCase>(loadAnimal);
+    addTearDown(() => di.sl.unregister<GetAnimalByIdUseCase>());
+    const item = NotificationItem(
+      id: 'removal',
+      transferId: '',
+      animalId: 'thor',
+      title: '',
+      text: '',
+      genealogyRemovalActorName: 'María Ruiz',
+      type: NotificationItem.genealogyLinkRemoved,
+    );
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    when(
+      () => repository.listNotifications(),
+    ).thenAnswer((_) async => const TransferPage([item], null));
+    when(() => repository.unreadNotificationCount()).thenAnswer((_) async => 1);
+    when(
+      () => repository.markNotificationRead(item.id),
+    ).thenAnswer((_) async => DateTime(2026));
+    when(() => loadAnimal('thor')).thenAnswer(
+      (_) async => const Right(
+        AnimalEntity(
+          id: 'thor',
+          name: 'Thor',
+          species: 'CAT',
+          breed: '',
+          sex: '',
+          reproductiveStatus: '',
+          hasChip: false,
+          isAssociationMember: false,
+          temperament: [],
+          diagnosis: [],
+          ownerId: '',
+        ),
+      ),
+    );
+    await tester.pumpWidget(
+      BlocProvider<AuthBloc>.value(
+        value: auth,
+        child: MaterialApp(
+          home: AnimalTransferNotificationsScreen(repository: repository),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final message = find.textContaining(
+      'María Ruiz eliminó',
+      findRichText: true,
+    );
+    expect(message, findsOneWidget);
+    expect(find.text('Confirmar'), findsNothing);
+    await tester.tap(message);
+    await tester.pumpAndSettle();
+    expect(message, findsOneWidget);
+    expect(find.byType(AnimalGenealogyScreen), findsNothing);
+    verify(() => repository.markNotificationRead(item.id)).called(1);
+  });
+
+  testWidgets('muestra carga y reutiliza el aviso de genealogía al reabrir', (
+    tester,
+  ) async {
+    final auth = _AuthBloc();
+    when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+    when(() => auth.stream).thenAnswer((_) => const Stream<AuthState>.empty());
+    final repository = _Repository();
+    final genealogy = _GenealogyRepository();
+    di.sl.registerSingleton<AnimalGenealogyRepository>(genealogy);
+    addTearDown(() => di.sl.unregister<AnimalGenealogyRepository>());
+    final cubit = TransferNotificationsCubit(repository);
+    addTearDown(cubit.close);
+    final page = Completer<TransferPage<NotificationItem>>();
+    final detail = Completer<GenealogyRequest>();
+    final secondDetail = Completer<GenealogyRequest>();
+    when(() => repository.listNotifications()).thenAnswer((_) => page.future);
+    when(() => repository.unreadNotificationCount()).thenAnswer((_) async => 0);
+    when(() => genealogy.request('request')).thenAnswer((_) => detail.future);
+    when(
+      () => genealogy.request('second'),
+    ).thenAnswer((_) => secondDetail.future);
+
+    final screen = BlocProvider<AuthBloc>.value(
+      value: auth,
+      child: MaterialApp(
+        home: AnimalTransferNotificationsScreen(
+          repository: repository,
+          notifications: cubit,
+        ),
+      ),
+    );
+    await tester.pumpWidget(screen);
+    final loading = find.byType(CircularProgressIndicator);
+    expect(loading, findsOneWidget);
+    final loadingCenter = tester.getCenter(loading);
+    page.complete(
+      const TransferPage([
+        NotificationItem(
+          id: 'notice',
+          transferId: '',
+          genealogyRequestId: 'request',
+          title: '',
+          text: '',
+          type: NotificationItem.genealogyAccepted,
+        ),
+        NotificationItem(
+          id: 'second-notice',
+          transferId: '',
+          genealogyRequestId: 'second',
+          title: '',
+          text: '',
+          type: NotificationItem.genealogyAccepted,
+        ),
+      ], null),
+    );
+    await tester.pump();
+    expect(loading, findsOneWidget);
+    expect(tester.getCenter(loading), loadingCenter);
+    expect(find.text('Parentesco confirmado'), findsNothing);
+
+    detail.complete(
+      GenealogyRequest(
+        id: 'request',
+        sourceName: 'Thor',
+        targetName: 'Berlín',
+        targetAnimalId: 'berlin',
+        responderName: 'María Ruiz',
+        relationship: GenealogyRelationship.child,
+        status: 'ACCEPTED',
+        incoming: false,
+      ),
+    );
+    final message = find.textContaining(
+      'María Ruiz aceptó',
+      findRichText: true,
+    );
+    await tester.pump();
+    expect(loading, findsOneWidget);
+    expect(message, findsNothing);
+    secondDetail.complete(
+      GenealogyRequest(
+        id: 'second',
+        sourceName: 'Thor',
+        targetName: 'Berlín',
+        targetAnimalId: 'berlin',
+        responderName: 'Camila',
+        relationship: GenealogyRelationship.child,
+        status: 'ACCEPTED',
+        incoming: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(message, findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(screen);
+    expect(message, findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    verify(() => repository.listNotifications()).called(1);
+    verify(() => genealogy.request('request')).called(1);
+    verify(() => genealogy.request('second')).called(1);
+  });
+
+  for (final (accept, fromPush, partial) in [
+    (true, false, false),
+    (false, false, false),
+    (true, true, false),
+    (false, true, false),
+    (true, false, true),
+    (true, true, true),
+  ]) {
+    testWidgets(
+      '${partial
+          ? 'mantiene pendiente la aprobación parcial'
+          : accept
+          ? 'confirma y abre'
+          : 'rechaza sin abrir'} desde ${fromPush ? 'el push' : 'la bandeja'}',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(380, 670);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final auth = _AuthBloc();
+        when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+        when(
+          () => auth.stream,
+        ).thenAnswer((_) => const Stream<AuthState>.empty());
+        final repository = _Repository();
+        final genealogy = _GenealogyRepository();
+        final loadAnimal = _GetAnimal();
+        di.sl.registerSingleton<AnimalGenealogyRepository>(genealogy);
+        di.sl.registerSingleton<GetAnimalByIdUseCase>(loadAnimal);
+        addTearDown(() async {
+          await di.sl.unregister<AnimalGenealogyRepository>();
+          await di.sl.unregister<GetAnimalByIdUseCase>();
+        });
+        const requestId = '22222222-2222-4222-8222-222222222222';
+        const item = NotificationItem(
+          id: '11111111-1111-4111-8111-111111111111',
+          transferId: '',
+          genealogyRequestId: requestId,
+          animalId: 'thor',
+          title: 'Solicitud de parentesco',
+          text: 'Otro tutor: Lorena Villa.',
+          type: NotificationItem.genealogyReceived,
+        );
+        DateTime? readAt;
+        String status = 'PENDING';
+        var acted = false;
+        when(() => repository.listNotifications()).thenAnswer(
+          (_) async => TransferPage([
+            if (!fromPush) (readAt == null ? item : item.withReadAt(readAt!)),
+          ], null),
+        );
+        when(
+          () => repository.unreadNotificationCount(),
+        ).thenAnswer((_) async => readAt == null ? 1 : 0);
+        when(
+          () => repository.markNotificationRead(item.id),
+        ).thenAnswer((_) async => readAt = DateTime.now());
+        GenealogyRequest request() => GenealogyRequest(
+          id: requestId,
+          sourceName: 'Luna',
+          sourceCode: 'AR-C002',
+          targetName: 'Thor',
+          targetCode: 'AR-F010',
+          targetAnimalId: 'thor',
+          senderName: 'Lorena Villa',
+          relationship: GenealogyRelationship.sibling,
+          status: status,
+          incoming: true,
+          approvals: partial
+              ? (
+                  requiredCount: 2,
+                  accepted: acted ? 1 : 0,
+                  canDecide: !acted,
+                  viewerDecision: acted ? 'ACCEPT' : null,
+                )
+              : null,
+        );
+        when(
+          () => genealogy.request(requestId),
+        ).thenAnswer((_) async => request());
+        when(() => genealogy.decide(requestId, accept: accept)).thenAnswer((
+          _,
+        ) async {
+          acted = true;
+          status = partial
+              ? 'PENDING'
+              : accept
+              ? 'ACCEPTED'
+              : 'REJECTED';
+          return request();
+        });
+        when(() => loadAnimal('thor')).thenAnswer(
+          (_) async => const Right(
+            AnimalEntity(
+              id: 'thor',
+              name: 'Thor',
+              code: 'AR-F010',
+              species: 'CAT',
+              breed: '',
+              sex: '',
+              reproductiveStatus: '',
+              hasChip: false,
+              isAssociationMember: false,
+              temperament: [],
+              diagnosis: [],
+              ownerId: '',
+            ),
+          ),
+        );
+        when(() => genealogy.tree('thor')).thenAnswer((_) async => []);
+        final push = _Push();
+        final notificationData = {
+          'schemaVersion': '1',
+          'type': item.type,
+          'notificationId': item.id,
+          'genealogyRequestId': requestId,
+        };
+        final opened = fromPush && accept && !partial
+            ? StreamController<Map<String, dynamic>>()
+            : null;
+        if (opened != null) addTearDown(opened.close);
+        if (fromPush) {
+          when(
+            () => repository.getNotification(item.id),
+          ).thenAnswer((_) async => item);
+          when(() => push.opened).thenAnswer(
+            (_) => opened?.stream ?? const Stream<Map<String, dynamic>>.empty(),
+          );
+          when(
+            () => push.received,
+          ).thenAnswer((_) => const Stream<ForegroundPush>.empty());
+          when(() => push.syncInstallation(any())).thenAnswer((_) async {});
+          when(
+            () => push.takeInitialMessage(),
+          ).thenAnswer((_) async => opened == null ? notificationData : null);
+        }
+
+        await tester.pumpWidget(
+          BlocProvider<AuthBloc>.value(
+            value: auth,
+            child: MaterialApp(
+              home: fromPush
+                  ? TransferPushCoordinator(
+                      repository: repository,
+                      push: push,
+                      child: const Scaffold(body: Text('Inicio')),
+                    )
+                  : AnimalTransferNotificationsScreen(repository: repository),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (opened != null) {
+          opened.add(notificationData);
+          await tester.pumpAndSettle();
+        }
+        expect(
+          tester.widget<AppUserAvatar>(find.byType(AppUserAvatar)).name,
+          'Lorena Villa',
+        );
+        if (fromPush) {
+          verify(() => repository.getNotification(item.id)).called(1);
+        }
+        expect(find.byType(AnimalTransferNotificationsScreen), findsOneWidget);
+        expect(find.text('Notificaciones'), findsOneWidget);
+        expect(
+          find.textContaining('Lorena Villa', findRichText: true),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Otro tutor', findRichText: true),
+          findsNothing,
+        );
+        final noticeText = find.textContaining(
+          'Lorena Villa quiere vincular a Thor como cría de los mismos progenitores de Luna.',
+          findRichText: true,
+        );
+        await tester.tap(noticeText);
+        await tester.pumpAndSettle();
+        expect(find.byType(AnimalTransferNotificationsScreen), findsOneWidget);
+        verifyNever(() => loadAnimal(any()));
+        expect(find.text('Confirmar'), findsOneWidget);
+        expect(find.text('Rechazar'), findsOneWidget);
+        await tester.tap(find.text(accept ? 'Confirmar' : 'Rechazar'));
+        await tester.pumpAndSettle();
+        verify(() => genealogy.decide(requestId, accept: accept)).called(1);
+        verify(() => repository.markNotificationRead(item.id)).called(1);
+        if (partial) {
+          expect(
+            find.textContaining('Aceptaste la solicitud', findRichText: true),
+            findsOneWidget,
+          );
+          expect(find.text('Pendiente de la otra aprobación'), findsOneWidget);
+          expect(find.text('Confirmar'), findsNothing);
+          expect(find.text('Rechazar'), findsNothing);
+          verifyNever(() => loadAnimal(any()));
+        } else if (accept) {
+          expect(
+            tester
+                .widget<AnimalGenealogyScreen>(
+                  find.byType(AnimalGenealogyScreen),
+                )
+                .animal
+                .id,
+            'thor',
+          );
+          await tester.tap(find.byTooltip('Cerrar'));
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining('Aceptaste la solicitud', findRichText: true),
+            findsOneWidget,
+          );
+        } else {
+          final rejected = find.textContaining(
+            'Rechazaste la solicitud de parentesco para vincular a Thor',
+            findRichText: true,
+          );
+          expect(rejected, findsOneWidget);
+          expect(find.text('Confirmar'), findsNothing);
+          await tester.tap(rejected);
+          await tester.pumpAndSettle();
+          expect(
+            find.byType(AnimalTransferNotificationsScreen),
+            findsOneWidget,
+          );
+          verifyNever(() => loadAnimal(any()));
+        }
+      },
+    );
+  }
+
+  for (final (relationship, message) in [
+    (
+      GenealogyRelationship.partner,
+      'Lorena Villa indicó un vínculo de pareja entre Thor y Berlín.',
+    ),
+    (
+      GenealogyRelationship.child,
+      'Lorena Villa quiere vincular a Berlín como cría de Thor.',
+    ),
+    (
+      GenealogyRelationship.parent,
+      'Lorena Villa quiere vincular a Berlín como progenitor de Thor.',
+    ),
+  ]) {
+    testWidgets('muestra la solicitud recibida de ${relationship.name}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: GenealogyNotificationRow(
+              item: const NotificationItem(
+                id: 'notice',
+                transferId: '',
+                title: '',
+                text: '',
+                type: NotificationItem.genealogyReceived,
+              ),
+              request: GenealogyRequest(
+                id: 'request',
+                sourceName: 'Thor',
+                targetName: 'Berlín',
+                targetAnimalId: 'berlin',
+                senderName: 'Lorena Villa',
+                relationship: relationship,
+                status: 'PENDING',
+                incoming: true,
+              ),
+              code: '',
+              species: '',
+              showActions: true,
+            ),
+          ),
+        ),
+      );
+      expect(find.text(message, findRichText: true), findsOneWidget);
+      expect(find.text('Rechazar'), findsOneWidget);
+      expect(find.text('Confirmar'), findsOneWidget);
+    });
+  }
+
+  for (final accept in [true, false]) {
+    testWidgets(
+      'muestra al emisor si el otro tutor ${accept ? 'aceptó' : 'rechazó'}',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: GenealogyNotificationRow(
+                item: NotificationItem(
+                  id: 'notice',
+                  transferId: '',
+                  title: '',
+                  text: '',
+                  type: accept
+                      ? NotificationItem.genealogyAccepted
+                      : 'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
+                ),
+                request: GenealogyRequest(
+                  id: 'request',
+                  sourceName: 'Thor',
+                  targetName: 'Berlín',
+                  targetAnimalId: 'berlin',
+                  senderName: 'Lorena Villa',
+                  responderName: accept ? 'María Ruiz' : null,
+                  relationship: GenealogyRelationship.child,
+                  status: accept ? 'ACCEPTED' : 'REJECTED',
+                  incoming: false,
+                ),
+                code: '',
+                species: '',
+                showActions: false,
+              ),
+            ),
+          ),
+        );
+        expect(
+          find.text(
+            '${accept ? 'María Ruiz aceptó' : 'El otro tutor rechazó'} la solicitud de parentesco para vincular a Berlín como cría de Thor.',
+            findRichText: true,
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Rechazar'), findsNothing);
+        expect(find.text('Confirmar'), findsNothing);
+      },
+    );
+  }
+
   testWidgets('centra el estado vacío con el estilo de Mis animales', (
     tester,
   ) async {

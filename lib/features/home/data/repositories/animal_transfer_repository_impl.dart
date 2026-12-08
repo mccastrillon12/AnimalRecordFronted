@@ -390,7 +390,11 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
 
   NotificationItem _notification(Map<String, dynamic> json) => NotificationItem(
     id: json['id'] as String,
-    transferId: json['transferId'] as String,
+    transferId: json['transferId'] as String? ?? '',
+    genealogyRequestId: json['genealogyRequestId'] as String?,
+    genealogyRemovalActorName:
+        (json['genealogyRemoval'] as Map?)?['actorName'] as String?,
+    animalId: json['animalId'] as String?,
     title: json['title'] as String? ?? '',
     text: json['text'] as String? ?? '',
     readAt: DateTime.tryParse(json['readAt'] as String? ?? ''),

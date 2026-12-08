@@ -152,6 +152,8 @@ import 'package:share_plus/share_plus.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:animal_record/core/network/api_log_interceptor.dart';
 import 'package:animal_record/core/network/api_client.dart';
+import 'package:animal_record/features/home/data/repositories/animal_genealogy_repository_impl.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/core/notifications/data/firebase_push_notifications.dart';
 import 'package:animal_record/core/notifications/data/push_installation_registry.dart';
 import 'package:animal_record/core/notifications/domain/push_notifications.dart';
@@ -561,6 +563,9 @@ Future<void> init() async {
 
   sl.registerLazySingleton(() => dio);
   sl.registerLazySingleton(() => ApiClient(dio: dio, logger: sl<Logger>()));
+  sl.registerLazySingleton<AnimalGenealogyRepository>(
+    () => AnimalGenealogyRepositoryImpl(sl<ApiClient>(), sl<MediaFileService>()),
+  );
   sl.registerLazySingleton<FirebasePushNotifications>(
     () => FirebasePushNotifications(
       PushInstallationRegistry(sl(), sl()),

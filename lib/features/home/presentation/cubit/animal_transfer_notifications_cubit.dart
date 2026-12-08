@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:animal_record/features/home/presentation/utils/transfer_error_feedback.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 class TransferNotificationsState {
@@ -35,8 +37,9 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
   Future<void>? _refreshing;
   bool _refreshAgain = false;
   bool _checkingForUpdates = false;
-  Set<String> _firstPageIds = {};
-  String? _firstPageCursor;
+  final _genealogyRequests = <String, Future<GenealogyRequest?>>{};
+  final _failedGenealogyRequests = <String>{};
+  final _animalIcons = <String, Future<({String code, String species})?>>{};
   final _markingRead = <String>{};
   TransferNotificationsCubit(this.repository, {this.onAnimalOwnershipChanged})
     : super(const TransferNotificationsState());
@@ -55,8 +58,9 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     _refreshing = null;
     _refreshAgain = false;
     _checkingForUpdates = false;
-    _firstPageIds = {};
-    _firstPageCursor = null;
+    _genealogyRequests.clear();
+    _failedGenealogyRequests.clear();
+    _animalIcons.clear();
     _readAllKey = null;
     _markingAll = false;
     _markingRead.clear();
@@ -76,19 +80,42 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     if (_refreshing != null) _refreshAgain = true;
   }
 
-  void compact() {
-    if (isClosed || state.loading || _firstPageIds.isEmpty) return;
-    emit(
-      TransferNotificationsState(
-        items: state.items
-            .where((item) => _firstPageIds.contains(item.id))
-            .toList(growable: false),
-        cursor: _firstPageCursor,
-        unreadCount: state.unreadCount,
-        error: state.error,
-      ),
+  Future<GenealogyRequest?> genealogyRequest(
+    String id,
+    Future<GenealogyRequest> Function() load,
+  ) => _genealogyRequests.putIfAbsent(id, () {
+    late final Future<GenealogyRequest?> pending;
+    pending = Future.microtask(load).then<GenealogyRequest?>(
+      (request) {
+        if (identical(_genealogyRequests[id], pending)) {
+          updateGenealogyRequest(id, request);
+        }
+        return request;
+      },
+      onError: (Object error, StackTrace stack) {
+        if (identical(_genealogyRequests[id], pending)) {
+          _genealogyRequests[id] = SynchronousFuture(null);
+          _failedGenealogyRequests.add(id);
+        }
+        return null;
+      },
     );
+    return pending;
+  });
+
+  void updateGenealogyRequest(String id, GenealogyRequest? request) {
+    _failedGenealogyRequests.remove(id);
+    if (request == null) {
+      _genealogyRequests.remove(id);
+    } else {
+      _genealogyRequests[id] = SynchronousFuture(request);
+    }
   }
+
+  Future<({String code, String species})?> animalIcon(
+    String id,
+    Future<({String code, String species})?> Function() load,
+  ) => _animalIcons.putIfAbsent(id, load);
 
   Future<void> checkForUpdates() async {
     if (state.loading ||
@@ -140,21 +167,52 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
       ),
     );
     try {
-      final page = await repository.listNotifications();
+      final cachedIds = state.items.map((item) => item.id).toSet();
+      var page = await repository.listNotifications();
       if (isClosed || generation != _generation) return;
-      final hasNewOutcome = page.items.any(
-        (item) => item.changesOwnedAnimals && !_firstPageIds.contains(item.id),
+      final fetched = <String, NotificationItem>{};
+      while (true) {
+        fetched.addEntries(page.items.map((item) => MapEntry(item.id, item)));
+        final next = page.nextCursor;
+        if (next == null ||
+            cachedIds.isEmpty ||
+            page.items.any((item) => cachedIds.contains(item.id))) {
+          break;
+        }
+        page = await repository.listNotifications(cursor: next);
+        if (isClosed || generation != _generation) return;
+      }
+      final additions = fetched.values.where(
+        (item) => !cachedIds.contains(item.id),
       );
-      _firstPageIds = page.items.map((item) => item.id).toSet();
-      _firstPageCursor = page.nextCursor;
+      final hasNewOutcome = additions.any((item) => item.changesOwnedAnimals);
       final accountId = _accountId;
       if (hasNewOutcome && accountId != null) {
         onAnimalOwnershipChanged?.call(accountId);
       }
+      for (final item in additions) {
+        if (item.genealogyRequestId case final id? when item.isGenealogy) {
+          updateGenealogyRequest(id, null);
+        }
+      }
+      for (final id in _failedGenealogyRequests) {
+        _genealogyRequests.remove(id);
+      }
+      _failedGenealogyRequests.clear();
+      final items = [
+        ...additions,
+        for (final item in state.items)
+          if (item.readAt == null && fetched[item.id]?.readAt != null)
+            item.withReadAt(fetched[item.id]!.readAt!)
+          else
+            item,
+      ];
+      final cursor = cachedIds.isEmpty ? page.nextCursor : state.cursor;
+      _lastRefresh = DateTime.now();
       emit(
         TransferNotificationsState(
-          items: page.items,
-          cursor: page.nextCursor,
+          items: items,
+          cursor: cursor,
           unreadCount: state.unreadCount,
           loading: true,
         ),
@@ -162,11 +220,10 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
       try {
         final count = await repository.unreadNotificationCount();
         if (isClosed || generation != _generation) return;
-        _lastRefresh = DateTime.now();
         emit(
           TransferNotificationsState(
-            items: page.items,
-            cursor: page.nextCursor,
+            items: state.items,
+            cursor: state.cursor,
             unreadCount: count,
           ),
         );
@@ -174,8 +231,8 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
         if (isClosed || generation != _generation) return;
         emit(
           TransferNotificationsState(
-            items: page.items,
-            cursor: page.nextCursor,
+            items: state.items,
+            cursor: state.cursor,
             unreadCount: state.unreadCount,
             error: _message(error),
           ),
@@ -210,9 +267,13 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     try {
       final page = await repository.listNotifications(cursor: before.cursor);
       if (!isClosed && generation == _generation) {
+        final items = {for (final item in state.items) item.id: item};
+        for (final item in page.items) {
+          items.putIfAbsent(item.id, () => item);
+        }
         emit(
           TransferNotificationsState(
-            items: [...before.items, ...page.items],
+            items: items.values.toList(growable: false),
             cursor: page.nextCursor,
             unreadCount: before.unreadCount,
           ),
@@ -232,12 +293,13 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     }
   }
 
-  Future<void> markRead(String id) async {
-    if (!_markingRead.add(id)) return;
+  Future<DateTime?> markRead(String id) async {
+    if (!_markingRead.add(id)) return null;
     final generation = _generation;
+    final session = _sessionGeneration;
     try {
       final readAt = await repository.markNotificationRead(id);
-      if (isClosed || generation != _generation) return;
+      if (isClosed || generation != _generation) return null;
       emit(
         TransferNotificationsState(
           items: state.items
@@ -273,6 +335,7 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
           );
         }
       }
+      return readAt;
     } catch (error) {
       if (!isClosed && generation == _generation) {
         emit(
@@ -284,8 +347,9 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
           ),
         );
       }
+      return null;
     } finally {
-      if (generation == _generation) _markingRead.remove(id);
+      if (session == _sessionGeneration) _markingRead.remove(id);
     }
   }
 
@@ -306,7 +370,19 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
       await repository.markAllNotificationsRead(key);
       if (isClosed || generation != _sessionGeneration) return;
       _readAllKey = null;
-      if (!isClosed) await refresh();
+      final readAt = DateTime.now().toUtc();
+      emit(
+        TransferNotificationsState(
+          items: [
+            for (final item in state.items)
+              item.readAt == null ? item.withReadAt(readAt) : item,
+          ],
+          cursor: state.cursor,
+          unreadCount: state.unreadCount,
+          loading: true,
+        ),
+      );
+      await refresh();
     } catch (error) {
       if (!isClosed && generation == _sessionGeneration) {
         emit(

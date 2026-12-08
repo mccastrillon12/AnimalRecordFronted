@@ -5,16 +5,22 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 class AnimalFamilyIconBox extends StatelessWidget {
   final String family;
+  final String species;
+  final String code;
   final Key? boxKey;
   final double size;
   final double iconSize;
+  final Color iconColor;
 
   const AnimalFamilyIconBox({
     super.key,
     required this.family,
+    this.species = '',
+    this.code = '',
     this.boxKey,
     this.size = 200,
     this.iconSize = 80,
+    this.iconColor = AppColors.greyBordes,
   });
 
   @override
@@ -27,13 +33,10 @@ class AnimalFamilyIconBox extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Center(
         child: SvgPicture.asset(
-          animalPictureIcon(family: family),
+          animalPictureIcon(family: family, species: species, code: code),
           width: iconSize,
           height: iconSize,
-          colorFilter: const ColorFilter.mode(
-            AppColors.greyBordes,
-            BlendMode.srcIn,
-          ),
+          colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
         ),
       ),
     );

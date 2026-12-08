@@ -1,3 +1,4 @@
+import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
@@ -185,6 +186,14 @@ class AnimalInfoGeneralTab extends StatelessWidget {
                   'Motivo de inactivación',
                   animal.deactivationReason ?? 'No disponible',
                 ),
+                if (DateTime.tryParse(animal.deathDate ?? '')
+                    case final date?) ...[
+                  const SizedBox(height: AppSpacing.m),
+                  _buildInfoField(
+                    'Fecha de fallecimiento',
+                    StringFormatters.formatSpanishDate(date),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.m),
                 _buildInfoField('Historia inactivada por', formattedOwnerName),
               ],

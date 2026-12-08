@@ -43,9 +43,11 @@ class AuthInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final path = err.requestOptions.path;
-    _logger.e(
-      'HTTP authentication error: ${err.requestOptions.method} ${HttpLogRedactor.target(err.requestOptions)} status=${err.response?.statusCode} type=${err.type.name}',
-    );
+    if (err.response?.statusCode == 401) {
+      _logger.e(
+        'HTTP authentication error: ${err.requestOptions.method} ${HttpLogRedactor.target(err.requestOptions)} status=401 type=${err.type.name}',
+      );
+    }
 
     if (err.response?.statusCode == 401 &&
         !_isAuthEndpoint(path) &&

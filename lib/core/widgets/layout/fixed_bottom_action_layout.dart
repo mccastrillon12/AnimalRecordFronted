@@ -9,6 +9,7 @@ class FixedBottomActionLayout extends StatelessWidget {
 
   final double bottomSpacing;
   final bool showBottomActionWhenUnobstructed;
+  final bool keepBottomActionAboveKeyboard;
 
   const FixedBottomActionLayout({
     super.key,
@@ -17,6 +18,7 @@ class FixedBottomActionLayout extends StatelessWidget {
     this.padding,
     this.bottomSpacing = 20.0,
     this.showBottomActionWhenUnobstructed = false,
+    this.keepBottomActionAboveKeyboard = false,
   });
 
   @override
@@ -24,6 +26,7 @@ class FixedBottomActionLayout extends StatelessWidget {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     // The action can return while the remaining keyboard inset fits in its gap.
     final showBottomAction =
+        keepBottomActionAboveKeyboard ||
         bottomInset == 0 ||
         (showBottomActionWhenUnobstructed &&
             bottomInset <=
@@ -47,6 +50,7 @@ class FixedBottomActionLayout extends StatelessWidget {
             child: bottomChild,
           ),
           SizedBox(height: bottomSpacing),
+          if (keepBottomActionAboveKeyboard) SizedBox(height: bottomInset),
         ],
       ],
     );

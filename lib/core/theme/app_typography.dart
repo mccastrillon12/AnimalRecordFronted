@@ -46,6 +46,12 @@ class AppTypography {
     color: AppColors.greyNegro,
   );
 
+  static TextStyle inputValue({required bool enabled}) => body4.copyWith(
+    color: enabled
+        ? AppColors.greyTextos
+        : AppColors.greyTextos.withValues(alpha: 0.3),
+  );
+
   static final TextStyle body5 = GoogleFonts.notoSans(
     fontSize: 12,
     fontWeight: FontWeight.w600,

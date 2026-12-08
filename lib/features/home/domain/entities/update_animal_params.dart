@@ -35,6 +35,8 @@ class UpdateAnimalParams extends Equatable {
   final int? approximateAgeMaxMonths;
   final bool? isActive;
   final String? deactivationReason;
+  final String? deathDate;
+  final bool clearDeathDate;
 
   const UpdateAnimalParams({
     required this.id,
@@ -69,9 +71,14 @@ class UpdateAnimalParams extends Equatable {
     this.approximateAgeMaxMonths,
     this.isActive,
     this.deactivationReason,
+    this.deathDate,
+    this.clearDeathDate = false,
   });
 
   Map<String, dynamic> toJson() {
+    if (isActive == false && deactivationReason != null) {
+      return {'isActive': false, 'deactivationReason': deactivationReason};
+    }
     return {
       'id': id,
       'name': StringFormatters.formatName(name),
@@ -156,5 +163,7 @@ class UpdateAnimalParams extends Equatable {
     approximateAgeMaxMonths,
     isActive,
     deactivationReason,
+    deathDate,
+    clearDeathDate,
   ];
 }
