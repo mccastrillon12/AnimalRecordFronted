@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:animal_record/features/home/presentation/navigation/vaccination_notification_destination.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_notification_feedback.dart';
@@ -172,6 +173,10 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       return;
     }
     _opening = true;
+    if (item.isVaccinationReminder) {
+      await _openVaccination(item);
+      return;
+    }
     final sentPending = item.type == 'ANIMAL_TRANSFER_PENDING';
     final sentExpired = item.type == 'ANIMAL_TRANSFER_EXPIRED';
     if (!item.isTransferInvitation && !sentPending && !sentExpired) {
@@ -229,6 +234,33 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       _loading.hide();
       _opening = false;
       if (navigated) _refresh();
+    }
+  }
+
+  Future<void> _openVaccination(NotificationItem item) async {
+    final navigator = Navigator.of(context);
+    _loading.show(context);
+    try {
+      final notice = await widget.repository.getNotification(item.id);
+      if (!mounted || !_sameAccount) return;
+      final destination = await loadVaccinationNotificationDestination(notice);
+      if (!mounted || !_sameAccount) return;
+      _loading.hide();
+      if (notice.readAt == null) unawaited(_markRead([notice.id]));
+      if (destination == null) {
+        ErrorDisplay.showError(context, vaccinationDocumentUnavailable);
+      } else {
+        await navigator.push<void>(
+          MaterialPageRoute(builder: (_) => destination),
+        );
+      }
+    } catch (_) {
+      if (mounted && _sameAccount) {
+        ErrorDisplay.showError(context, 'No se pudo abrir esta notificación.');
+      }
+    } finally {
+      _loading.hide();
+      _opening = false;
     }
   }
 
@@ -663,6 +695,10 @@ class _NotificationRow extends StatelessWidget {
   final VoidCallback? onRead;
 
   static final _sentenceEnd = RegExp(r'[.!?…][»”"\]]*$');
+  static final _vaccinationText = RegExp(
+    r'^Próxima dosis de .+? para (.+): \d{4}-\d{2}-\d{2}\.?$',
+    caseSensitive: false,
+  );
   static final _animalCount = RegExp(
     r'(\[?)(\d+)(\]?)\s+animal\(es\)',
     caseSensitive: false,
@@ -733,6 +769,30 @@ class _NotificationRow extends StatelessWidget {
     required TextStyle regular,
     required TextStyle emphasis,
   }) {
+    if (item.isVaccinationReminder) {
+      final name = _vaccinationText.firstMatch(item.text.trim())?.group(1);
+      final date = item.vaccinationReminder?.nextDoseDate ?? '';
+      final dateParts = date.split('-');
+      if (name != null && dateParts.length == 3) {
+        return [
+          TextSpan(text: 'Le recordamos que el ', style: regular),
+          TextSpan(text: dateParts.reversed.join('/'), style: emphasis),
+          TextSpan(
+            text: ' corresponde aplicar una dosis de vacunación de ',
+            style: regular,
+          ),
+          TextSpan(text: name, style: emphasis),
+        ];
+      }
+      return [
+        if (item.title.isNotEmpty) TextSpan(text: item.title, style: emphasis),
+        if (item.text.isNotEmpty)
+          TextSpan(
+            text: item.title.isEmpty ? item.text : '\n${item.text}',
+            style: regular,
+          ),
+      ];
+    }
     final title = _sentence(item.title);
     final body = _sentence(item.text);
     final pattern = switch (item.type) {
@@ -854,18 +914,24 @@ class _NotificationRow extends StatelessWidget {
                   Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      const CircleAvatar(
+                      CircleAvatar(
                         radius: 21,
                         backgroundColor: AppColors.bgHielo,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: AppColors.primaryIndigo,
-                            borderRadius: BorderRadius.all(Radius.circular(5)),
+                            color: item.isVaccinationReminder
+                                ? AppColors.greyNegroV2
+                                : AppColors.primaryIndigo,
+                            borderRadius: const BorderRadius.all(
+                              Radius.circular(5),
+                            ),
                           ),
                           child: Padding(
-                            padding: EdgeInsets.all(3),
+                            padding: const EdgeInsets.all(3),
                             child: Icon(
-                              Icons.north_east,
+                              item.isVaccinationReminder
+                                  ? Icons.event_note
+                                  : Icons.north_east,
                               size: 16,
                               color: Colors.white,
                             ),
@@ -896,10 +962,17 @@ class _NotificationRow extends StatelessWidget {
                             ),
                           ),
                           style: regular,
+                          semanticsLabel: item.isVaccinationReminder
+                              ? '${item.title}. ${item.text}'
+                              : null,
                         ),
                         const SizedBox(height: 9),
                         Text(
-                          date == null
+                          item.isVaccinationReminder
+                              ? (date == null
+                                    ? 'Vacunación'
+                                    : 'Vacunación $date')
+                              : date == null
                               ? 'Mis Animales.'
                               : 'Mis Animales - $date',
                           style: AppTypography.body6.copyWith(

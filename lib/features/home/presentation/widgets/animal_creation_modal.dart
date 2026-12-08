@@ -15,6 +15,7 @@ import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
 import 'package:animal_record/core/widgets/buttons/custom_checkbox.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
+import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_multi_search_dropdown.dart';
 import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
@@ -1123,7 +1124,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         const SizedBox(height: AppSpacing.m),
 
                         // Unknown date toggle
-                        _buildToggle(
+                        LabeledToggle(
                           label: 'No sé la fecha exacta',
                           value: unknownExactDate,
                           onChanged: onUnknownExactDateChanged,
@@ -1516,55 +1517,6 @@ class _AnimalInfoStep extends StatelessWidget {
       hasPhoto: selectedPhotoPath != null,
       onPhotoSelected: onPhotoSelected,
       onPhotoRemoved: onPhotoRemoved,
-    );
-  }
-
-  Widget _buildToggle({
-    required String label,
-    required bool value,
-    required ValueChanged<bool> onChanged,
-  }) {
-    return GestureDetector(
-      onTap: () {
-        FocusManager.instance.primaryFocus?.unfocus();
-        onChanged(!value);
-      },
-      child: Row(
-        children: [
-          // Custom toggle switch
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            width: 44,
-            height: AppSpacing.iconSizeSmall,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              color: value
-                  ? AppColors.primaryFrances
-                  : AppColors.greyDelineante,
-            ),
-            child: AnimatedAlign(
-              duration: const Duration(milliseconds: 200),
-              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-              child: Container(
-                width: 20,
-                height: 20,
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          Expanded(
-            child: Text(
-              label,
-              style: AppTypography.body4.copyWith(color: AppColors.greyTextos),
-            ),
-          ),
-        ],
-      ),
     );
   }
 

@@ -8,6 +8,7 @@ import 'package:animal_record/core/widgets/feedback/app_loading_overlay.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
+import 'package:animal_record/features/home/presentation/navigation/vaccination_notification_destination.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
@@ -150,6 +151,25 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       if (!sameSession()) return;
       widget.notifications?.invalidate();
       if (!target.matches(notice)) throw const FormatException();
+      if (notice.isVaccinationReminder) {
+        final destination = await loadVaccinationNotificationDestination(
+          notice,
+        );
+        if (!sameSession()) return;
+        _loading.hide();
+        if (notice.readAt == null) unawaited(_markRead(notice.id));
+        if (destination == null) {
+          ErrorDisplay.showErrorOnOverlay(
+            overlay,
+            vaccinationDocumentUnavailable,
+          );
+        } else {
+          await navigator.push<void>(
+            MaterialPageRoute(builder: (_) => destination),
+          );
+        }
+        return;
+      }
       if (target.genealogyRequestId != null) {
         _loading.hide();
         await navigator.push<void>(

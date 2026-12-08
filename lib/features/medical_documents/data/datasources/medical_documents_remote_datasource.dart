@@ -11,6 +11,13 @@ import 'package:animal_record/features/medical_documents/domain/entities/medical
 import 'package:dio/dio.dart';
 
 abstract interface class MedicalDocumentsRemoteDataSource {
+  Future<MedicalDocumentModel> setVaccinationReminderEnabled(
+    String documentId,
+    String vaccinationId, {
+    required int documentVersion,
+    required bool enabled,
+  });
+
   Future<MedicalFieldCatalogModel> getFieldCatalog({
     required MedicalDocumentCategory category,
     required String locale,
@@ -245,6 +252,20 @@ class MedicalDocumentsRemoteDataSourceImpl
       statusCode: response.statusCode,
       response: response.data,
     );
+  }
+
+  @override
+  Future<MedicalDocumentModel> setVaccinationReminderEnabled(
+    String documentId,
+    String vaccinationId, {
+    required int documentVersion,
+    required bool enabled,
+  }) async {
+    final response = await apiClient.patch<Map<String, dynamic>>(
+      '/medical-documents/$documentId/vaccination-reminders/${Uri.encodeComponent(vaccinationId)}',
+      data: {'documentVersion': documentVersion, 'enabled': enabled},
+    );
+    return MedicalDocumentModel.fromJson(_responseMap(response.data));
   }
 
   @override

@@ -41,6 +41,12 @@ class MedicalDocumentVersion {
 
 enum MedicalDocumentReviewDecision { accept, reject }
 
+typedef VaccinationReminderDraft = ({
+  DateTime? date,
+  List<int> daysBefore,
+  bool enabled,
+});
+
 class ReviewMedicalDocumentRequest {
   final MedicalDocumentReviewDecision decision;
   final int documentVersion;
@@ -49,6 +55,7 @@ class ReviewMedicalDocumentRequest {
   final MedicalDocumentCategory? finalCategory;
   final MedicalDocumentExtractionEntity? validatedExtraction;
   final List<MedicalDocumentAssignmentEntity> assignments;
+  final List<VaccinationReminder> vaccinationReminders;
 
   const ReviewMedicalDocumentRequest._({
     required this.decision,
@@ -58,6 +65,7 @@ class ReviewMedicalDocumentRequest {
     this.finalCategory,
     this.validatedExtraction,
     this.assignments = const [],
+    this.vaccinationReminders = const [],
   });
 
   factory ReviewMedicalDocumentRequest.accept({
@@ -65,12 +73,14 @@ class ReviewMedicalDocumentRequest {
     required MedicalDocumentCategory finalCategory,
     required MedicalDocumentExtractionEntity validatedExtraction,
     required List<MedicalDocumentAssignmentEntity> assignments,
+    List<VaccinationReminder> vaccinationReminders = const [],
   }) => ReviewMedicalDocumentRequest._(
     decision: MedicalDocumentReviewDecision.accept,
     documentVersion: documentVersion,
     finalCategory: finalCategory,
     validatedExtraction: validatedExtraction,
     assignments: assignments,
+    vaccinationReminders: vaccinationReminders,
   );
 
   factory ReviewMedicalDocumentRequest.reject({

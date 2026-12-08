@@ -13,6 +13,7 @@ import 'package:animal_record/core/theme/app_borders.dart';
 /// - Same border states and icon size
 class AppMultiSearchDropdown<T> extends StatefulWidget {
   final String label;
+  final String? labelTooltip;
   final String hint;
   final List<T> selectedItems;
   final List<T> items;
@@ -39,6 +40,7 @@ class AppMultiSearchDropdown<T> extends StatefulWidget {
   const AppMultiSearchDropdown({
     super.key,
     required this.label,
+    this.labelTooltip,
     required this.hint,
     required this.selectedItems,
     required this.items,
@@ -384,24 +386,41 @@ class _AppMultiSearchDropdownState<T> extends State<AppMultiSearchDropdown<T>> {
             height: AppSpacing.labelHeight,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: RichText(
-                text: TextSpan(
-                  children: [
-                    TextSpan(
-                      text: displayLabel,
-                      style: AppTypography.body6.copyWith(
-                        color: AppColors.greyNegroV2,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RichText(
+                    text: TextSpan(
+                      children: [
+                        TextSpan(
+                          text: displayLabel,
+                          style: AppTypography.body6.copyWith(
+                            color: AppColors.greyNegroV2,
+                          ),
+                        ),
+                        if (isOptional)
+                          TextSpan(
+                            text: ' (Opcional)',
+                            style: AppTypography.body6.copyWith(
+                              color: AppColors.greyBordes,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (widget.labelTooltip case final message?) ...[
+                    const SizedBox(width: AppSpacing.xs),
+                    Tooltip(
+                      message: message,
+                      triggerMode: TooltipTriggerMode.tap,
+                      child: const Icon(
+                        Icons.info,
+                        size: 14,
+                        color: AppColors.greyMedio,
                       ),
                     ),
-                    if (isOptional)
-                      TextSpan(
-                        text: ' (Opcional)',
-                        style: AppTypography.body6.copyWith(
-                          color: AppColors.greyBordes,
-                        ),
-                      ),
                   ],
-                ),
+                ],
               ),
             ),
           ),

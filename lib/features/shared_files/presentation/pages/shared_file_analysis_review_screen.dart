@@ -21,6 +21,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 typedef SharedFileOriginalUriResolver = Future<Uri> Function();
 
 class SharedFileAnalysisReviewScreen extends StatelessWidget {
+  final Widget? documentFooter;
   final SharedFileAnalysisEntity analysis;
   final VoidCallback? onSubmit;
   final VoidCallback? onDoNotUpload;
@@ -34,6 +35,7 @@ class SharedFileAnalysisReviewScreen extends StatelessWidget {
   const SharedFileAnalysisReviewScreen({
     super.key,
     required this.analysis,
+    this.documentFooter,
     this.onSubmit,
     this.onDoNotUpload,
     this.onViewOriginal,
@@ -57,6 +59,7 @@ class SharedFileAnalysisReviewScreen extends StatelessWidget {
       closeIconKey: closeIconKey,
       submitLabel: submitLabel,
       isSubmitting: isSubmitting,
+      documentFooter: documentFooter,
     );
   }
 }
@@ -127,6 +130,7 @@ const _analysisNoticeTopPadding =
     _analysisNoticeGap;
 
 class _SharedFileAnalysisLayout extends StatefulWidget {
+  final Widget? documentFooter;
   final SharedFileAnalysisEntity analysis;
   final _SharedFileAnalysisMode mode;
   final VoidCallback? onSubmit;
@@ -148,6 +152,7 @@ class _SharedFileAnalysisLayout extends StatefulWidget {
   final DateTime Function()? now;
 
   const _SharedFileAnalysisLayout({
+    this.documentFooter,
     required this.analysis,
     required this.mode,
     this.onSubmit,
@@ -363,6 +368,7 @@ class _SharedFileAnalysisLayoutState extends State<_SharedFileAnalysisLayout> {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
         child: _AnalysisDocumentCard(
+          footer: widget.documentFooter,
           analysis: widget.analysis,
           onViewOriginal: widget.onViewOriginal,
           onViewOriginalText: widget.onViewOriginalText,
@@ -718,12 +724,14 @@ class _TopArrowTooltipBorder extends ShapeBorder {
 }
 
 class _AnalysisDocumentCard extends StatelessWidget {
+  final Widget? footer;
   final SharedFileAnalysisEntity analysis;
   final VoidCallback? onViewOriginal;
   final ValueChanged<String?>? onViewOriginalText;
 
   const _AnalysisDocumentCard({
     required this.analysis,
+    this.footer,
     this.onViewOriginal,
     this.onViewOriginalText,
   });
@@ -903,6 +911,7 @@ class _AnalysisDocumentCard extends StatelessWidget {
               const SizedBox(height: AppSpacing.xs),
               _OriginalLink(onTap: () => viewOriginal(analysis.observations)),
             ],
+            if (footer != null) footer!,
           ],
         ),
       ),

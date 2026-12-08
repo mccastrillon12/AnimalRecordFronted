@@ -97,4 +97,39 @@ void main() {
       isFalse,
     );
   });
+
+  test('matches the authorized vaccination notification and its dose', () {
+    const notice = NotificationItem(
+      id: '11111111-1111-4111-8111-111111111111',
+      transferId: '',
+      animalId: '22222222-2222-4222-8222-222222222222',
+      type: NotificationItem.vaccinationReminderType,
+      title: 'Recordatorio de vacunación',
+      text: '',
+      vaccinationReminder: VaccinationReminderNotification(
+        documentId: '33333333-3333-4333-8333-333333333333',
+        vaccinationId: 'vaccination-1',
+        nextDoseDate: '2027-03-10',
+        daysBefore: 1,
+      ),
+    );
+    final data = <String, dynamic>{
+      'schemaVersion': '1',
+      'type': notice.type,
+      'notificationId': notice.id,
+      'animalId': notice.animalId,
+      'documentId': notice.vaccinationReminder!.documentId,
+      'vaccinationId': notice.vaccinationReminder!.vaccinationId,
+    };
+    final target = TransferPushTarget.parse(data)!;
+    expect(target.matches(notice.withReadAt(DateTime(2027, 3, 9))), isTrue);
+    expect(
+      TransferPushTarget.parse({
+        ...data,
+        'vaccinationId': 'other',
+      })!.matches(notice),
+      isFalse,
+    );
+    expect(TransferPushTarget.parse({...data, 'documentId': null}), isNull);
+  });
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -5,10 +7,18 @@ import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_shadows.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_vaccinations_screen.dart';
+import 'package:animal_record/features/home/presentation/pages/vaccination_group_detail_screen.dart';
+import 'package:animal_record/core/widgets/dropdowns/app_multi_search_dropdown.dart';
+import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
+import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_document_entity.dart';
+import 'package:animal_record/features/medical_documents/domain/repositories/medical_documents_repository.dart';
+import 'package:animal_record/features/medical_documents/domain/usecases/medical_document_usecases.dart';
+import 'package:animal_record/features/medical_documents/presentation/mappers/vaccination_group_mapper.dart';
 import 'package:animal_record/features/medical_documents/presentation/cubit/animal_medical_documents_cubit.dart';
 import 'package:animal_record/features/medical_documents/presentation/cubit/medical_document_detail_cubit.dart';
 import 'package:animal_record/features/medical_documents/presentation/widgets/medical_document_card.dart';
+import 'package:animal_record/features/medical_documents/presentation/widgets/vaccination_reminder_fields.dart';
 import 'package:animal_record/features/shared_files/domain/entities/shared_file_entity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -22,6 +32,8 @@ class MockAnimalMedicalDocumentsCubit extends Mock
 class MockMedicalDocumentDetailCubit extends Mock
     implements MedicalDocumentDetailCubit {}
 
+class _ReminderRepository extends Mock implements MedicalDocumentsRepository {}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(registerMedicalFieldCatalogTestDependencies);
@@ -33,6 +45,186 @@ void main() {
     code: 'AR-C012',
     family: 'Canino',
   );
+
+  testWidgets('vaccination reminder fields follow the review switch', (
+    tester,
+  ) async {
+    final date = DateTime(2027, 3, 10);
+    var enabled = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, setState) => VaccinationReminderFields(
+              showDate: true,
+              date: date,
+              daysBefore: const [7],
+              enabled: enabled,
+              onEnabledChanged: (value) => setState(() => enabled = value),
+              onDateChanged: (_) {},
+              onDaysChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final dateField = find.byType(CustomDateField);
+    final intervals = find.byType(AppMultiSearchDropdown<int>);
+    expect(tester.widget<CustomDateField>(dateField).value, date);
+    expect(intervals, findsOneWidget);
+    await tester.tap(find.byType(LabeledToggle));
+    await tester.pumpAndSettle();
+    expect(dateField, findsNothing);
+    expect(intervals, findsNothing);
+    await tester.tap(find.byType(LabeledToggle));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CustomDateField>(dateField).value, date);
+    expect(
+      tester.widget<AppMultiSearchDropdown<int>>(intervals).selectedItems,
+      [7],
+    );
+  });
+
+  for (final hoursSinceUpload in [1, 49]) {
+    testWidgets(
+      'only the reminder switch is editable at ${hoursSinceUpload}h',
+      (tester) async {
+        final repository = _ReminderRepository();
+        di.sl.registerSingleton<MedicalDocumentsRepository>(repository);
+        addTearDown(() => di.sl.unregister<MedicalDocumentsRepository>());
+        di.sl.registerSingleton<GetMedicalDocumentUseCase>(
+          GetMedicalDocumentUseCase(repository),
+        );
+        addTearDown(() => di.sl.unregister<GetMedicalDocumentUseCase>());
+
+        final updatedAt = DateTime.now().subtract(
+          Duration(hours: hoursSinceUpload),
+        );
+        MedicalDocumentEntity document(bool enabled, int version) =>
+            MedicalDocumentEntity(
+              id: 'reminder-document',
+              animalIds: [animal.id],
+              originalFileName: 'rabia.pdf',
+              mimeType: 'application/pdf',
+              fileSize: 100,
+              status: MedicalDocumentStatus.accepted,
+              finalCategory: MedicalDocumentCategory.vaccinationCard,
+              validatedExtraction: const MedicalDocumentExtractionEntity(
+                documentType: MedicalDocumentCategory.vaccinationCard,
+                issuer: {
+                  'name': 'Alexander Martinez, DVM',
+                  'clinic': 'AARDVARK ANIMAL CLINIC',
+                  'professionalId': '11116',
+                },
+                vaccinations: [
+                  MedicalDocumentItemEntity(
+                    id: 'rabies',
+                    fields: {'name': 'Rabia', 'nextDoseDate': '2027-03-10'},
+                  ),
+                ],
+              ),
+              updatedAt: updatedAt,
+              canReplace: true,
+              version: version,
+              vaccinationReminders: [
+                VaccinationReminder(
+                  animalId: animal.id,
+                  vaccinationId: 'rabies',
+                  nextDoseDate: '2027-03-10',
+                  daysBefore: const [7, 0],
+                  enabled: enabled,
+                ),
+              ],
+            );
+        when(
+          () => repository.setVaccinationReminderEnabled(
+            'reminder-document',
+            'rabies',
+            documentVersion: 2,
+            enabled: false,
+          ),
+        ).thenAnswer((_) async => document(false, 3));
+        when(
+          () => repository.setVaccinationReminderEnabled(
+            'reminder-document',
+            'rabies',
+            documentVersion: 3,
+            enabled: true,
+          ),
+        ).thenAnswer((_) async => document(true, 4));
+        final reopenedDocument = Completer<MedicalDocumentEntity>();
+        when(
+          () => repository.getById('reminder-document'),
+        ).thenAnswer((_) => reopenedDocument.future);
+
+        final group = groupVaccinations(
+          [document(true, 2)],
+          medicalFieldCatalogTestData(MedicalDocumentCategory.vaccinationCard),
+        ).single;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: VaccinationGroupDetailScreen(
+              animalId: animal.id,
+              group: group,
+              documentsLoaded: true,
+              onSend: () {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final toggle = find.byType(LabeledToggle);
+        await tester.ensureVisible(toggle);
+        expect(tester.widget<LabeledToggle>(toggle).value, isTrue);
+        expect(find.byType(CustomDateField), findsNothing);
+        expect(find.text('10/03/2027'), findsOneWidget);
+        final dropdown = tester.widget<AppMultiSearchDropdown<int>>(
+          find.byType(AppMultiSearchDropdown<int>),
+        );
+        expect(dropdown.enabled, isFalse);
+        expect(dropdown.selectedItems, [7, 0]);
+        expect(
+          tester.getBottomLeft(find.text('11116')).dy,
+          lessThan(tester.getTopLeft(find.text('Recordar próxima dosis')).dy),
+        );
+
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(tester.widget<LabeledToggle>(toggle).value, isFalse);
+        expect(find.byType(AppMultiSearchDropdown<int>), findsNothing);
+        expect(find.text('10/03/2027'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: VaccinationGroupDetailScreen(
+              animalId: animal.id,
+              group: group,
+              onSend: () {},
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('10/03/2027'), findsOneWidget);
+        expect(toggle, findsNothing);
+        reopenedDocument.complete(document(false, 3));
+        await tester.pumpAndSettle();
+        expect(tester.widget<LabeledToggle>(toggle).value, isFalse);
+
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        expect(tester.widget<LabeledToggle>(toggle).value, isTrue);
+        expect(
+          tester
+              .widget<AppMultiSearchDropdown<int>>(
+                find.byType(AppMultiSearchDropdown<int>),
+              )
+              .selectedItems,
+          [7, 0],
+        );
+      },
+    );
+  }
 
   testWidgets('renders the empty vaccinations record without cards', (
     tester,

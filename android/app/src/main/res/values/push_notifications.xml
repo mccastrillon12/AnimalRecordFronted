@@ -5,4 +5,6 @@
     <string name="animal_transfers_channel_name">Transferencias de animales</string>
     <string name="animal_genealogy_channel_id" translatable="false">animal_genealogy</string>
     <string name="animal_genealogy_channel_name">Genealogía de animales</string>
+    <string name="animal_vaccination_channel_id" translatable="false">animal_vaccination</string>
+    <string name="animal_vaccination_channel_name">Recordatorios de vacunación</string>
 </resources>

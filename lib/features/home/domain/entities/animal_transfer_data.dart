@@ -231,11 +231,34 @@ class HistoricalEntry extends Equatable {
   List<Object> get props => [entryId, kind, data, media];
 }
 
+class VaccinationReminderNotification extends Equatable {
+  const VaccinationReminderNotification({
+    required this.documentId,
+    required this.vaccinationId,
+    required this.nextDoseDate,
+    required this.daysBefore,
+  });
+
+  final String documentId;
+  final String vaccinationId;
+  final String nextDoseDate;
+  final int? daysBefore;
+
+  @override
+  List<Object?> get props => [
+    documentId,
+    vaccinationId,
+    nextDoseDate,
+    daysBefore,
+  ];
+}
+
 class NotificationItem extends Equatable {
   static const transferReceived = 'ANIMAL_TRANSFER_RECEIVED';
   static const genealogyReceived = 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
   static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
   static const genealogyLinkRemoved = 'ANIMAL_GENEALOGY_LINK_REMOVED';
+  static const vaccinationReminderType = 'ANIMAL_VACCINATION_REMINDER';
   static const recipientMixedResult = 'ANIMAL_TRANSFER_RECIPIENT_MIXED_RESULT';
 
   bool get changesOwnedAnimals => switch (type) {
@@ -257,8 +280,10 @@ class NotificationItem extends Equatable {
   final DateTime? createdAt;
   final String? type;
   final List<String> itemIds;
+  final VaccinationReminderNotification? vaccinationReminder;
 
   bool get isGenealogy => type?.startsWith('ANIMAL_GENEALOGY_') ?? false;
+  bool get isVaccinationReminder => type == vaccinationReminderType;
 
   bool get isTransferInvitation =>
       type == transferReceived || type == 'TRANSFER_REQUEST_RECEIVED';
@@ -282,6 +307,7 @@ class NotificationItem extends Equatable {
     this.createdAt,
     this.type,
     this.itemIds = const [],
+    this.vaccinationReminder,
   });
 
   NotificationItem withReadAt(DateTime value) => NotificationItem(
@@ -296,6 +322,7 @@ class NotificationItem extends Equatable {
     createdAt: createdAt,
     type: type,
     itemIds: itemIds,
+    vaccinationReminder: vaccinationReminder,
   );
 
   @override
@@ -311,5 +338,6 @@ class NotificationItem extends Equatable {
     createdAt,
     type,
     itemIds,
+    vaccinationReminder,
   ];
 }

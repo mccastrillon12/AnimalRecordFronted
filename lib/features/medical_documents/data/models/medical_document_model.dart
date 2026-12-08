@@ -21,6 +21,7 @@ class MedicalDocumentModel extends MedicalDocumentEntity {
     super.extractionsByCategory,
     super.finalCategory,
     super.validatedExtraction,
+    super.vaccinationReminders,
     super.assignments,
     super.animalDetails,
     super.tutorDetails,
@@ -108,6 +109,22 @@ class MedicalDocumentModel extends MedicalDocumentEntity {
                   ) ??
                   MedicalDocumentCategory.other,
             ),
+      vaccinationReminders: _list(json['vaccinationReminders'])
+          .map(_nullableMap)
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (item) => VaccinationReminder(
+              animalId: item['animalId']?.toString() ?? '',
+              vaccinationId: item['vaccinationId']?.toString() ?? '',
+              nextDoseDate: item['nextDoseDate']?.toString() ?? '',
+              daysBefore: _list(item['daysBefore'])
+                  .whereType<int>()
+                  .where((days) => days >= 0)
+                  .toList(growable: false),
+              enabled: item['enabled'] == true,
+            ),
+          )
+          .toList(growable: false),
       assignments: _list(json['assignments'])
           .map(_nullableMap)
           .whereType<Map<String, dynamic>>()
@@ -313,6 +330,16 @@ class MedicalDocumentModel extends MedicalDocumentEntity {
       'decision': 'ACCEPT',
       'documentVersion': request.documentVersion,
       'finalCategory': request.finalCategory!.wireValue,
+      if (request.vaccinationReminders.isNotEmpty)
+        'vaccinationReminders': [
+          for (final reminder in request.vaccinationReminders)
+            {
+              'animalId': reminder.animalId,
+              'vaccinationId': reminder.vaccinationId,
+              'daysBefore': reminder.daysBefore,
+              'enabled': reminder.enabled,
+            },
+        ],
       'validatedExtraction': extractionToJson(
         request.validatedExtraction!,
         preserveRawExtraction: true,

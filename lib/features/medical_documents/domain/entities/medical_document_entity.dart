@@ -671,6 +671,31 @@ class MedicalDocumentUploader extends Equatable {
   List<Object?> get props => [id, name, uploadedAt];
 }
 
+class VaccinationReminder extends Equatable {
+  final String animalId;
+  final String vaccinationId;
+  final String nextDoseDate;
+  final List<int> daysBefore;
+  final bool enabled;
+
+  const VaccinationReminder({
+    required this.animalId,
+    required this.vaccinationId,
+    required this.nextDoseDate,
+    required this.daysBefore,
+    required this.enabled,
+  });
+
+  @override
+  List<Object> get props => [
+    animalId,
+    vaccinationId,
+    nextDoseDate,
+    daysBefore,
+    enabled,
+  ];
+}
+
 class MedicalDocumentEntity extends Equatable {
   final String id;
   final String? documentGroupId;
@@ -689,6 +714,7 @@ class MedicalDocumentEntity extends Equatable {
   extractionsByCategory;
   final MedicalDocumentCategory? finalCategory;
   final MedicalDocumentExtractionEntity? validatedExtraction;
+  final List<VaccinationReminder> vaccinationReminders;
   final List<MedicalDocumentAssignmentEntity> assignments;
   final List<MedicalDocumentAnimalEntity> animalDetails;
   final MedicalDocumentTutorEntity? tutorDetails;
@@ -721,6 +747,7 @@ class MedicalDocumentEntity extends Equatable {
     this.extractionsByCategory = const {},
     this.finalCategory,
     this.validatedExtraction,
+    this.vaccinationReminders = const [],
     this.assignments = const [],
     this.animalDetails = const [],
     this.tutorDetails,
@@ -755,6 +782,7 @@ class MedicalDocumentEntity extends Equatable {
     extractionsByCategory,
     finalCategory,
     validatedExtraction,
+    vaccinationReminders,
     assignments,
     animalDetails,
     tutorDetails,

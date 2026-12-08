@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:animal_record/core/constants/app_icons.dart';
+import 'package:animal_record/core/network/api_exception.dart';
+import 'package:animal_record/features/medical_documents/domain/repositories/medical_documents_repository.dart';
+import 'package:animal_record/features/medical_documents/presentation/widgets/vaccination_reminder_fields.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_borders.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
@@ -37,13 +42,15 @@ const _vaccinationFixedHeaderHeight =
 class VaccinationGroupDetailScreen extends StatefulWidget {
   final String animalId;
   final VaccinationGroupViewData group;
-  final VoidCallback onSend;
+  final VoidCallback? onSend;
+  final bool documentsLoaded;
 
   const VaccinationGroupDetailScreen({
     super.key,
     required this.animalId,
     required this.group,
-    required this.onSend,
+    this.onSend,
+    this.documentsLoaded = false,
   });
 
   @override
@@ -56,11 +63,149 @@ class _VaccinationGroupDetailScreenState
   final _closeIconKey = GlobalKey();
   MedicalFieldCatalog? _catalog;
   Object? _catalogError;
+  final _documents = <String, MedicalDocumentEntity>{};
+  final _updating = <String>{};
+  final _verified = <String>{};
+  final _refreshing = <String, Future<void>>{};
 
   @override
   void initState() {
     super.initState();
+    for (final application in widget.group.applications) {
+      final document = application.document;
+      _documents[document.id] = document;
+      if (widget.documentsLoaded) _verified.add(document.id);
+    }
+    if (!widget.documentsLoaded) {
+      for (final id in _documents.keys.toList()) {
+        if (!_documents[id]!.readOnly) unawaited(_refreshDocument(id));
+      }
+    }
     _loadCatalog();
+  }
+
+  Future<void> _refreshDocument(String id) => _refreshing.putIfAbsent(
+    id,
+    () => _fetchDocument(id).whenComplete(() {
+      _refreshing.remove(id);
+      if (mounted && !_verified.contains(id)) setState(() {});
+    }),
+  );
+
+  Future<void> _fetchDocument(String id) async {
+    try {
+      final document = await di.sl<GetMedicalDocumentUseCase>()(id);
+      if (!mounted) return;
+      setState(() {
+        _documents[id] = document;
+        _verified.add(id);
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.statusCode == 403 || error.statusCode == 404) {
+        setState(() {
+          _documents.remove(id);
+          _verified.remove(id);
+        });
+      }
+    } catch (_) {
+      // The list still provides the document preview when a refresh fails.
+    }
+  }
+
+  Future<void> _setReminderEnabled(
+    VaccinationDoseViewData dose,
+    bool enabled,
+  ) async {
+    final id = dose.document.id;
+    if (!_updating.add(id)) return;
+    setState(() {});
+    try {
+      if (!_verified.contains(id)) await _refreshDocument(id);
+      if (!mounted) return;
+      final document = _documents[id];
+      if (document == null || !_verified.contains(id)) {
+        ErrorDisplay.showError(
+          context,
+          'No se pudo actualizar el recordatorio.',
+        );
+        return;
+      }
+      if (!document.vaccinationReminders.any(
+        (reminder) =>
+            reminder.animalId == widget.animalId &&
+            reminder.vaccinationId == dose.vaccinationId,
+      )) {
+        return;
+      }
+      final updated = await di
+          .sl<MedicalDocumentsRepository>()
+          .setVaccinationReminderEnabled(
+            id,
+            dose.vaccinationId,
+            documentVersion: document.version,
+            enabled: enabled,
+          );
+      if (mounted) setState(() => _documents[id] = updated);
+    } on ApiException catch (error) {
+      if (error.statusCode == 409 || error.statusCode == 404) {
+        if (!mounted) return;
+        setState(() => _verified.remove(id));
+        await _refreshDocument(id);
+      }
+      if (mounted) ErrorDisplay.showError(context, error.message);
+    } catch (_) {
+      if (mounted) {
+        ErrorDisplay.showError(
+          context,
+          'No se pudo actualizar el recordatorio.',
+        );
+      }
+    } finally {
+      _updating.remove(id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Widget? _reminderFor(VaccinationDoseViewData dose) {
+    if (dose.nextDoseDate.isEmpty) return null;
+    final documentId = dose.document.id;
+    final reminder = dose.document.vaccinationReminders
+        .where(
+          (item) =>
+              item.animalId == widget.animalId &&
+              item.vaccinationId == dose.vaccinationId,
+        )
+        .firstOrNull;
+    if (reminder == null) return null;
+    if (!_verified.contains(documentId) && !dose.document.readOnly) {
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.l),
+        child: _refreshing.containsKey(documentId)
+            ? const Center(
+                child: SizedBox.square(
+                  dimension: AppSpacing.iconSizeSmall,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: 'Cargando recordatorio',
+                  ),
+                ),
+              )
+            : TextButton(
+                onPressed: () {
+                  setState(() => unawaited(_refreshDocument(documentId)));
+                },
+                child: const Text('Volver a cargar el recordatorio'),
+              ),
+      );
+    }
+    return VaccinationReminderFields(
+      enabled: reminder.enabled,
+      daysBefore: reminder.daysBefore,
+      onEnabledChanged: dose.document.readOnly || _updating.contains(documentId)
+          ? null
+          : (enabled) => _setReminderEnabled(dose, enabled),
+    );
   }
 
   Future<void> _loadCatalog() async {
@@ -90,8 +235,41 @@ class _VaccinationGroupDetailScreenState
         ),
       );
     }
-    final detail = vaccinationDetailViewData(widget.group, catalog);
-    final editableDocument = _latestEditableVaccinationDocument(detail.doses);
+    final refreshedGroup = groupVaccinations(
+      _documents.values.toList(),
+      catalog,
+    ).where((group) => group.key == widget.group.key).firstOrNull;
+    final applicationsById = {
+      for (final application
+          in refreshedGroup?.applications ??
+              const <VaccinationApplicationViewData>[])
+        (application.document.id, application.vaccination.id): application,
+    };
+    final applications = [
+      for (final original in widget.group.applications)
+        if (applicationsById[(original.document.id, original.vaccination.id)]
+            case final application?)
+          application,
+    ];
+    if (applications.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(
+          child: Text('El carné ya no está disponible para esta cuenta'),
+        ),
+      );
+    }
+    final detail = vaccinationDetailViewData(
+      VaccinationGroupViewData(
+        key: widget.group.key,
+        title: widget.group.title,
+        applications: applications,
+      ),
+      catalog,
+    );
+    final editableDocument = widget.onSend == null
+        ? null
+        : _latestEditableVaccinationDocument(detail.doses);
     final showExpirationOutsideCard = detail.doses.length == 1;
 
     Widget buildPage(Widget? expiration, Widget? actions) {
@@ -120,38 +298,39 @@ class _VaccinationGroupDetailScreenState
           constraints: const BoxConstraints(),
         ),
         headerChildren: [
-          Positioned(
-            top: _vaccinationHeaderActionTop,
-            left: AppSpacing.l,
-            child: GestureDetector(
-              key: const Key('export-vaccination-group'),
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onSend,
-              child: SizedBox(
-                height: _vaccinationHeaderActionHeight,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SvgPicture.asset(
-                        AppIcons.export,
-                        width: _vaccinationHeaderActionIconSize,
-                        height: _vaccinationHeaderActionIconSize,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        'Enviar',
-                        style: AppTypography.body4.copyWith(
-                          color: AppColors.greyMedio,
+          if (widget.onSend != null)
+            Positioned(
+              top: _vaccinationHeaderActionTop,
+              left: AppSpacing.l,
+              child: GestureDetector(
+                key: const Key('export-vaccination-group'),
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onSend,
+                child: SizedBox(
+                  height: _vaccinationHeaderActionHeight,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SvgPicture.asset(
+                          AppIcons.export,
+                          width: _vaccinationHeaderActionIconSize,
+                          height: _vaccinationHeaderActionIconSize,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: AppSpacing.xs),
+                        Text(
+                          'Enviar',
+                          style: AppTypography.body4.copyWith(
+                            color: AppColors.greyMedio,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
         fixedHeaderChild: Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -184,7 +363,10 @@ class _VaccinationGroupDetailScreenState
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
           child: VaccinationRecordList(
             detail: detail,
-            animalId: showExpirationOutsideCard ? null : widget.animalId,
+            animalId: showExpirationOutsideCard || widget.onSend == null
+                ? null
+                : widget.animalId,
+            reminderFor: _reminderFor,
             onViewOriginal: _showOriginal,
             onViewOriginalWithText: (document, searchText) =>
                 _showOriginal(document, searchText: searchText),
@@ -238,6 +420,7 @@ class VaccinationRecordList extends StatelessWidget {
   onViewOriginalWithText;
   final double recordSpacing;
   final bool groupDoses;
+  final Widget? Function(VaccinationDoseViewData)? reminderFor;
 
   const VaccinationRecordList({
     super.key,
@@ -247,6 +430,7 @@ class VaccinationRecordList extends StatelessWidget {
     this.onViewOriginalWithText,
     this.recordSpacing = AppSpacing.xl,
     this.groupDoses = false,
+    this.reminderFor,
   });
 
   @override
@@ -274,6 +458,7 @@ class VaccinationRecordList extends StatelessWidget {
               editingInstanceKey:
                   '${detail.doses[index].document.id}-$index-inline-expiration',
               onViewOriginal: () => _openOriginal(detail.doses[index]),
+              reminder: reminderFor?.call(detail.doses[index]),
             ),
             if (index < detail.doses.length - 1)
               SizedBox(height: recordSpacing),
@@ -355,6 +540,7 @@ class _VaccinationRecordBlock extends StatelessWidget {
   final String? animalId;
   final String editingInstanceKey;
   final VoidCallback onViewOriginal;
+  final Widget? reminder;
 
   const _VaccinationRecordBlock({
     super.key,
@@ -363,6 +549,7 @@ class _VaccinationRecordBlock extends StatelessWidget {
     required this.animalId,
     required this.editingInstanceKey,
     required this.onViewOriginal,
+    this.reminder,
   });
 
   @override
@@ -386,12 +573,14 @@ class _VaccinationRecordBlock extends StatelessWidget {
                   dose: dose,
                   expiration: expiration,
                   onViewOriginal: onViewOriginal,
+                  reminder: reminder,
                 ),
               )
             : _DoseSection(
                 vaccineName: vaccineName,
                 dose: dose,
                 onViewOriginal: onViewOriginal,
+                reminder: reminder,
               ),
       ),
     );
@@ -429,6 +618,7 @@ class _VaccinationSectionCard extends StatelessWidget {
 }
 
 class _DoseSection extends StatelessWidget {
+  final Widget? reminder;
   final String vaccineName;
   final VaccinationDoseViewData dose;
   final VoidCallback onViewOriginal;
@@ -437,6 +627,7 @@ class _DoseSection extends StatelessWidget {
   final Widget? expiration;
 
   const _DoseSection({
+    this.reminder,
     required this.vaccineName,
     required this.dose,
     required this.onViewOriginal,
@@ -488,7 +679,9 @@ class _DoseSection extends StatelessWidget {
           if (dose.nextDoseDate.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.xl),
             _DetailValue(
-              label: dose.nextDoseDateLabel,
+              label: dose.nextDoseDateLabel.isEmpty
+                  ? 'Próxima dosis'
+                  : dose.nextDoseDateLabel,
               value: dose.nextDoseDate,
             ),
           ],
@@ -532,6 +725,7 @@ class _DoseSection extends StatelessWidget {
           const SizedBox(height: AppSpacing.l),
           _VeterinarianSection(veterinarian: dose.veterinarian!),
         ],
+        if (reminder != null) reminder!,
       ],
     );
   }
