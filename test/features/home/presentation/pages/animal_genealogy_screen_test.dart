@@ -1332,6 +1332,7 @@ void main() {
               relationship: GenealogyRelationship.child,
               isManual: true,
               familyBranchId: 'shared',
+              treeAnimalId: 'creator',
               birthDate: birth,
             ),
           ],
@@ -1361,6 +1362,9 @@ void main() {
     );
     await openTree(tester, repository);
     final child = find.bySemanticsLabel('Cría');
+    verify(
+      () => repository.manualDetails('root', 'child', familyBranchId: 'shared'),
+    ).called(1);
     final locale = MaterialLocalizations.of(tester.element(child));
     expect(
       find.text('Cría\n(${locale.formatShortDate(birth)})'),
@@ -3128,7 +3132,8 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Guardar'));
       await tester.pumpAndSettle();
-      expect(find.text('Nube\n(6 meses aprox.)'), findsOneWidget);
+      expect(find.text('Nube'), findsOneWidget);
+      expect(find.textContaining('meses aprox.'), findsNothing);
       expect(find.text('Pareja 1'), findsOneWidget);
       await tester.tap(find.byTooltip('Agregar parentesco de Nube'));
       await tester.pumpAndSettle();
@@ -3179,7 +3184,7 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Eliminar'));
       await tester.pumpAndSettle();
       expect(relatives, hasLength(1));
-      expect(find.text('Nube\n(6 meses aprox.)'), findsOneWidget);
+      expect(find.text('Nube'), findsOneWidget);
       expect(find.text('Pareja 1'), findsOneWidget);
       expect(find.text('Pareja 2'), findsNothing);
       await tester.tap(find.text('Pareja 1'));
@@ -3212,7 +3217,7 @@ void main() {
       await tester.tap(find.text('Guardar'));
       await tester.pumpAndSettle();
       expect(find.text('Luna'), findsOneWidget);
-      expect(find.text('Nube\n(6 meses aprox.)'), findsOneWidget);
+      expect(find.text('Nube'), findsOneWidget);
       expect(family.partner!.relationship, GenealogyRelationship.partner);
       expect(family.branch.id, 'persistent-branch');
       expect(relatives.single.id, 'Nube');

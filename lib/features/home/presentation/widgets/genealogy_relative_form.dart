@@ -854,14 +854,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             _intentId = _uuid.v4();
           }),
         ),
-        if (!creating && editable && _deathDate != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => setState(() => _deathDate = null),
-              child: const Text('Quitar fecha de fallecimiento'),
-            ),
-          ),
       ],
     ];
   }

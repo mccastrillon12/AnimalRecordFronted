@@ -139,6 +139,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
   Set<String> _ownedParents = const {};
   List<PersistentGenealogyBranch> _savedBranches = const [];
   Map<String, String> _partnerInitiators = const {};
+  Map<String, List<String>> _connectedPhotoPaths = const {};
   List<GenealogyRelative> _lastRelatives = const [];
   Set<GenealogySection> _sectionErrors = const {};
   int _loadVersion = 0;
@@ -340,6 +341,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
     _branchParents = _loadBranchParents(_tree, _reader);
     _relatedFamilies = _loadRelatedFamilies(_tree);
     _partnerInitiators = const {};
+    _connectedPhotoPaths = const {};
   });
 
   Future<Map<String, ConnectedGenealogy>> _loadRelatedFamilies(
@@ -383,6 +385,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       );
       final result = Map.fromEntries(families.nonNulls);
       var paths = {for (final id in result.keys) id: <String>[]};
+      final authorizedPaths = {...paths};
       final visited = {_animal.id, ...ids};
       // Follow every authorized family member, including parents and partners.
       // The connected endpoint supports at most three intermediate animals.
@@ -429,6 +432,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
         final authorized = Map.fromEntries(loaded.nonNulls);
         result.addAll(authorized);
         paths = {for (final id in authorized.keys) id: next[id]!};
+        authorizedPaths.addAll(paths);
       }
       final available = {
         for (final family in result.values)
@@ -457,6 +461,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       ]);
       if (!mounted || version != _loadVersion) return {};
       _partnerInitiators = Map.fromEntries(initiators.nonNulls);
+      _connectedPhotoPaths = authorizedPaths;
       return result;
     } catch (_) {
       return {};
@@ -2150,7 +2155,33 @@ class _AnimalTreeState extends State<_AnimalTree> {
     }
   }
 
-  Future<String?> _photo(GenealogyRelative item, String? animalId) async {
+  Future<String?> _photo(
+    GenealogyRelative item,
+    String? animalId,
+    String? connectedAnimalId,
+  ) async {
+    if (item.isManual &&
+        !_animal.isHistorical &&
+        (connectedAnimalId != null ||
+            item.readOnly ||
+            item.treeAnimalId != null && item.treeAnimalId != _animal.id)) {
+      final origin = connectedAnimalId ?? item.treeAnimalId;
+      for (final source in {if (origin != _animal.id) origin, null}) {
+        try {
+          final details = await widget.repository.manualDetails(
+            _animal.id,
+            item.id,
+            familyBranchId: item.familyBranchId,
+            connectedAnimalId: source,
+            via: _connectedPhotoPaths[source] ?? const [],
+          );
+          if (details.relative.profilePictureUrl case final url?) return url;
+        } catch (_) {
+          // The branch can also grant access directly from the active tree.
+        }
+      }
+      return null;
+    }
     try {
       return await widget.repository.photo(
         item.treeAnimalId ?? animalId ?? _animal.id,
@@ -2166,6 +2197,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
     GenealogyRelative? item,
     double size, {
     String? animalId,
+    String? connectedAnimalId,
     bool connected = false,
     bool highlighted = false,
   }) {
@@ -2216,15 +2248,26 @@ class _AnimalTreeState extends State<_AnimalTree> {
         },
       );
     }
+    final sharedManual =
+        item.isManual &&
+        !_animal.isHistorical &&
+        (connected ||
+            item.readOnly ||
+            item.treeAnimalId != null && item.treeAnimalId != _animal.id);
     if (item.profilePictureUrl == null &&
+        !sharedManual &&
         (item.photoRevision == null || connected)) {
       return fallback;
     }
     final photoKey =
-        '${item.treeAnimalId ?? animalId ?? _animal.id}/${item.id}/${item.photoRevision}';
+        '${connectedAnimalId ?? item.treeAnimalId ?? animalId ?? _animal.id}/${item.familyBranchId}/${item.id}/${item.photoRevision}';
     return FutureBuilder<String?>(
       future: item.profilePictureUrl == null
-          ? _signedPicture(_photos, photoKey, () => _photo(item, animalId))
+          ? _signedPicture(
+              _photos,
+              photoKey,
+              () => _photo(item, animalId, connectedAnimalId),
+            )
           : null,
       builder: (context, snapshot) => _networkPicture(
         item,
@@ -2532,8 +2575,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
               : '(${_birthDate(date)})\nConfirmación pendiente';
         }
         if (date != null) return '(${_birthDate(date)})';
-        final age = _approximateAge(item, profile);
-        return age == null ? null : '($age aprox.)';
+        return null;
       }
 
       final caption = captionFor(null);
@@ -2597,6 +2639,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
                     isRoot ? null : item,
                     diameter,
                     animalId: registeredChild?.relativeAnimalId,
+                    connectedAnimalId: connected
+                        ? anchor?.relativeAnimalId
+                        : null,
                     connected: connected,
                     highlighted: highlighted,
                   ),
