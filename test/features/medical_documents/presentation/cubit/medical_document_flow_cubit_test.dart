@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:animal_record/core/network/api_exception.dart';
+import 'package:animal_record/features/medical_documents/data/models/medical_document_model.dart';
 import 'package:animal_record/features/medical_documents/data/datasources/pending_medical_document_local_datasource.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_document_entity.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_field_catalog.dart';
@@ -24,6 +25,67 @@ void main() {
     mimeType: 'application/pdf',
     type: SharedFileType.pdf,
     size: 2048,
+  );
+
+  test(
+    'confirms the civil date and only schedules the assigned vaccine',
+    () async {
+      final repository = _FakeMedicalDocumentsRepository(
+        analyzeResponse: _document(MedicalDocumentStatus.analyzing),
+        getResponses: [_mismatchedVaccinationDocument()],
+        reviewResponse: _document(MedicalDocumentStatus.accepted, version: 2),
+      );
+      final cubit = _buildCubit(repository, _MemoryPendingDataSource());
+      addTearDown(cubit.close);
+      await cubit.startAnalysis(
+        file: file,
+        animalIds: const [animal1Id, animal2Id],
+        requestedCategory: MedicalDocumentCategory.clinicalHistory,
+      );
+      cubit.selectFinalCategory(MedicalDocumentCategory.vaccinationCard);
+      cubit.updateAssignment(animal2Id, const []);
+      final extraction = cubit.state.draftExtraction!;
+      cubit.updateDraft(
+        extraction.copyWith(
+          vaccinations: [
+            extraction.vaccinations.single.copyWith(
+              fields: {
+                ...extraction.vaccinations.single.fields,
+                'nextDoseDate': '2027-05-01',
+                'próxima dosis': '1 de mayo de 2027',
+              },
+            ),
+          ],
+        ),
+      );
+      await cubit.accept(
+        vaccinationDrafts: {
+          'vaccination-1': (
+            date: DateTime(2027, 3, 10),
+            daysBefore: [7, 1, 0],
+            enabled: false,
+          ),
+        },
+      );
+
+      final request = repository.lastReviewRequest!;
+      final vaccination = request.validatedExtraction!.vaccinations.single;
+      expect(vaccination.fields['nextDoseDate'], '2027-03-10');
+      expect(vaccination.fields['próxima dosis'], '2027-03-10');
+      expect(
+        MedicalDocumentModel.reviewRequestToJson(
+          request,
+        )['vaccinationReminders'],
+        [
+          {
+            'animalId': animal1Id,
+            'vaccinationId': 'vaccination-1',
+            'daysBefore': [7, 1, 0],
+            'enabled': false,
+          },
+        ],
+      );
+    },
   );
 
   test(
@@ -851,6 +913,14 @@ MedicalDocumentEntity _mismatchedDocument({
 }
 
 class _FakeMedicalDocumentsRepository implements MedicalDocumentsRepository {
+  @override
+  Future<MedicalDocumentEntity> setVaccinationReminderEnabled(
+    String documentId,
+    String vaccinationId, {
+    required int documentVersion,
+    required bool enabled,
+  }) => throw UnimplementedError();
+
   @override
   void invalidateAnimals(Iterable<String> animalIds) {}
 

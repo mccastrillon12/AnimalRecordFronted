@@ -3,6 +3,9 @@ import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/core/widgets/feedback/process_cancellation_dialog.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_document_entity.dart';
+import 'package:animal_record/features/medical_documents/domain/entities/medical_document_requests.dart';
+import 'package:animal_record/features/medical_documents/presentation/mappers/vaccination_group_mapper.dart';
+import 'package:animal_record/features/medical_documents/presentation/widgets/vaccination_reminder_fields.dart';
 import 'package:animal_record/features/medical_documents/domain/usecases/medical_document_usecases.dart';
 import 'package:animal_record/features/medical_documents/presentation/cubit/medical_document_flow_cubit.dart';
 import 'package:animal_record/features/medical_documents/presentation/cubit/medical_document_flow_state.dart';
@@ -37,6 +40,7 @@ class _MedicalDocumentReviewScreenState
   MedicalDocumentExtractionEntity? _analysisExtraction;
   MedicalDocumentCategory? _analysisFinalCategory;
   Future<SharedFileAnalysisEntity>? _analysisFuture;
+  final _reminderEdits = <String, VaccinationReminderDraft>{};
 
   @override
   void initState() {
@@ -96,16 +100,47 @@ class _MedicalDocumentReviewScreenState
               }
               final isRejecting =
                   state.phase == MedicalDocumentFlowPhase.rejecting;
+              final isSubmitting =
+                  state.phase == MedicalDocumentFlowPhase.submitting;
+              final vaccinations =
+                  !state.isReplacement &&
+                      state.selectedFinalCategory ==
+                          MedicalDocumentCategory.vaccinationCard
+                  ? extraction.vaccinations
+                  : const <MedicalDocumentItemEntity>[];
+              final drafts = {
+                for (final vaccination in vaccinations)
+                  vaccination.id:
+                      _reminderEdits[vaccination.id] ??
+                      (
+                        date: suggestedVaccinationNextDose(vaccination),
+                        daysBefore: const <int>[],
+                        enabled: true,
+                      ),
+              };
               return Stack(
                 children: [
                   IgnorePointer(
                     ignoring: isRejecting,
                     child: SharedFileAnalysisReviewScreen(
                       analysis: analysis,
-                      isSubmitting:
-                          state.phase == MedicalDocumentFlowPhase.submitting,
-                      onSubmit: () =>
-                          context.read<MedicalDocumentFlowCubit>().accept(),
+                      isSubmitting: isSubmitting,
+                      onSubmit: () => context
+                          .read<MedicalDocumentFlowCubit>()
+                          .accept(vaccinationDrafts: drafts),
+                      documentFooter: vaccinations.isEmpty
+                          ? null
+                          : Column(
+                              children: [
+                                for (final vaccination in vaccinations)
+                                  _reminderFields(
+                                    vaccination,
+                                    drafts[vaccination.id]!,
+                                    showName: vaccinations.length > 1,
+                                    editable: !isSubmitting && !isRejecting,
+                                  ),
+                              ],
+                            ),
                       onDoNotUpload: _showRejectionDialog,
                       onViewOriginalText: (text) =>
                           _showOriginal(_reviewCloseIconKey, searchText: text),
@@ -131,6 +166,47 @@ class _MedicalDocumentReviewScreenState
           );
         },
       ),
+    );
+  }
+
+  Widget _reminderFields(
+    MedicalDocumentItemEntity vaccination,
+    VaccinationReminderDraft draft, {
+    required bool showName,
+    required bool editable,
+  }) {
+    void update(VaccinationReminderDraft value) {
+      setState(() => _reminderEdits[vaccination.id] = value);
+    }
+
+    return VaccinationReminderFields(
+      key: ValueKey(vaccination.id),
+      vaccineName: showName ? vaccinationDisplayName(vaccination.name) : null,
+      showDate: true,
+      date: draft.date,
+      enabled: draft.enabled,
+      daysBefore: draft.daysBefore,
+      onDateChanged: editable
+          ? (date) => update((
+              date: date,
+              daysBefore: draft.daysBefore,
+              enabled: draft.enabled,
+            ))
+          : null,
+      onEnabledChanged: editable
+          ? (enabled) => update((
+              date: draft.date,
+              daysBefore: draft.daysBefore,
+              enabled: enabled,
+            ))
+          : null,
+      onDaysChanged: editable
+          ? (days) => update((
+              date: draft.date,
+              daysBefore: days,
+              enabled: draft.enabled,
+            ))
+          : null,
     );
   }
 

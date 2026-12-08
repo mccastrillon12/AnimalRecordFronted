@@ -11,6 +11,67 @@ String vaccinationDisplayName(String value) {
   return '${normalized[0].toUpperCase()}${normalized.substring(1)}';
 }
 
+DateTime? suggestedVaccinationNextDose(MedicalDocumentItemEntity vaccination) {
+  final raw = _valueText(vaccination.fields['nextDoseDate']);
+  final value = raw.isNotEmpty
+      ? raw
+      : _fieldEntry(vaccination.fields, _nextDoseDateKeys).value;
+  final iso = RegExp(r'^(\d{4})-(\d{2})-(\d{2})(?:$|T)').firstMatch(value);
+  if (iso != null) {
+    return _validVaccinationDate(
+      int.parse(iso[1]!),
+      int.parse(iso[2]!),
+      int.parse(iso[3]!),
+    );
+  }
+  final numeric = RegExp(
+    r'^(\d{1,2})[/-](\d{1,2})[/-](\d{2}|\d{4})$',
+  ).firstMatch(value);
+  if (numeric != null) {
+    final first = int.parse(numeric[1]!);
+    final second = int.parse(numeric[2]!);
+    if (first <= 12 && second <= 12 && first != second) return null;
+    return _validVaccinationDate(
+      _fourDigitYear(numeric[3]!),
+      first > 12 ? second : first,
+      first > 12 ? first : second,
+    );
+  }
+  final spanish = RegExp(
+    r'^([a-z]+)\s+(\d{1,2}),?\s+(\d{4})$',
+  ).firstMatch(_normalize(value));
+  final month = _spanishMonths[spanish?[1]];
+  if (month != null) {
+    return _validVaccinationDate(
+      int.parse(spanish![3]!),
+      month,
+      int.parse(spanish[2]!),
+    );
+  }
+  return _parseFlexibleDate(value);
+}
+
+MedicalDocumentItemEntity confirmVaccinationNextDose(
+  MedicalDocumentItemEntity vaccination,
+  DateTime? date,
+) {
+  final fields = {...vaccination.fields};
+  final civilDate = date == null
+      ? null
+      : '${date.year.toString().padLeft(4, '0')}-'
+            '${date.month.toString().padLeft(2, '0')}-'
+            '${date.day.toString().padLeft(2, '0')}';
+  final dateKeys = fields.keys
+      .where((key) => _nextDoseDateKeys.contains(_normalizeKey(key)))
+      .toList();
+  if (dateKeys.isEmpty && civilDate == null) return vaccination;
+  for (final key in dateKeys) {
+    fields[key] = civilDate;
+  }
+  fields['nextDoseDate'] = civilDate;
+  return vaccination.copyWith(fields: fields);
+}
+
 class VaccinationApplicationViewData extends Equatable {
   final MedicalDocumentEntity document;
   final MedicalDocumentItemEntity vaccination;
@@ -75,6 +136,7 @@ class VaccinationGroupViewData extends Equatable {
 class VaccinationDoseViewData extends Equatable {
   final String title;
   final MedicalDocumentEntity document;
+  final String vaccinationId;
   final String applicationDate;
   final String nextDoseDate;
   final String nextDoseDateLabel;
@@ -86,6 +148,7 @@ class VaccinationDoseViewData extends Equatable {
   const VaccinationDoseViewData({
     required this.title,
     required this.document,
+    this.vaccinationId = '',
     required this.applicationDate,
     required this.nextDoseDate,
     required this.nextDoseDateLabel,
@@ -99,6 +162,7 @@ class VaccinationDoseViewData extends Equatable {
   List<Object?> get props => [
     title,
     document,
+    vaccinationId,
     applicationDate,
     nextDoseDate,
     nextDoseDateLabel,
@@ -134,6 +198,7 @@ VaccinationDetailViewData vaccinationDetailViewData(
       VaccinationDoseViewData(
         title: 'Dosis ${index + 1}',
         document: application.document,
+        vaccinationId: application.vaccination.id,
         applicationDate: application.applicationDate,
         nextDoseDate: application.nextDoseDate,
         nextDoseDateLabel: application.nextDoseDateLabel,
@@ -434,7 +499,12 @@ List<VaccinationGroupViewData> groupVaccinations(
         vaccination.fields,
         _applicationDateKeys,
       );
-      final nextDoseDate = _fieldEntry(vaccination.fields, _nextDoseDateKeys);
+      final nextDoseDate = vaccination.fields.containsKey('nextDoseDate')
+          ? (
+              key: 'nextDoseDate',
+              value: _valueText(vaccination.fields['nextDoseDate']),
+            )
+          : _fieldEntry(vaccination.fields, _nextDoseDateKeys);
       final parsedApplicationDate = _parseFlexibleDate(applicationDate.value);
       final documentDate =
           document.updatedAt ??

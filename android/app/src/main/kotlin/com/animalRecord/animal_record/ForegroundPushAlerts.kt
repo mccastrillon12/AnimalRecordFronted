@@ -15,10 +15,13 @@ import io.flutter.plugin.common.MethodChannel
 internal class ForegroundPushAlerts(private val activity: MainActivity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "com.animalrecord/push_alerts")
     private val genealogyType = "ANIMAL_GENEALOGY_REQUEST_RECEIVED"
-    private fun routingFields(type: String?) = listOf(
-        "schemaVersion", "type", "notificationId",
-        if (type == genealogyType) "genealogyRequestId" else "transferId",
-    )
+    private val vaccinationType = "ANIMAL_VACCINATION_REMINDER"
+    private fun routingFields(type: String?) =
+        listOf("schemaVersion", "type", "notificationId") + when (type) {
+            genealogyType -> listOf("genealogyRequestId")
+            vaccinationType -> listOf("animalId", "documentId", "vaccinationId")
+            else -> listOf("transferId")
+        }
     private val openAction = "com.animalrecord.OPEN_FOREGROUND_PUSH"
     private var pendingOpen: Map<String, String>? = null
 
@@ -68,10 +71,10 @@ internal class ForegroundPushAlerts(private val activity: MainActivity, messenge
             routingFields(type).forEach { key -> putExtra(key, data[key]) }
         }
         val tap = PendingIntent.getActivity(activity, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val channelId = if (type == genealogyType) {
-            R.string.animal_genealogy_channel_id
-        } else {
-            R.string.animal_transfers_channel_id
+        val channelId = when (type) {
+            genealogyType -> R.string.animal_genealogy_channel_id
+            vaccinationType -> R.string.animal_vaccination_channel_id
+            else -> R.string.animal_transfers_channel_id
         }
         val notification = NotificationCompat.Builder(activity, activity.getString(channelId))
             .setSmallIcon(R.drawable.ic_push_notification)

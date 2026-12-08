@@ -16,6 +16,7 @@ class CustomDateField extends StatefulWidget {
   final bool enabled;
   final bool showAge;
   final TextStyle? valueStyle;
+  final DateTime? lastDate;
 
   const CustomDateField({
     super.key,
@@ -26,6 +27,7 @@ class CustomDateField extends StatefulWidget {
     this.enabled = true,
     this.showAge = false,
     this.valueStyle,
+    this.lastDate,
   });
 
   @override
@@ -112,7 +114,12 @@ class _CustomDateFieldState extends State<CustomDateField>
     _dialogOpen = true;
 
     final now = DateTime.now();
-    DateTime tempDate = widget.value ?? now;
+    final lastDate = widget.lastDate ?? now;
+    final firstDate = DateTime(1990);
+    final value = widget.value ?? now;
+    DateTime tempDate = value.isBefore(firstDate)
+        ? firstDate
+        : (value.isAfter(lastDate) ? lastDate : value);
 
     final picked = await showDialog<DateTime>(
       context: context,
@@ -199,8 +206,8 @@ class _CustomDateFieldState extends State<CustomDateField>
                             // Calendar body
                             CalendarDatePicker(
                               initialDate: tempDate,
-                              firstDate: DateTime(1990),
-                              lastDate: now,
+                              firstDate: firstDate,
+                              lastDate: lastDate,
                               onDateChanged: (DateTime date) {
                                 setState(() {
                                   tempDate = date;

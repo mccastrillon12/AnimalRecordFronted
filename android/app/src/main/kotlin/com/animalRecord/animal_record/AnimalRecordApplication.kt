@@ -19,8 +19,13 @@ class AnimalRecordApplication : Application() {
                 getString(R.string.animal_genealogy_channel_name),
                 NotificationManager.IMPORTANCE_HIGH,
             )
+            val vaccination = NotificationChannel(
+                getString(R.string.animal_vaccination_channel_id),
+                getString(R.string.animal_vaccination_channel_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            )
             getSystemService(NotificationManager::class.java)
-                .createNotificationChannels(listOf(transfers, genealogy))
+                .createNotificationChannels(listOf(transfers, genealogy, vaccination))
         }
     }
 }

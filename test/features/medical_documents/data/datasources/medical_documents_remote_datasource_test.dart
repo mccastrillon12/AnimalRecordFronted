@@ -89,6 +89,58 @@ void main() {
     },
   );
 
+  test(
+    'patches only the version and enabled state of the saved reminder',
+    () async {
+      const path =
+          '/medical-documents/document-1/vaccination-reminders/vaccination-1';
+      const body = {'documentVersion': 2, 'enabled': false};
+      when(
+        () => apiClient.patch<Map<String, dynamic>>(path, data: body),
+      ).thenAnswer(
+        (_) async => Response(
+          requestOptions: RequestOptions(path: path),
+          statusCode: 200,
+          data: {
+            ..._response(status: 'ACCEPTED'),
+            'version': 3,
+            'vaccinationReminders': [
+              {
+                'animalId': 'animal-1',
+                'vaccinationId': 'vaccination-1',
+                'nextDoseDate': '2027-03-10',
+                'daysBefore': [7, 0],
+                'enabled': false,
+              },
+            ],
+          },
+        ),
+      );
+
+      final updated = await dataSource.setVaccinationReminderEnabled(
+        'document-1',
+        'vaccination-1',
+        documentVersion: 2,
+        enabled: false,
+      );
+
+      expect(updated.version, 3);
+      expect(
+        updated.vaccinationReminders.single,
+        const VaccinationReminder(
+          animalId: 'animal-1',
+          vaccinationId: 'vaccination-1',
+          nextDoseDate: '2027-03-10',
+          daysBefore: [7, 0],
+          enabled: false,
+        ),
+      );
+      verify(
+        () => apiClient.patch<Map<String, dynamic>>(path, data: body),
+      ).called(1);
+    },
+  );
+
   test('logs every complete polling response after analysis', () async {
     when(() => apiClient.get<Map<String, dynamic>>(any())).thenAnswer(
       (_) async => Response<Map<String, dynamic>>(

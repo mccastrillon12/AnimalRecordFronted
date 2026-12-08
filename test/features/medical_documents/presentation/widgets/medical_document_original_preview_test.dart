@@ -272,6 +272,14 @@ class _RecordingFileSaver implements MedicalDocumentFileSaver {
 
 class _DownloadOnlyRepository implements MedicalDocumentsRepository {
   @override
+  Future<MedicalDocumentEntity> setVaccinationReminderEnabled(
+    String documentId,
+    String vaccinationId, {
+    required int documentVersion,
+    required bool enabled,
+  }) => throw UnimplementedError();
+
+  @override
   void invalidateAnimals(Iterable<String> animalIds) {}
 
   @override

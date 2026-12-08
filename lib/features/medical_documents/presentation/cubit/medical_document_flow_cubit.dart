@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../mappers/vaccination_group_mapper.dart';
+
 import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/features/medical_documents/domain/repositories/pending_medical_document_store.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_document_entity.dart';
@@ -556,14 +558,17 @@ class MedicalDocumentFlowCubit extends Cubit<MedicalDocumentFlowState> {
     );
   }
 
-  Future<void> accept() async {
+  Future<void> accept({
+    Map<String, VaccinationReminderDraft> vaccinationDrafts = const {},
+  }) async {
+    if (state.phase == MedicalDocumentFlowPhase.submitting) return;
     if (state.isReplacement) {
       await _acceptReplacement();
       return;
     }
     final document = state.remoteDocument;
     final category = state.selectedFinalCategory;
-    final extraction = state.draftExtraction;
+    var extraction = state.draftExtraction;
     if (document == null || category == null || extraction == null) return;
     emit(
       state.copyWith(
@@ -572,10 +577,47 @@ class MedicalDocumentFlowCubit extends Cubit<MedicalDocumentFlowState> {
       ),
     );
     try {
+      final reminders = <VaccinationReminder>[];
+      if (category == MedicalDocumentCategory.vaccinationCard &&
+          vaccinationDrafts.isNotEmpty) {
+        final vaccinations = [
+          for (final vaccination in extraction.vaccinations)
+            if (vaccinationDrafts[vaccination.id] case final draft?)
+              confirmVaccinationNextDose(vaccination, draft.date)
+            else
+              vaccination,
+        ];
+        for (final vaccination in vaccinations) {
+          final draft = vaccinationDrafts[vaccination.id];
+          final date = vaccination.fields['nextDoseDate'];
+          if (date is! String || draft == null || draft.daysBefore.isEmpty) {
+            continue;
+          }
+          for (final animalId in document.animalIds.toSet()) {
+            if (state.assignmentsByAnimalId[animalId]?.contains(
+                  vaccination.id,
+                ) !=
+                true) {
+              continue;
+            }
+            reminders.add(
+              VaccinationReminder(
+                animalId: animalId,
+                vaccinationId: vaccination.id,
+                nextDoseDate: date,
+                daysBefore: draft.daysBefore,
+                enabled: draft.enabled,
+              ),
+            );
+          }
+        }
+        extraction = extraction.copyWith(vaccinations: vaccinations);
+      }
       final request = ReviewMedicalDocumentRequest.accept(
         documentVersion: document.version,
         finalCategory: category,
         validatedExtraction: extraction,
+        vaccinationReminders: reminders,
         assignments: document.animalIds
             .map(
               (animalId) => MedicalDocumentAssignmentEntity(

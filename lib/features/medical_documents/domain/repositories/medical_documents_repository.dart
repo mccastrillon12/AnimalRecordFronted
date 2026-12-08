@@ -5,6 +5,13 @@ import 'package:animal_record/features/medical_documents/domain/entities/medical
 import 'package:animal_record/features/medical_documents/domain/entities/medical_field_catalog.dart';
 
 abstract interface class MedicalDocumentsRepository {
+  Future<MedicalDocumentEntity> setVaccinationReminderEnabled(
+    String documentId,
+    String vaccinationId, {
+    required int documentVersion,
+    required bool enabled,
+  });
+
   Future<MedicalFieldCatalog> getFieldCatalog({
     required MedicalDocumentCategory category,
     String locale = 'es-CO',

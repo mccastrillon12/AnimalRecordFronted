@@ -95,6 +95,25 @@ class MedicalDocumentsRepositoryImpl implements MedicalDocumentsRepository {
       remoteDataSource.getById(documentId);
 
   @override
+  Future<MedicalDocumentEntity> setVaccinationReminderEnabled(
+    String documentId,
+    String vaccinationId, {
+    required int documentVersion,
+    required bool enabled,
+  }) async {
+    final document = await remoteDataSource.setVaccinationReminderEnabled(
+      documentId,
+      vaccinationId,
+      documentVersion: documentVersion,
+      enabled: enabled,
+    );
+    for (final animalId in document.animalIds) {
+      _invalidateAnimal(animalId);
+    }
+    return document;
+  }
+
+  @override
   Future<List<MedicalDocumentEntity>> getRelatedDocuments(String documentId) =>
       remoteDataSource.getRelatedDocuments(documentId);
 
