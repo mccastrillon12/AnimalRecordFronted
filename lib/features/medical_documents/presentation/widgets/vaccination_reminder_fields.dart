@@ -1,6 +1,6 @@
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
-import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_multi_search_dropdown.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:flutter/material.dart';
@@ -40,36 +40,21 @@ class VaccinationReminderFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: AppSpacing.xl),
         const Divider(height: 1, color: AppColors.greyDelineante),
-        const SizedBox(height: AppSpacing.m),
-        MergeSemantics(
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  vaccineName == null
-                      ? 'Recordar próxima dosis'
-                      : 'Recordar próxima dosis de $vaccineName',
-                  style: AppTypography.body4.copyWith(
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              Switch(
-                value: enabled,
-                onChanged: onEnabledChanged,
-                activeThumbColor: AppColors.white,
-                activeTrackColor: AppColors.primaryFrances,
-              ),
-            ],
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.l),
+          child: LabeledToggle(
+            label: vaccineName == null
+                ? 'Recordar próxima dosis'
+                : 'Recordar próxima dosis de $vaccineName',
+            value: enabled,
+            onChanged: onEnabledChanged,
+            trailing: true,
           ),
         ),
         if (enabled && showDate) ...[
-          const SizedBox(height: AppSpacing.l),
           CustomDateField(
             label: 'Fecha',
-            hint: 'Seleccionar fecha',
             value: date,
             lastDate: DateTime(
               date != null && date!.year > lastYear ? date!.year : lastYear,
@@ -79,9 +64,9 @@ class VaccinationReminderFields extends StatelessWidget {
             onChanged: onDateChanged,
             enabled: onDateChanged != null,
           ),
-        ],
-        if (enabled) ...[
           const SizedBox(height: AppSpacing.l),
+        ],
+        if (enabled)
           AppMultiSearchDropdown<int>(
             label: 'Notificar recordatorio',
             labelTooltip: 'Elige cuándo recibir el aviso de la próxima dosis.',
@@ -95,7 +80,6 @@ class VaccinationReminderFields extends StatelessWidget {
             onChanged: onDaysChanged ?? (_) {},
             enabled: onDaysChanged != null,
           ),
-        ],
       ],
     );
   }

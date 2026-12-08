@@ -10,6 +10,7 @@ import 'package:animal_record/features/home/presentation/pages/animal_vaccinatio
 import 'package:animal_record/features/home/presentation/pages/vaccination_group_detail_screen.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_multi_search_dropdown.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
+import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_document_entity.dart';
 import 'package:animal_record/features/medical_documents/domain/repositories/medical_documents_repository.dart';
 import 'package:animal_record/features/medical_documents/domain/usecases/medical_document_usecases.dart';
@@ -71,11 +72,11 @@ void main() {
     final intervals = find.byType(AppMultiSearchDropdown<int>);
     expect(tester.widget<CustomDateField>(dateField).value, date);
     expect(intervals, findsOneWidget);
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(LabeledToggle));
     await tester.pumpAndSettle();
     expect(dateField, findsNothing);
     expect(intervals, findsNothing);
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(LabeledToggle));
     await tester.pumpAndSettle();
     expect(tester.widget<CustomDateField>(dateField).value, date);
     expect(
@@ -171,9 +172,9 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        final toggle = find.byType(Switch);
+        final toggle = find.byType(LabeledToggle);
         await tester.ensureVisible(toggle);
-        expect(tester.widget<Switch>(toggle).value, isTrue);
+        expect(tester.widget<LabeledToggle>(toggle).value, isTrue);
         expect(find.byType(CustomDateField), findsNothing);
         expect(find.text('10/03/2027'), findsOneWidget);
         final dropdown = tester.widget<AppMultiSearchDropdown<int>>(
@@ -188,7 +189,7 @@ void main() {
 
         await tester.tap(toggle);
         await tester.pumpAndSettle();
-        expect(tester.widget<Switch>(toggle).value, isFalse);
+        expect(tester.widget<LabeledToggle>(toggle).value, isFalse);
         expect(find.byType(AppMultiSearchDropdown<int>), findsNothing);
         expect(find.text('10/03/2027'), findsOneWidget);
 
@@ -207,12 +208,12 @@ void main() {
         expect(toggle, findsNothing);
         reopenedDocument.complete(document(false, 3));
         await tester.pumpAndSettle();
-        expect(tester.widget<Switch>(toggle).value, isFalse);
+        expect(tester.widget<LabeledToggle>(toggle).value, isFalse);
 
         await tester.ensureVisible(toggle);
         await tester.tap(toggle);
         await tester.pumpAndSettle();
-        expect(tester.widget<Switch>(toggle).value, isTrue);
+        expect(tester.widget<LabeledToggle>(toggle).value, isTrue);
         expect(
           tester
               .widget<AppMultiSearchDropdown<int>>(
