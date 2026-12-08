@@ -10,6 +10,7 @@ class AnimalFamilyIconBox extends StatelessWidget {
   final Key? boxKey;
   final double size;
   final double iconSize;
+  final Color iconColor;
 
   const AnimalFamilyIconBox({
     super.key,
@@ -19,6 +20,7 @@ class AnimalFamilyIconBox extends StatelessWidget {
     this.boxKey,
     this.size = 200,
     this.iconSize = 80,
+    this.iconColor = AppColors.greyBordes,
   });
 
   @override
@@ -34,10 +36,7 @@ class AnimalFamilyIconBox extends StatelessWidget {
           animalPictureIcon(family: family, species: species, code: code),
           width: iconSize,
           height: iconSize,
-          colorFilter: const ColorFilter.mode(
-            AppColors.greyBordes,
-            BlendMode.srcIn,
-          ),
+          colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
         ),
       ),
     );

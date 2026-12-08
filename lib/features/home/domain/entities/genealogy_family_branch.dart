@@ -308,6 +308,7 @@ projectGenealogyBranches(
                 shownPartner,
                 tree,
                 branchId: branch.id,
+                relationship: GenealogyRelationship.partner,
                 readOnly: pending && outgoingPartner == null,
               ),
         previousPartner: false,

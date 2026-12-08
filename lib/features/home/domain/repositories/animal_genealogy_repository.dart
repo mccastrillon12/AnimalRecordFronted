@@ -218,6 +218,7 @@ class PersistentGenealogyBranch {
   final List<GenealogyRelative> children;
   final bool partnershipEnded;
   final String? confirmedPartnerRequestId;
+  final String? partnerInitiatorAnimalId;
   final String revision;
 
   const PersistentGenealogyBranch({
@@ -231,6 +232,7 @@ class PersistentGenealogyBranch {
     required this.revision,
     this.partnershipEnded = false,
     this.confirmedPartnerRequestId,
+    this.partnerInitiatorAnimalId,
   });
 }
 

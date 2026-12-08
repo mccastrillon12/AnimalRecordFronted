@@ -480,6 +480,9 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
             ),
       partnershipEnded: item['partnershipEnded'] == true,
       confirmedPartnerRequestId: item['confirmedPartnerRequestId'] as String?,
+      partnerInitiatorAnimalId:
+          (item['partnerInitiatorAnimalId'] ?? partner?['initiatorAnimalId'])
+              as String?,
       children: (item['children'] as List)
           .cast<Map<String, dynamic>>()
           .map(
