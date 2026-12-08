@@ -3,7 +3,7 @@ import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
-import 'package:animal_record/core/widgets/feedback/app_loading_indicator.dart';
+import 'package:animal_record/core/widgets/feedback/app_loading_overlay.dart';
 import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
 import 'package:animal_record/core/widgets/inputs/reminder_days_field.dart';
 import 'package:animal_record/core/widgets/layout/base_modal_card.dart';
@@ -34,10 +34,17 @@ class AgendaEventDetail extends StatefulWidget {
 }
 
 class _AgendaEventDetailState extends State<AgendaEventDetail> {
+  final _deleteLoading = AppLoadingOverlay();
   late AgendaEvent _event = widget.event;
   bool _working = false;
   bool _notesExpanded = false;
   String? _error;
+
+  @override
+  void dispose() {
+    _deleteLoading.hide();
+    super.dispose();
+  }
 
   Future<void> _edit() async {
     final event = await widget.edit(_event);
@@ -75,6 +82,7 @@ class _AgendaEventDetailState extends State<AgendaEventDetail> {
       _working = true;
       _error = null;
     });
+    _deleteLoading.show(context);
     try {
       try {
         await widget.repository.delete(_event.id, _event.version);
@@ -95,6 +103,7 @@ class _AgendaEventDetailState extends State<AgendaEventDetail> {
     } catch (_) {
       _showDeleteError();
     } finally {
+      _deleteLoading.hide();
       if (mounted) setState(() => _working = false);
     }
   }
@@ -202,22 +211,22 @@ class _AgendaEventDetailState extends State<AgendaEventDetail> {
                   ),
                 ),
             ],
-            if (draft.reminderEnabled) ...[
-              _sectionLabel('Recordatorio'),
-              Text(
-                draft.daysBefore.map(ReminderDaysField.formatDay).join(' · '),
-                style: AppTypography.body4,
-              ),
-            ],
-            if (draft.notes.isNotEmpty) ...[
-              _sectionLabel('Notas'),
-              _buildNotes(draft.notes),
-            ],
-            if (_working)
-              const Padding(
-                padding: EdgeInsets.only(top: AppSpacing.m),
-                child: Center(child: AppLoadingIndicator()),
-              ),
+            _sectionLabel('Recordatorio'),
+            Text(
+              !draft.reminderEnabled
+                  ? 'Desactivado'
+                  : draft.daysBefore.isEmpty
+                  ? 'Activado'
+                  : draft.daysBefore
+                        .map(ReminderDaysField.formatDay)
+                        .join(' · '),
+              style: AppTypography.body4,
+            ),
+            _sectionLabel('Notas'),
+            if (draft.notes.isNotEmpty)
+              _buildNotes(draft.notes)
+            else
+              Text('Sin notas', style: AppTypography.body4),
             if (_error != null) ...[
               const SizedBox(height: AppSpacing.l),
               Text(
@@ -292,13 +301,17 @@ class _AgendaEventDetailState extends State<AgendaEventDetail> {
     onPressed: onPressed,
     style: IconButton.styleFrom(
       backgroundColor: background,
+      disabledBackgroundColor: AppColors.greyIconosBackground,
       minimumSize: const Size.square(48),
     ),
     icon: SvgPicture.asset(
       asset,
       width: AppSpacing.iconSizeSmall,
       height: AppSpacing.iconSizeSmall,
-      colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      colorFilter: ColorFilter.mode(
+        onPressed == null ? AppColors.greyBordes : color,
+        BlendMode.srcIn,
+      ),
     ),
   );
 }

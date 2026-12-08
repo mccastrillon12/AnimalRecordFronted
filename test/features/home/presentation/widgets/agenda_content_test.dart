@@ -12,50 +12,264 @@ import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
 import 'package:animal_record/core/widgets/layout/base_modal_card.dart';
 import 'package:animal_record/features/home/domain/entities/agenda_event.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
+import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/agenda_repository.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/pages/agenda_event_form.dart';
 import 'package:animal_record/features/home/presentation/widgets/agenda_content.dart';
 import 'package:animal_record/features/home/presentation/widgets/navigation_menu.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _TransferRepository extends Mock implements AnimalTransferRepository {}
 
 void main() {
   Future<void> openAgenda(
     WidgetTester tester,
-    _AgendaTestRepository repository,
-  ) async {
+    _AgendaTestRepository repository, {
+    TransferNotificationsCubit? notifications,
+  }) async {
     await tester.binding.setSurfaceSize(const Size(390, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     String? activeSection;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: StatefulBuilder(
-          builder: (context, setState) => Scaffold(
-            body: Column(
-              children: [
-                NavigationMenu(
-                  activeSection: activeSection,
-                  onSectionChanged: (section) {
-                    setState(() => activeSection = section);
-                  },
-                ),
-                if (activeSection == homeAgendaSection)
-                  Expanded(
-                    child: AgendaContent(
-                      initialDate: DateTime(2023, 2, 16),
-                      repository: repository,
-                    ),
+    final app = MaterialApp(
+      home: StatefulBuilder(
+        builder: (context, setState) => Scaffold(
+          body: Column(
+            children: [
+              NavigationMenu(
+                activeSection: activeSection,
+                onSectionChanged: (section) {
+                  setState(() => activeSection = section);
+                },
+              ),
+              if (activeSection == homeAgendaSection)
+                Expanded(
+                  child: AgendaContent(
+                    initialDate: DateTime(2023, 2, 16),
+                    repository: repository,
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       ),
     );
+    await tester.pumpWidget(
+      notifications == null
+          ? app
+          : BlocProvider.value(value: notifications, child: app),
+    );
     await tester.tap(find.text('Agenda'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('pulling down refreshes the visible range in an empty Agenda', (
+    tester,
+  ) async {
+    final repository = _AgendaTestRepository();
+    await openAgenda(tester, repository);
+    final visibleRange = repository.ranges.single;
+
+    await tester.drag(find.byType(RefreshIndicator), const Offset(0, 400));
+    await tester.pumpAndSettle();
+
+    expect(repository.ranges, [visibleRange, visibleRange]);
+  });
+
+  testWidgets('refreshes an open Agenda when a transfer is confirmed', (
+    tester,
+  ) async {
+    final transfers = _TransferRepository();
+    const pending = NotificationItem(
+      id: 'pending',
+      transferId: 'transfer',
+      type: NotificationItem.transferReceived,
+      title: '',
+      text: '',
+    );
+    const accepted = NotificationItem(
+      id: 'accepted',
+      transferId: 'transfer',
+      type: 'ANIMAL_TRANSFER_RECIPIENT_ACCEPTED',
+      title: '',
+      text: '',
+    );
+    var items = [pending];
+    when(
+      () => transfers.listNotifications(),
+    ).thenAnswer((_) async => TransferPage(items, null));
+    when(() => transfers.unreadNotificationCount()).thenAnswer((_) async => 1);
+    final notifications = TransferNotificationsCubit(transfers);
+    addTearDown(notifications.close);
+
+    final repository = _AgendaTestRepository();
+    await openAgenda(tester, repository, notifications: notifications);
+    final visibleRange = repository.ranges.single;
+
+    await notifications.refresh();
+    await tester.pumpAndSettle();
+    expect(repository.ranges, [visibleRange]);
+
+    for (final type in [
+      'ANIMAL_TRANSFER_RECIPIENT_REJECTED',
+      'ANIMAL_TRANSFER_CANCELLED',
+    ]) {
+      items = [
+        NotificationItem(
+          id: type,
+          transferId: 'transfer',
+          type: type,
+          title: '',
+          text: '',
+        ),
+        ...items,
+      ];
+      await notifications.refresh();
+      await tester.pumpAndSettle();
+      expect(repository.ranges, [visibleRange]);
+    }
+
+    items = [accepted, ...items];
+    await notifications.refresh();
+    await tester.pumpAndSettle();
+    await notifications.refresh();
+    await tester.pumpAndSettle();
+    expect(repository.ranges, [visibleRange, visibleRange]);
+  });
+
+  testWidgets('shows the recipient copy with notes and reminders', (
+    tester,
+  ) async {
+    final repository = _AgendaTestRepository();
+    await openAgenda(tester, repository);
+    await tester.tap(find.byTooltip('Expandir calendario'));
+    await tester.pumpAndSettle();
+    final visibleRange = repository.ranges.last;
+    final requestCount = repository.ranges.length;
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push<void>(
+        MaterialPageRoute(
+          builder: (_) => const Scaffold(body: Text('Traspaso')),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.ranges, hasLength(requestCount));
+
+    final start = DateTime.utc(2023, 2, 16);
+    final end = DateTime.utc(2023, 2, 17);
+    const animals = [(id: 'animal-1', name: 'Luna', code: 'AR00001')];
+    repository.detailAnimals = animals;
+    repository.events['recipient-copy'] = AgendaEvent(
+      id: 'recipient-copy',
+      version: 1,
+      animals: animals,
+      viewStart: start,
+      viewEnd: end,
+      draft: AgendaEventDraft(
+        name: 'Control veterinario',
+        notes: 'Llevar el historial clínico.',
+        allDay: true,
+        start: start,
+        end: end,
+        timeZone: agendaDefaultZone,
+        animalIds: const ['animal-1'],
+        reminderEnabled: true,
+        daysBefore: const [7, 1],
+      ),
+    );
+
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(repository.ranges.skip(requestCount), [visibleRange]);
+
+    final copy = find.text('Control veterinario');
+    expect(copy, findsOneWidget);
+    await tester.tap(find.byTooltip('Contraer calendario'));
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(repository.opened, ['recipient-copy']);
+    expect(find.textContaining('Luna'), findsOneWidget);
+    expect(find.text('Llevar el historial clínico.'), findsOneWidget);
+    expect(find.text('Una semana antes · Un día antes'), findsOneWidget);
+  });
+
+  testWidgets('shows notes and reminder sections when the copy has no values', (
+    tester,
+  ) async {
+    final repository = _AgendaTestRepository();
+    await repository.create(
+      AgendaEventDraft(
+        name: 'Cita vacunación',
+        notes: '',
+        allDay: true,
+        start: DateTime.utc(2023, 2, 16),
+        end: DateTime.utc(2023, 2, 17),
+        timeZone: agendaDefaultZone,
+        animalIds: const [],
+        reminderEnabled: false,
+        daysBefore: const [],
+      ),
+      'recipient-copy',
+    );
+    await openAgenda(tester, repository);
+    await tester.tap(find.text('Cita vacunación'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Notas'), findsOneWidget);
+    expect(find.text('Sin notas'), findsOneWidget);
+    expect(find.text('Recordatorio'), findsOneWidget);
+    expect(find.text('Desactivado'), findsOneWidget);
+
+    await tester.tapAt(const Offset(5, 100));
+    await tester.pumpAndSettle();
+    expect(find.byType(BaseModalCard), findsNothing);
+    expect(find.text('Cita vacunación'), findsOneWidget);
+  });
+
+  testWidgets('lists the entire displayed month in the compact calendar', (
+    tester,
+  ) async {
+    final repository = _AgendaTestRepository();
+    for (final date in [
+      DateTime.utc(2023, 2, 1),
+      DateTime.utc(2023, 2, 28),
+      DateTime.utc(2023, 3, 1),
+    ]) {
+      final title = 'Cita ${date.day}/${date.month}';
+      await repository.create(
+        AgendaEventDraft(
+          name: title,
+          notes: '',
+          allDay: true,
+          start: date,
+          end: DateTime.utc(date.year, date.month, date.day + 1),
+          timeZone: agendaDefaultZone,
+          animalIds: const [],
+          reminderEnabled: false,
+          daysBefore: const [],
+        ),
+        title,
+      );
+    }
+    await openAgenda(tester, repository);
+    expect(find.text('Cita 1/2'), findsOneWidget);
+    expect(find.text('Cita 28/2'), findsOneWidget);
+    expect(find.text('Cita 1/3'), findsNothing);
+
+    await tester.tap(find.bySemanticsLabel('Febrero 17, 2023'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cita 1/2'), findsOneWidget);
+    expect(find.text('Cita 28/2'), findsOneWidget);
+    expect(repository.ranges, hasLength(1));
+  });
 
   testWidgets('expands Agenda in place and finds a date by month and year', (
     tester,
@@ -63,8 +277,8 @@ void main() {
     final repository = _AgendaTestRepository();
     await openAgenda(tester, repository);
     expect(repository.ranges.single, (
-      from: DateTime.utc(2023, 2, 12),
-      to: DateTime.utc(2023, 2, 19),
+      from: DateTime.utc(2023, 2),
+      to: DateTime.utc(2023, 3),
     ));
 
     expect(find.text('Febrero 2023'), findsOneWidget);
@@ -77,7 +291,7 @@ void main() {
     repository.listReady = pendingList.future;
     await tester.drag(find.text('Febrero 2023'), const Offset(-150, 0));
     await tester.pump();
-    expect(find.byType(AppLoadingIndicator), findsNothing);
+    expect(find.byType(AppLoadingIndicator), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(AgendaContent),
@@ -87,11 +301,12 @@ void main() {
     );
     pendingList.complete();
     await tester.pumpAndSettle();
+    expect(find.byType(AppLoadingIndicator), findsNothing);
     expect(find.text('Marzo 2023'), findsOneWidget);
     expect(find.byTooltip('Mes siguiente'), findsNothing);
     expect(repository.ranges.last, (
-      from: DateTime.utc(2023, 3, 12),
-      to: DateTime.utc(2023, 3, 19),
+      from: DateTime.utc(2023, 3),
+      to: DateTime.utc(2023, 4),
     ));
     await tester.drag(
       find.bySemanticsLabel('Marzo 16, 2023'),
@@ -264,8 +479,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(BaseModalCard), findsNothing);
     expect(find.text('Control de otro día'), findsOneWidget);
-    expect(find.text('Control'), findsNothing);
-    expect(find.text('Cirugía'), findsNothing);
+    expect(find.text('Control'), findsOneWidget);
+    expect(find.text('Cirugía'), findsOneWidget);
     expect(repository.opened, ['1']);
 
     await tester.tap(find.bySemanticsLabel('Febrero 16, 2023, con eventos'));
@@ -273,7 +488,7 @@ void main() {
     final popup = find.byType(BaseModalCard);
     expect(popup, findsNothing);
     expect(find.text('Cirugía'), findsOneWidget);
-    expect(find.text('Control de otro día'), findsNothing);
+    expect(find.text('Control de otro día'), findsOneWidget);
     expect(repository.opened, ['1']);
 
     await tester.tap(find.text('Control'));
@@ -338,7 +553,17 @@ void main() {
     );
     expect(repository.events['1']?.version, 2);
 
-    await tester.tap(find.byTooltip('Eliminar'));
+    final deleteAction = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Eliminar',
+    );
+    final editButton = find.byWidgetPredicate(
+      (widget) => widget is IconButton && widget.tooltip == 'Editar',
+    );
+    final editBounds = tester.getRect(editButton);
+    final deleteBounds = tester.getRect(deleteAction);
+    final pendingDelete = Completer<void>();
+    repository.deleteReady = pendingDelete.future;
+    await tester.tap(deleteAction);
     await tester.pumpAndSettle();
     expect(find.text('¿Eliminar evento?'), findsOneWidget);
     expect(
@@ -353,7 +578,27 @@ void main() {
         matching: find.widgetWithText(ElevatedButton, 'Eliminar'),
       ),
     );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final deleteLoader = find.byType(AppLoadingIndicator);
+    expect(tester.getCenter(deleteLoader), const Offset(195, 350));
+    expect(tester.getRect(editButton), editBounds);
+    expect(tester.getRect(deleteAction), deleteBounds);
+    for (final action in [editButton, deleteAction]) {
+      final button = tester.widget<IconButton>(action);
+      expect(button.onPressed, isNull);
+      expect(
+        button.style?.backgroundColor?.resolve({WidgetState.disabled}),
+        AppColors.greyIconosBackground,
+      );
+    }
+    await tester.tapAt(const Offset(5, 100));
+    await tester.pump();
+    expect(popup, findsOneWidget);
+    expect(deleteLoader, findsOneWidget);
+    pendingDelete.complete();
     await tester.pumpAndSettle();
+    expect(deleteLoader, findsNothing);
     expect(repository.events.containsKey('1'), isFalse);
     expect(find.text('Control editado'), findsNothing);
     expect(find.text('Cirugía'), findsOneWidget);
@@ -553,6 +798,7 @@ class _AgendaTestRepository implements AgendaRepository {
   List<AgendaAnimal> detailAnimals = [];
   Future<void>? detailReady;
   Future<void>? listReady;
+  Future<void>? deleteReady;
 
   @override
   Future<List<AgendaEvent>> list(AgendaRange range) async {
@@ -600,5 +846,8 @@ class _AgendaTestRepository implements AgendaRepository {
   ) async => _store(id, version + 1, draft);
 
   @override
-  Future<void> delete(String id, int version) async => events.remove(id);
+  Future<void> delete(String id, int version) async {
+    await deleteReady;
+    events.remove(id);
+  }
 }

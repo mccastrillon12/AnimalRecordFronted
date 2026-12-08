@@ -151,9 +151,9 @@ class AgendaRepositoryImpl implements AgendaRepository {
             : AgendaDates.wallTime(start, zone),
         end: allDay ? AgendaDates.day(end) : AgendaDates.wallTime(end, zone),
         timeZone: zone,
-        animalIds: json.containsKey('animals')
-            ? [for (final animal in animals) animal.id]
-            : (json['animalIds'] as List? ?? const []).cast<String>(),
+        animalIds:
+            (json['animalIds'] as List?)?.cast<String>() ??
+            [for (final animal in animals) animal.id],
         reminderEnabled: reminder?['enabled'] == true,
         daysBefore: (reminder?['daysBefore'] as List? ?? const []).cast<int>(),
       ),

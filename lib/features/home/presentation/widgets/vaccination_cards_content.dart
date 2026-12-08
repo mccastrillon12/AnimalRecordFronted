@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/widgets/feedback/app_loading_indicator.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_state.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
@@ -55,12 +58,6 @@ class _VaccinationCardsContentState extends State<VaccinationCardsContent> {
   Widget build(BuildContext context) {
     return BlocBuilder<AnimalCubit, AnimalState>(
       builder: (context, state) {
-        if (state is AnimalsLoading) {
-          return const Center(
-            child: CircularProgressIndicator(color: AppColors.primaryFrances),
-          );
-        }
-
         final animals = _animalsFromState(
           state,
         ).where(_matchesSearch).where(_matchesFilters).toList(growable: false);
@@ -110,7 +107,9 @@ class _VaccinationCardsContentState extends State<VaccinationCardsContent> {
             ),
             const SizedBox(height: AppSpacing.m),
             Expanded(
-              child: grouped.isEmpty
+              child: state is AnimalsLoading
+                  ? const Center(child: AppLoadingIndicator())
+                  : grouped.isEmpty
                   ? Center(
                       child: Text(
                         'No se encontraron animales',
@@ -119,18 +118,32 @@ class _VaccinationCardsContentState extends State<VaccinationCardsContent> {
                         ),
                       ),
                     )
-                  : ListView(
-                      key: const Key('vaccination-cards-groups'),
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.l,
-                        0,
-                        AppSpacing.l,
-                        AppSpacing.xl,
+                  : MedicalFieldCatalogBuilder(
+                      category: MedicalDocumentCategory.vaccinationCard,
+                      builder: (_, catalog) => _VaccinationDocumentsLoader(
+                        animals: animals,
+                        createDocumentsCubit:
+                            widget.createDocumentsCubit ??
+                            () => di.sl<AnimalMedicalDocumentsCubit>(),
+                        builder: (documents) => ListView(
+                          key: const Key('vaccination-cards-groups'),
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.l,
+                            0,
+                            AppSpacing.l,
+                            AppSpacing.xl,
+                          ),
+                          children: [
+                            for (final entry in grouped.entries)
+                              _familySection(
+                                entry.key,
+                                entry.value,
+                                catalog,
+                                documents,
+                              ),
+                          ],
+                        ),
                       ),
-                      children: [
-                        for (final entry in grouped.entries)
-                          _familySection(entry.key, entry.value),
-                      ],
                     ),
             ),
           ],
@@ -139,7 +152,12 @@ class _VaccinationCardsContentState extends State<VaccinationCardsContent> {
     );
   }
 
-  Widget _familySection(String family, List<AnimalModel> animals) {
+  Widget _familySection(
+    String family,
+    List<AnimalModel> animals,
+    MedicalFieldCatalog catalog,
+    Map<String, AnimalMedicalDocumentsCubit> documents,
+  ) {
     final collapsed = _collapsedFamilies.contains(family);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,12 +196,13 @@ class _VaccinationCardsContentState extends State<VaccinationCardsContent> {
         ),
         if (!collapsed)
           for (final animal in animals)
-            _AnimalVaccinationSummary(
+            BlocProvider.value(
               key: ValueKey('vaccination-summary-${animal.id}'),
-              animal: animal,
-              createDocumentsCubit:
-                  widget.createDocumentsCubit ??
-                  () => di.sl<AnimalMedicalDocumentsCubit>(),
+              value: documents[animal.id]!,
+              child: _AnimalVaccinationSummaryContent(
+                animal: animal,
+                catalog: catalog,
+              ),
             ),
         const SizedBox(height: AppSpacing.l),
       ],
@@ -261,112 +280,180 @@ class _VaccinationCardsContentState extends State<VaccinationCardsContent> {
   }
 }
 
-class _AnimalVaccinationSummary extends StatelessWidget {
-  final AnimalModel animal;
+class _VaccinationDocumentsLoader extends StatefulWidget {
+  final List<AnimalModel> animals;
   final AnimalMedicalDocumentsCubit Function() createDocumentsCubit;
+  final Widget Function(Map<String, AnimalMedicalDocumentsCubit>) builder;
 
-  const _AnimalVaccinationSummary({
-    super.key,
-    required this.animal,
+  const _VaccinationDocumentsLoader({
+    required this.animals,
     required this.createDocumentsCubit,
+    required this.builder,
   });
 
   @override
-  Widget build(BuildContext context) {
-    return BlocProvider<AnimalMedicalDocumentsCubit>(
-      create: (_) => createDocumentsCubit()
-        ..load(
+  State<_VaccinationDocumentsLoader> createState() =>
+      _VaccinationDocumentsLoaderState();
+}
+
+class _VaccinationDocumentsLoaderState
+    extends State<_VaccinationDocumentsLoader> {
+  final _documents = <String, AnimalMedicalDocumentsCubit>{};
+  final _loads = <String, Future<void>>{};
+  late Future<void> _ready;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDocuments();
+  }
+
+  @override
+  void didUpdateWidget(covariant _VaccinationDocumentsLoader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final previous = {
+      for (final animal in oldWidget.animals) animal.id: animal,
+    };
+    for (final animal in widget.animals) {
+      final old = previous.remove(animal.id);
+      if (old != null &&
+          (old.isHistorical != animal.isHistorical ||
+              old.ownershipHistory != animal.ownershipHistory)) {
+        _removeDocuments(animal.id);
+      }
+    }
+    for (final id in previous.keys) {
+      _removeDocuments(id);
+    }
+    _loadDocuments();
+  }
+
+  void _removeDocuments(String id) {
+    _loads.remove(id);
+    unawaited(_documents.remove(id)?.close());
+  }
+
+  void _loadDocuments() {
+    for (final animal in widget.animals) {
+      _loads.putIfAbsent(animal.id, () {
+        final cubit = _documents[animal.id] = widget.createDocumentsCubit();
+        return cubit.load(
           animal.id,
           history: animal.isHistorical ? animal.ownershipHistory : null,
           historical: animal.isHistorical,
           category: MedicalDocumentCategory.vaccinationCard,
-        ),
-      child: _AnimalVaccinationSummaryContent(animal: animal),
+        );
+      });
+    }
+    _ready = Future.wait(_loads.values);
+  }
+
+  @override
+  void dispose() {
+    for (final cubit in _documents.values) {
+      unawaited(cubit.close());
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: _ready,
+      builder: (_, _) =>
+          _documents.values.any(
+            (cubit) => cubit.state is AnimalMedicalDocumentsLoading,
+          )
+          ? const Center(child: AppLoadingIndicator())
+          : widget.builder(_documents),
     );
   }
 }
 
 class _AnimalVaccinationSummaryContent extends StatelessWidget {
   final AnimalModel animal;
+  final MedicalFieldCatalog catalog;
 
-  const _AnimalVaccinationSummaryContent({required this.animal});
+  const _AnimalVaccinationSummaryContent({
+    required this.animal,
+    required this.catalog,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return MedicalFieldCatalogBuilder(
-      category: MedicalDocumentCategory.vaccinationCard,
-      builder: (context, catalog) =>
-          BlocBuilder<AnimalMedicalDocumentsCubit, AnimalMedicalDocumentsState>(
-            builder: (context, state) {
-              final summary = _summary(state, catalog);
-              return InkWell(
-                key: Key('vaccination-animal-${animal.id}'),
-                onTap: () => Navigator.push<void>(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => BlocProvider.value(
-                      value: context.read<AnimalMedicalDocumentsCubit>(),
-                      child: AnimalVaccinationsScreen(animal: animal),
-                    ),
-                  ),
-                ),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 81),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.s,
-                    vertical: AppSpacing.m,
-                  ),
-                  decoration: const BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: AppColors.greyDelineante),
-                    ),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+    return BlocBuilder<
+      AnimalMedicalDocumentsCubit,
+      AnimalMedicalDocumentsState
+    >(
+      builder: (context, state) {
+        final summary = _summary(state, catalog);
+        return InkWell(
+          key: Key('vaccination-animal-${animal.id}'),
+          onTap: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => BlocProvider.value(
+                value: context.read<AnimalMedicalDocumentsCubit>(),
+                child: AnimalVaccinationsScreen(animal: animal),
+              ),
+            ),
+          ),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 81),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.s,
+              vertical: AppSpacing.m,
+            ),
+            decoration: const BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: AppColors.greyDelineante),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                AnimalAvatar(animal: animal, size: 40, borderRadius: 6),
+                const SizedBox(width: AppSpacing.s),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      AnimalAvatar(animal: animal, size: 40, borderRadius: 6),
-                      const SizedBox(width: AppSpacing.s),
-                      Expanded(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    animal.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.body3.copyWith(
-                                      color: AppColors.greyTextos,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.xs),
-                                Text(
-                                  animal.code,
-                                  style: AppTypography.body5.copyWith(
-                                    color: AppColors.greyBordes,
-                                  ),
-                                ),
-                              ],
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              animal.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.body3.copyWith(
+                                color: AppColors.greyTextos,
+                              ),
                             ),
-                            const SizedBox(height: AppSpacing.xxs),
-                            _SummaryValue(
-                              label: 'Próx. dosis',
-                              value: summary.vaccine,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Text(
+                            animal.code,
+                            style: AppTypography.body5.copyWith(
+                              color: AppColors.greyBordes,
                             ),
-                            _SummaryValue(label: 'Fecha', value: summary.date),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: AppSpacing.xxs),
+                      _SummaryValue(
+                        label: 'Próx. dosis',
+                        value: summary.vaccine,
+                      ),
+                      _SummaryValue(label: 'Fecha', value: summary.date),
                     ],
                   ),
                 ),
-              );
-            },
+              ],
+            ),
           ),
+        );
+      },
     );
   }
 

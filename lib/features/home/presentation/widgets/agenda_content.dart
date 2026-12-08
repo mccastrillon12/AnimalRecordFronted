@@ -6,12 +6,14 @@ import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/widgets/feedback/app_loading_indicator.dart';
 import 'package:animal_record/core/widgets/feedback/app_loading_overlay.dart';
 import 'package:animal_record/features/home/domain/entities/agenda_event.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
 import 'package:animal_record/features/home/domain/repositories/agenda_repository.dart';
 import 'package:animal_record/features/home/domain/services/agenda_dates.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/pages/agenda_event_detail.dart';
 import 'package:animal_record/features/home/presentation/pages/agenda_event_form.dart';
@@ -19,6 +21,7 @@ import 'package:animal_record/features/home/presentation/widgets/agenda_calendar
 import 'package:animal_record/features/home/presentation/widgets/agenda_timeline.dart';
 import 'package:animal_record/features/home/presentation/widgets/home_floating_action.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 class AgendaContent extends StatefulWidget {
   const AgendaContent({
@@ -48,7 +51,6 @@ class _AgendaContentState extends State<AgendaContent> {
   late DateTime _selectedDay = AgendaDates.day(widget.initialDate ?? _today);
   List<AgendaEvent> _events = [];
   DateTime? _month;
-  bool _showSelectedDayOnly = false;
   int _loadGeneration = 0;
   bool _loading = false;
   bool _opening = false;
@@ -57,18 +59,15 @@ class _AgendaContentState extends State<AgendaContent> {
     barrierColor: _eventBarrierColor,
   );
   bool _calendarReset = false;
+  bool _routeWasCurrent = true;
   String? _loadError;
 
   AgendaRange get _range {
-    final month = _month;
-    if (month != null) {
-      return (
-        from: DateTime.utc(month.year, month.month),
-        to: DateTime.utc(month.year, month.month + 1),
-      );
-    }
-    final start = AgendaDates.day(_selectedDay, -(_selectedDay.weekday % 7));
-    return (from: start, to: AgendaDates.day(start, 7));
+    final month = _month ?? _selectedDay;
+    return (
+      from: DateTime.utc(month.year, month.month),
+      to: DateTime.utc(month.year, month.month + 1),
+    );
   }
 
   @override
@@ -83,6 +82,16 @@ class _AgendaContentState extends State<AgendaContent> {
         }
       });
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final routeIsCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    if (routeIsCurrent && !_routeWasCurrent && widget.active) {
+      unawaited(_load());
+    }
+    _routeWasCurrent = routeIsCurrent;
   }
 
   @override
@@ -119,22 +128,19 @@ class _AgendaContentState extends State<AgendaContent> {
     }
   }
 
-  void _selectDay(DateTime day, {bool showOnlyThisDay = false}) {
+  void _selectDay(DateTime day) {
     final previous = _range;
     setState(() {
       _selectedDay = AgendaDates.day(day);
       _month = null;
-      _showSelectedDayOnly = showOnlyThisDay;
     });
     if (_range != previous) unawaited(_load(clear: true));
   }
 
   void _browseMonth(DateTime? month) {
-    setState(() {
-      _month = month;
-      _showSelectedDayOnly = false;
-    });
-    unawaited(_load(clear: true));
+    final previous = _range;
+    setState(() => _month = month);
+    if (_range != previous) unawaited(_load(clear: true));
   }
 
   Future<AgendaEvent?> _openForm(AgendaEvent? event) {
@@ -183,7 +189,6 @@ class _AgendaContentState extends State<AgendaContent> {
       await showDialog<void>(
         context: context,
         barrierColor: _eventBarrierColor,
-        barrierDismissible: false,
         builder: (_) => AgendaEventDetail(
           event: event,
           repository: widget.repository,
@@ -264,9 +269,7 @@ class _AgendaContentState extends State<AgendaContent> {
   }
 
   Map<DateTime, List<AgendaEvent>> _groupByDay() {
-    final range = _showSelectedDayOnly
-        ? (from: _selectedDay, to: AgendaDates.day(_selectedDay, 1))
-        : _range;
+    final range = _range;
     final sorted = [..._events]
       ..sort((a, b) {
         final order = a.viewStart.compareTo(b.viewStart);
@@ -286,7 +289,7 @@ class _AgendaContentState extends State<AgendaContent> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
+    final content = Stack(
       fit: StackFit.expand,
       children: [
         _buildAgendaList(_groupByDay()),
@@ -302,51 +305,78 @@ class _AgendaContentState extends State<AgendaContent> {
         ),
       ],
     );
+    final notifications = context.read<TransferNotificationsCubit?>();
+    if (notifications == null) return content;
+    return BlocListener<TransferNotificationsCubit, TransferNotificationsState>(
+      bloc: notifications,
+      listenWhen: (previous, current) {
+        if (!widget.active ||
+            !_routeWasCurrent ||
+            identical(previous.items, current.items)) {
+          return false;
+        }
+        final previousIds = previous.items.map((item) => item.id).toSet();
+        return current.items.any(
+          (item) => item.changesOwnedAnimals && !previousIds.contains(item.id),
+        );
+      },
+      listener: (_, _) => unawaited(_load()),
+      child: content,
+    );
   }
 
   Widget _buildAgendaList(Map<DateTime, List<AgendaEvent>> groups) {
-    return ListView(
-      padding: const EdgeInsets.only(
-        bottom: HomeFloatingAction.scrollClearance,
-      ),
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
-          child: Text('Agenda', style: AppTypography.heading2),
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(
+          bottom: HomeFloatingAction.scrollClearance,
         ),
-        const SizedBox(height: AppSpacing.l),
-        AgendaCalendar(
-          key: ValueKey(_calendarReset),
-          today: _today,
-          selectedDay: _selectedDay,
-          hasEvents: (day) => _events.any((event) => event.occursOn(day)),
-          onSelectDay: (day) => _selectDay(day, showOnlyThisDay: true),
-          onSwipeMonth: _selectDay,
-          onBrowseMonth: _browseMonth,
-        ),
-        if (_loadError case final error?)
-          TextButton(onPressed: _load, child: Text('$error Reintentar'))
-        else if (groups.isEmpty && !_loading)
+        children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.l,
-              AppSpacing.xxl,
-              AppSpacing.l,
-              AppSpacing.l,
-            ),
-            child: Text(
-              'Toca el botón "+" para añadir un evento',
-              style: AppTypography.body4.copyWith(color: AppColors.greyMedio),
-              textAlign: TextAlign.center,
-            ),
-          )
-        else if (groups.isNotEmpty)
-          AgendaTimeline(
-            groups: groups,
-            today: _today,
-            onOpenEvent: (event) => _openEvent(event.id),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+            child: Text('Agenda', style: AppTypography.heading2),
           ),
-      ],
+          const SizedBox(height: AppSpacing.l),
+          AgendaCalendar(
+            key: ValueKey(_calendarReset),
+            today: _today,
+            selectedDay: _selectedDay,
+            hasEvents: (day) => _events.any((event) => event.occursOn(day)),
+            onSelectDay: _selectDay,
+            onSwipeMonth: _selectDay,
+            onBrowseMonth: _browseMonth,
+          ),
+          if (_loadError case final error?)
+            TextButton(onPressed: _load, child: Text('$error Reintentar'))
+          else if (groups.isEmpty && _loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
+              child: Center(child: AppLoadingIndicator()),
+            )
+          else if (groups.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.l,
+                AppSpacing.xxl,
+                AppSpacing.l,
+                AppSpacing.l,
+              ),
+              child: Text(
+                'Toca el botón "+" para añadir un evento',
+                style: AppTypography.body4.copyWith(color: AppColors.greyMedio),
+                textAlign: TextAlign.center,
+              ),
+            )
+          else
+            AgendaTimeline(
+              groups: groups,
+              today: _today,
+              onOpenEvent: (event) => _openEvent(event.id),
+            ),
+        ],
+      ),
     );
   }
 }

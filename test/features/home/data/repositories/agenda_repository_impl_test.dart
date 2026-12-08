@@ -28,7 +28,20 @@ void main() {
               Response(
                 requestOptions: request,
                 data: {
-                  'items': [_allDay(version: firstPage ? 1 : 2)],
+                  'items': [
+                    {
+                      ..._allDay(version: firstPage ? 1 : 2),
+                      'animalIds': ['animal-1', if (!firstPage) 'animal-2'],
+                      'animals': [
+                        {'id': 'animal-1', 'name': 'Luna'},
+                      ],
+                      'notes': firstPage ? '' : 'Llevar el historial clínico.',
+                      'reminder': {
+                        'enabled': !firstPage,
+                        if (!firstPage) 'daysBefore': [7, 1],
+                      },
+                    },
+                  ],
                   if (firstPage) 'nextCursor': 'page-2',
                 },
               ),
@@ -57,6 +70,11 @@ void main() {
         },
       ]);
       expect(events.single.version, 2);
+      expect(events.single.draft.animalIds, ['animal-1', 'animal-2']);
+      expect(events.single.animals.single.id, 'animal-1');
+      expect(events.single.draft.notes, 'Llevar el historial clínico.');
+      expect(events.single.draft.reminderEnabled, isTrue);
+      expect(events.single.draft.daysBefore, [7, 1]);
       expect(events.single.occursOn(DateTime(2026, 11, 30)), isTrue);
       expect(events.single.occursOn(DateTime(2026, 12, 1)), isTrue);
       expect(events.single.occursOn(DateTime(2026, 12, 2)), isFalse);
@@ -125,6 +143,9 @@ void main() {
         containsPair('endsAt', '2026-12-17T01:00:00.000Z'),
       );
       expect(event.viewStart, DateTime.utc(2026, 12, 16, 19));
+      expect(event.draft.notes, 'Llevar las fichas');
+      expect(event.draft.reminderEnabled, isTrue);
+      expect(event.draft.daysBefore, [7, 1, 0]);
     },
   );
 

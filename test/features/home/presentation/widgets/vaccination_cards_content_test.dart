@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
@@ -5,6 +8,7 @@ import 'package:animal_record/features/home/presentation/cubit/animal_state.dart
 import 'package:animal_record/features/home/presentation/widgets/navigation_menu.dart';
 import 'package:animal_record/features/home/presentation/widgets/vaccination_cards_content.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_document_entity.dart';
+import 'package:animal_record/features/medical_documents/domain/entities/medical_field_catalog.dart';
 import 'package:animal_record/features/medical_documents/domain/usecases/medical_document_usecases.dart';
 import 'package:animal_record/features/medical_documents/presentation/cubit/animal_medical_documents_cubit.dart';
 import 'package:flutter/material.dart';
@@ -17,6 +21,9 @@ class MockAnimalCubit extends Mock implements AnimalCubit {}
 
 class MockGetAnimalMedicalDocumentsUseCase extends Mock
     implements GetAnimalMedicalDocumentsUseCase {}
+
+class MockGetMedicalFieldCatalogUseCase extends Mock
+    implements GetMedicalFieldCatalogUseCase {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -63,7 +70,16 @@ void main() {
     ).thenReturn(const AnimalsLoaded([brownie, lukas]));
     when(() => animalCubit.stream).thenAnswer((_) => const Stream.empty());
 
+    final pendingCatalog = Completer<MedicalFieldCatalog>();
+    final catalogUseCase = MockGetMedicalFieldCatalogUseCase();
+    when(
+      () => catalogUseCase(category: MedicalDocumentCategory.vaccinationCard),
+    ).thenAnswer((_) => pendingCatalog.future);
+    await di.sl.unregister<GetMedicalFieldCatalogUseCase>();
+    di.sl.registerSingleton<GetMedicalFieldCatalogUseCase>(catalogUseCase);
+
     final documentsUseCase = MockGetAnimalMedicalDocumentsUseCase();
+    final pendingDocuments = Completer<List<MedicalDocumentEntity>>();
     when(
       () => documentsUseCase(
         'brownie-id',
@@ -75,7 +91,7 @@ void main() {
         'lukas-id',
         category: MedicalDocumentCategory.vaccinationCard,
       ),
-    ).thenAnswer((_) async => []);
+    ).thenAnswer((_) => pendingDocuments.future);
 
     await tester.pumpWidget(
       BlocProvider<AnimalCubit>.value(
@@ -91,7 +107,23 @@ void main() {
         ),
       ),
     );
+    expect(
+      find.byKey(const Key('vaccination-cards-search-field')),
+      findsOneWidget,
+    );
+    expect(find.text('Caninos'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    pendingCatalog.complete(
+      medicalFieldCatalogTestData(MedicalDocumentCategory.vaccinationCard),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('Caninos'), findsNothing);
+    expect(find.text('Brownie'), findsNothing);
+    pendingDocuments.complete([]);
     await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
 
     expect(find.text('Carné vacunas'), findsOneWidget);
     expect(find.text('Caninos'), findsOneWidget);
