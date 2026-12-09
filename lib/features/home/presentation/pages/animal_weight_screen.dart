@@ -446,13 +446,14 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
         if (showHistory)
           Positioned(
             top: 24,
-            left: 22,
+            left: AppSpacing.l - 3,
             child: TextButton.icon(
               onPressed: () => setState(() => _showAll = false),
               icon: const Icon(Icons.arrow_back, size: 18),
               label: const Text('Atrás'),
               style: TextButton.styleFrom(
                 foregroundColor: AppColors.greyIconos,
+                padding: const EdgeInsets.fromLTRB(0, 8, AppSpacing.m, 8),
               ),
             ),
           ),

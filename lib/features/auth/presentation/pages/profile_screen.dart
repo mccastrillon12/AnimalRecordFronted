@@ -13,6 +13,7 @@ import 'package:animal_record/features/auth/presentation/bloc/auth_event.dart';
 import 'package:animal_record/features/auth/presentation/widgets/biometric_disable_dialog.dart';
 import 'package:animal_record/features/auth/presentation/widgets/biometric_enable_dialog.dart';
 import 'package:animal_record/features/auth/presentation/pages/biometric_activation_screen.dart';
+import 'package:animal_record/features/auth/presentation/pages/help_center_screen.dart';
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/core/widgets/layout/app_header.dart';
 
@@ -431,7 +432,11 @@ class ProfileScreen extends StatelessWidget {
             _buildOptionTile(
               icon: 'assets/icons/Help.svg',
               label: 'Centro de ayuda',
-              onTap: () {},
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const HelpCenterScreen(),
+                ),
+              ),
             ),
             _buildOptionTile(
               icon: 'assets/icons/Terms.svg',
