@@ -273,9 +273,10 @@ class MedicalDocumentsRemoteDataSourceImpl
     String documentId,
     ReviewMedicalDocumentRequest request,
   ) async {
+    final body = MedicalDocumentModel.reviewRequestToJson(request);
     final response = await apiClient.put<Map<String, dynamic>>(
       '/medical-documents/$documentId/review',
-      data: MedicalDocumentModel.reviewRequestToJson(request),
+      data: body,
     );
     responseLogger.logResponse(
       operation: 'REVIEW',
@@ -290,9 +291,10 @@ class MedicalDocumentsRemoteDataSourceImpl
     String documentId,
     ReviewMedicalDocumentReplacementRequest request,
   ) async {
+    final body = MedicalDocumentModel.replacementReviewRequestToJson(request);
     final response = await apiClient.put<List<dynamic>>(
       '/medical-documents/$documentId/replacement-review',
-      data: MedicalDocumentModel.replacementReviewRequestToJson(request),
+      data: body,
     );
     responseLogger.logResponse(
       operation: 'REPLACEMENT_REVIEW',

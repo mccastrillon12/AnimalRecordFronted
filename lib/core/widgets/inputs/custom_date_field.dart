@@ -31,6 +31,152 @@ class CustomDateField extends StatefulWidget {
     this.fieldDateFormatter,
   });
 
+  static Future<DateTime?> pickDate(
+    BuildContext context, {
+    required DateTime value,
+    required DateTime lastDate,
+    DateTime? firstDate,
+    String Function(DateTime)? formatDate,
+  }) {
+    final earliest = firstDate ?? DateTime(1990);
+
+    DateTime tempDate = value.isBefore(earliest)
+        ? earliest
+        : (value.isAfter(lastDate) ? lastDate : value);
+
+    return showDialog<DateTime>(
+      context: context,
+      builder: (context) {
+        return Localizations.override(
+          context: context,
+          locale: const Locale('es', 'ES'),
+          delegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          child: Theme(
+            data: Theme.of(context).copyWith(
+              textTheme: GoogleFonts.notoSansTextTheme(
+                Theme.of(context).textTheme,
+              ),
+              colorScheme: const ColorScheme.light(
+                primary: AppColors.primaryFrances,
+                onPrimary: Colors.white,
+                surface: Colors.white,
+                onSurface: AppColors.greyTextos,
+              ),
+              textButtonTheme: TextButtonThemeData(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.primaryFrances,
+                  textStyle: AppTypography.body3,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ),
+            child: Transform.scale(
+              scale: 0.85,
+              child: Dialog(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                insetPadding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 24,
+                ),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
+                    child: StatefulBuilder(
+                      builder: (context, setState) {
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Compact header
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Seleccionar fecha',
+                                    style: AppTypography.body6.copyWith(
+                                      color: AppColors.greyMedio,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    formatDate?.call(tempDate) ??
+                                        StringFormatters.formatSpanishDate(
+                                          tempDate,
+                                          padDay: true,
+                                        ),
+                                    style: AppTypography.heading1.copyWith(
+                                      fontSize: 24,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            const Divider(height: 1),
+
+                            // Calendar body
+                            CalendarDatePicker(
+                              initialDate: tempDate,
+                              firstDate: earliest,
+                              lastDate: lastDate,
+                              onDateChanged: (DateTime date) {
+                                setState(() {
+                                  tempDate = date;
+                                });
+                              },
+                            ),
+
+                            // Actions tightly packed
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.end,
+                                children: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    child: const Text('Cancelar'),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  TextButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, tempDate),
+                                    child: const Text('OK'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   State<CustomDateField> createState() => _CustomDateFieldState();
 }
@@ -116,138 +262,11 @@ class _CustomDateFieldState extends State<CustomDateField>
 
     final now = DateTime.now();
     final lastDate = widget.lastDate ?? now;
-    final firstDate = DateTime(1990);
-    final value = widget.value ?? now;
-    DateTime tempDate = value.isBefore(firstDate)
-        ? firstDate
-        : (value.isAfter(lastDate) ? lastDate : value);
-
-    final picked = await showDialog<DateTime>(
-      context: context,
-      builder: (context) {
-        return Localizations.override(
-          context: context,
-          locale: const Locale('es', 'ES'),
-          delegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          child: Theme(
-            data: Theme.of(context).copyWith(
-              textTheme: GoogleFonts.notoSansTextTheme(
-                Theme.of(context).textTheme,
-              ),
-              colorScheme: const ColorScheme.light(
-                primary: AppColors.primaryFrances,
-                onPrimary: Colors.white,
-                surface: Colors.white,
-                onSurface: AppColors.greyTextos,
-              ),
-              textButtonTheme: TextButtonThemeData(
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.primaryFrances,
-                  textStyle: AppTypography.body3,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              ),
-            ),
-            child: Transform.scale(
-              scale: 0.85,
-              child: Dialog(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                insetPadding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 24,
-                ),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 16, 8, 8),
-                    child: StatefulBuilder(
-                      builder: (context, setState) {
-                        return Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Compact header
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Seleccionar fecha',
-                                    style: AppTypography.body6.copyWith(
-                                      color: AppColors.greyMedio,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    _formatDate(tempDate),
-                                    style: AppTypography.heading1.copyWith(
-                                      fontSize: 24,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            const Divider(height: 1),
-
-                            // Calendar body
-                            CalendarDatePicker(
-                              initialDate: tempDate,
-                              firstDate: firstDate,
-                              lastDate: lastDate,
-                              onDateChanged: (DateTime date) {
-                                setState(() {
-                                  tempDate = date;
-                                });
-                              },
-                            ),
-
-                            // Actions tightly packed
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: [
-                                  TextButton(
-                                    onPressed: () => Navigator.pop(context),
-                                    child: const Text('Cancelar'),
-                                  ),
-                                  const SizedBox(width: 16),
-                                  TextButton(
-                                    onPressed: () =>
-                                        Navigator.pop(context, tempDate),
-                                    child: const Text('OK'),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+    final picked = await CustomDateField.pickDate(
+      context,
+      value: widget.value ?? now,
+      lastDate: lastDate,
+      formatDate: _formatDate,
     );
 
     _dialogOpen = false;

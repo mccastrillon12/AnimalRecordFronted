@@ -10,6 +10,8 @@ import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/core/widgets/display/app_user_avatar.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
+import 'package:animal_record/features/home/domain/entities/agenda_event.dart';
+import 'package:animal_record/features/home/domain/services/agenda_dates.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_document_upload_menu.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_document_entity.dart';
@@ -482,7 +484,7 @@ class _ClinicalHistoryGroupCard extends StatelessWidget {
                           label: 'Última actualización:',
                           value: updates.isEmpty
                               ? 'Fecha no disponible'
-                              : formatMedicalDocumentShortDate(updates.first),
+                              : _formatHistoryTimestamp(updates.first),
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         _GroupValue(
@@ -815,5 +817,10 @@ String _documentDate(MedicalDocumentEntity document) {
   if (backendDate.isNotEmpty) return backendDate;
   final date = _documentTimestamp(document);
   if (date.millisecondsSinceEpoch == 0) return '';
-  return formatMedicalDocumentShortDate(date);
+  return _formatHistoryTimestamp(date);
 }
+
+String _formatHistoryTimestamp(DateTime timestamp) =>
+    formatMedicalDocumentShortDate(
+      AgendaDates.wallTime(timestamp, agendaDefaultZone),
+    );

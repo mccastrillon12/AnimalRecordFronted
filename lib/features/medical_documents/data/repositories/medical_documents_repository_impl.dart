@@ -13,6 +13,7 @@ class MedicalDocumentsRepositoryImpl implements MedicalDocumentsRepository {
 
   final MedicalDocumentsRemoteDataSource remoteDataSource;
   final MedicalDocumentWriteAccess writeAccess;
+  final void Function(Iterable<String>)? onClinicalHistoryAccepted;
 
   final Map<_MedicalDocumentsCacheKey, List<MedicalDocumentEntity>> _cache = {};
   final Map<_MedicalDocumentsCacheKey, Future<List<MedicalDocumentEntity>>>
@@ -29,6 +30,7 @@ class MedicalDocumentsRepositoryImpl implements MedicalDocumentsRepository {
   MedicalDocumentsRepositoryImpl({
     required this.remoteDataSource,
     required this.writeAccess,
+    this.onClinicalHistoryAccepted,
   });
 
   @override
@@ -161,6 +163,9 @@ class MedicalDocumentsRepositoryImpl implements MedicalDocumentsRepository {
         ...document.animalIds,
         ...request.assignments.map((assignment) => assignment.animalId),
       };
+      if (document.finalCategory == MedicalDocumentCategory.clinicalHistory) {
+        onClinicalHistoryAccepted?.call(affectedAnimalIds);
+      }
       for (final animalId in affectedAnimalIds) {
         _invalidateAnimal(animalId);
       }

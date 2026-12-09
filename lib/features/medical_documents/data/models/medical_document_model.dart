@@ -326,6 +326,15 @@ class MedicalDocumentModel extends MedicalDocumentEntity {
           'rejectionComment': request.rejectionComment,
       };
     }
+    final extraction = extractionToJson(
+      request.validatedExtraction!,
+      preserveRawExtraction: true,
+    );
+    final date = extraction['documentDate'];
+    if (request.finalCategory == MedicalDocumentCategory.clinicalHistory &&
+        date is String) {
+      extraction['documentDate'] = _normalizeClinicalReviewDate(date);
+    }
     return {
       'decision': 'ACCEPT',
       'documentVersion': request.documentVersion,
@@ -340,10 +349,7 @@ class MedicalDocumentModel extends MedicalDocumentEntity {
               'enabled': reminder.enabled,
             },
         ],
-      'validatedExtraction': extractionToJson(
-        request.validatedExtraction!,
-        preserveRawExtraction: true,
-      ),
+      'validatedExtraction': extraction,
       'assignments': request.assignments
           .map(
             (assignment) => {
@@ -353,6 +359,21 @@ class MedicalDocumentModel extends MedicalDocumentEntity {
           )
           .toList(),
     };
+  }
+
+  static String _normalizeClinicalReviewDate(String date) {
+    final match = RegExp(
+      r'^(\d{1,2})([-/])(\d{1,2})\2(\d{4})$',
+    ).firstMatch(date.trim());
+    if (match == null) return date;
+    final day = int.parse(match[1]!);
+    final month = int.parse(match[3]!);
+    final year = int.parse(match[4]!);
+    final parsed = DateTime.utc(year, month, day);
+    if (parsed.year != year || parsed.month != month || parsed.day != day) {
+      return date;
+    }
+    return parsed.toIso8601String().split('T').first;
   }
 
   static Map<String, dynamic> replacementReviewRequestToJson(

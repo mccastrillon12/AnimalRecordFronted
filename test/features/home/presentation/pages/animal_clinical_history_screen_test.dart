@@ -243,7 +243,7 @@ void main() {
       id: 'vet-1',
       name: 'barbara JAMES',
     );
-    const documents = [
+    final documents = [
       MedicalDocumentEntity(
         id: 'history-1',
         animalIds: ['animal-1'],
@@ -255,6 +255,7 @@ void main() {
         finalCategory: MedicalDocumentCategory.clinicalHistory,
         validatedExtraction: extraction,
         version: 1,
+        updatedAt: DateTime.utc(2026, 12, 9, 2),
       ),
       MedicalDocumentEntity(
         id: 'history-2',
@@ -270,7 +271,7 @@ void main() {
       ),
     ];
     when(() => documentsCubit.state).thenReturn(
-      const AnimalMedicalDocumentsLoaded(
+      AnimalMedicalDocumentsLoaded(
         documents,
         category: MedicalDocumentCategory.clinicalHistory,
       ),
@@ -295,6 +296,7 @@ void main() {
     expect(find.text('Barbara James'), findsOneWidget);
     expect(find.text('Marc Doe'), findsNothing);
     expect(find.text('Archivos:'), findsOneWidget);
+    expect(find.text('08/12/2026'), findsOneWidget);
     final documentCountBadge = find.byKey(
       const Key('clinical-history-document-count-Barbara James'),
     );
