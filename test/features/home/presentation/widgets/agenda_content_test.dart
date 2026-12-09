@@ -201,7 +201,7 @@ void main() {
     expect(find.text('Una semana antes · Un día antes'), findsOneWidget);
   });
 
-  testWidgets('shows notes and reminder sections when the copy has no values', (
+  testWidgets('hides notes and shows reminder when the copy has no values', (
     tester,
   ) async {
     final repository = _AgendaTestRepository();
@@ -223,8 +223,8 @@ void main() {
     await tester.tap(find.text('Cita vacunación'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Notas'), findsOneWidget);
-    expect(find.text('Sin notas'), findsOneWidget);
+    expect(find.text('Notas'), findsNothing);
+    expect(find.text('Sin notas'), findsNothing);
     expect(find.text('Recordatorio'), findsOneWidget);
     expect(find.text('Desactivado'), findsOneWidget);
 
@@ -271,6 +271,48 @@ void main() {
     expect(repository.ranges, hasLength(1));
   });
 
+  testWidgets('focuses events without changing the calendar mode', (
+    tester,
+  ) async {
+    final repository = _AgendaTestRepository();
+    for (var day = 1; day <= 22; day++) {
+      await repository.create(
+        AgendaEventDraft(
+          name: 'Cita del día $day',
+          notes: '',
+          allDay: true,
+          start: DateTime.utc(2023, 2, day),
+          end: DateTime.utc(2023, 2, day + 1),
+          timeZone: agendaDefaultZone,
+          animalIds: const [],
+          reminderEnabled: false,
+          daysBefore: const [],
+        ),
+        'event-$day',
+      );
+    }
+    await openAgenda(tester, repository);
+
+    final day = find.bySemanticsLabel(RegExp('Febrero 17, 2023, con eventos'));
+    final event = find.text('Cita del día 17');
+    for (final expanded in [false, true]) {
+      if (expanded) {
+        await tester.tap(find.byTooltip('Expandir calendario'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(day);
+      await tester.pumpAndSettle();
+      expect(event.hitTestable(), findsOneWidget);
+
+      final toggle = find.byTooltip(
+        expanded ? 'Contraer calendario' : 'Expandir calendario',
+      );
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(toggle.hitTestable(), findsOneWidget);
+    }
+  });
+
   testWidgets('expands Agenda in place and finds a date by month and year', (
     tester,
   ) async {
@@ -287,9 +329,16 @@ void main() {
 
     final expand = find.byTooltip('Expandir calendario');
     final expandCenter = tester.getCenter(expand);
+    await tester.drag(find.byType(PageView), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Febrero 23, 2023'), findsOneWidget);
+    expect(repository.ranges, hasLength(1));
+
     final pendingList = Completer<void>();
     repository.listReady = pendingList.future;
     await tester.drag(find.text('Febrero 2023'), const Offset(-150, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 230));
     await tester.pump();
     expect(find.byType(AppLoadingIndicator), findsOneWidget);
     expect(
@@ -308,12 +357,12 @@ void main() {
       from: DateTime.utc(2023, 3),
       to: DateTime.utc(2023, 4),
     ));
-    await tester.drag(
-      find.bySemanticsLabel('Marzo 16, 2023'),
-      const Offset(150, 0),
-    );
+    await tester.drag(find.text('Marzo 2023'), const Offset(150, 0));
     await tester.pumpAndSettle();
     expect(find.text('Febrero 2023'), findsOneWidget);
+    await tester.drag(find.text('Febrero 2023'), const Offset(150, 0));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Febrero 16, 2023'), findsOneWidget);
 
     final addButton = find.byTooltip('Añadir evento');
     final agendaBounds = tester.getRect(find.byType(AgendaContent));
@@ -355,6 +404,18 @@ void main() {
     await tester.tap(find.byTooltip('Expandir calendario'));
     await tester.pumpAndSettle();
 
+    await tester.drag(find.byType(PageView), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Marzo 2023'), findsOneWidget);
+    expect(find.byTooltip('Contraer calendario'), findsOneWidget);
+    expect(repository.ranges.last, (
+      from: DateTime.utc(2023, 3),
+      to: DateTime.utc(2023, 4),
+    ));
+    await tester.drag(find.byType(PageView), const Offset(500, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Febrero 2023'), findsOneWidget);
+
     await tester.tap(find.byTooltip('Mes anterior'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Enero 2023'));
@@ -368,7 +429,7 @@ void main() {
     await tester.tap(find.bySemanticsLabel('Febrero 29, 2024'));
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('Contraer calendario'), findsNothing);
+    expect(find.byTooltip('Contraer calendario'), findsOneWidget);
     expect(find.text('Febrero 2024'), findsOneWidget);
     expect(find.bySemanticsLabel('Marzo 2, 2024'), findsOneWidget);
   });
@@ -433,18 +494,18 @@ void main() {
     expect(find.byIcon(Icons.arrow_forward), findsNothing);
     final notesLabel = tester.widget<Text>(find.text('Notas'));
     expect(notesLabel.style?.fontSize, AppTypography.body6.fontSize);
-    expect(notesLabel.style?.color, AppColors.greyMedio);
+    expect(notesLabel.style?.color, AppColors.greyBordes);
     final notesText = find.text(notes);
     expect(tester.widget<Text>(notesText).maxLines, 3);
-    await tester.tap(find.text('Leer más'));
+    await tester.tap(find.text('Ver más'));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(notesText).maxLines, isNull);
-    expect(find.text('Leer más'), findsNothing);
-    await tester.ensureVisible(find.text('Leer menos'));
-    await tester.tap(find.text('Leer menos'));
+    expect(find.text('Ver más'), findsNothing);
+    await tester.ensureVisible(find.text('Ver menos'));
+    await tester.tap(find.text('Ver menos'));
     await tester.pumpAndSettle();
     expect(tester.widget<Text>(notesText).maxLines, 3);
-    expect(find.text('Leer más'), findsOneWidget);
+    expect(find.text('Ver más'), findsOneWidget);
     await tester.tap(find.byKey(const Key('base-modal-close')));
     await tester.pumpAndSettle();
     await repository.create(

@@ -31,19 +31,19 @@ class AnimalWeightService {
   final ApiClient client;
   AnimalWeightService(this.client);
 
-  final _histories = <String, List<AnimalWeightRecord>>{};
-  final _loads = <String, Future<List<AnimalWeightRecord>>>{};
+  final _histories = <(String, String?), List<AnimalWeightRecord>>{};
+  final _loads = <(String, String?), Future<List<AnimalWeightRecord>>>{};
   WeightPreferences? _preferences;
   int _session = 0;
 
-  List<AnimalWeightRecord>? cachedHistory(String id) => _histories[id];
+  List<AnimalWeightRecord>? cachedHistory(String id, {String? periodId}) =>
+      _histories[(id, periodId)];
   WeightPreferences? get cachedPreferences => _preferences;
 
   void invalidateAnimals(Iterable<String> ids) {
-    for (final id in ids) {
-      _histories.remove(id);
-      _loads.remove(id);
-    }
+    final animalIds = ids.toSet();
+    _histories.removeWhere((key, _) => animalIds.contains(key.$1));
+    _loads.removeWhere((key, _) => animalIds.contains(key.$1));
   }
 
   void clearCache() {
@@ -76,9 +76,16 @@ class AnimalWeightService {
     if (session == _session) _preferences = preferences;
   }
 
-  Future<({List<int> bytes, String name})> export(String animalId) async {
+  String _historyPath(String animalId, String? periodId) => periodId == null
+      ? '/animals/${Uri.encodeComponent(animalId)}/weights'
+      : '/animal-ownership-history/${Uri.encodeComponent(periodId)}/weights';
+
+  Future<({List<int> bytes, String name})> export(
+    String animalId, {
+    String? periodId,
+  }) async {
     final response = await client.get<List<int>>(
-      '/animals/${Uri.encodeComponent(animalId)}/weights/export',
+      '${_historyPath(animalId, periodId)}/export',
       options: Options(responseType: ResponseType.bytes),
     );
     final bytes = response.data;
@@ -119,27 +126,28 @@ class AnimalWeightService {
     );
   }
 
-  Future<List<AnimalWeightRecord>> getAll(String animalId) {
-    if (_histories[animalId] case final cached?) return Future.value(cached);
-    if (_loads[animalId] case final pending?) return pending;
+  Future<List<AnimalWeightRecord>> getAll(String animalId, {String? periodId}) {
+    final key = (animalId, periodId);
+    if (_histories[key] case final cached?) return Future.value(cached);
+    if (_loads[key] case final pending?) return pending;
     late final Future<List<AnimalWeightRecord>> load;
-    load = _fetchHistory(animalId)
+    load = _fetchHistory(_historyPath(animalId, periodId))
         .then((records) {
-          if (identical(_loads[animalId], load)) _histories[animalId] = records;
+          if (identical(_loads[key], load)) _histories[key] = records;
           return records;
         })
         .whenComplete(() {
-          if (identical(_loads[animalId], load)) _loads.remove(animalId);
+          if (identical(_loads[key], load)) _loads.remove(key);
         });
-    return _loads[animalId] = load;
+    return _loads[key] = load;
   }
 
-  Future<List<AnimalWeightRecord>> _fetchHistory(String animalId) async {
+  Future<List<AnimalWeightRecord>> _fetchHistory(String path) async {
     final records = <AnimalWeightRecord>[];
     String? cursor;
     do {
       final response = await client.get(
-        '/animals/${Uri.encodeComponent(animalId)}/weights',
+        path,
         queryParameters: {'limit': 100, if (cursor != null) 'cursor': cursor},
       );
       final data = response.data as Map<String, dynamic>;

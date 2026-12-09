@@ -443,112 +443,114 @@ class _ClinicalHistoryGroupCard extends StatelessWidget {
             .toList()
           ..sort((a, b) => b.compareTo(a));
     final borderRadius = AppBorders.small();
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        key: Key('clinical-history-group-${group.name}'),
-        onTap: onTap,
+    return DecoratedBox(
+      decoration: BoxDecoration(
         borderRadius: borderRadius,
-        child: Ink(
-          padding: const EdgeInsets.all(AppSpacing.m),
-          decoration: BoxDecoration(
-            color: AppColors.bgBlancoAntiFlash,
-            borderRadius: borderRadius,
-            boxShadow: const [AppShadows.card],
-          ),
-          child: Column(
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AppUserAvatar(
-                    name: group.name,
-                    imageUrl: group.profilePicture,
-                    size: AppSpacing.xl,
-                    borderRadius: AppBorders.radiusSmall,
-                  ),
-                  const SizedBox(width: AppSpacing.m),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+        boxShadow: const [AppShadows.card],
+      ),
+      child: Material(
+        color: AppColors.bgBlancoAntiFlash,
+        borderRadius: borderRadius,
+        child: InkWell(
+          key: Key('clinical-history-group-${group.name}'),
+          onTap: onTap,
+          borderRadius: borderRadius,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.m),
+            child: Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AppUserAvatar(
+                      name: group.name,
+                      imageUrl: group.profilePicture,
+                      size: AppSpacing.xl,
+                      borderRadius: AppBorders.radiusSmall,
+                    ),
+                    const SizedBox(width: AppSpacing.m),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            group.name,
+                            style: AppTypography.body3.copyWith(
+                              color: AppColors.greyTextos,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.l),
+                          _GroupValue(
+                            label: 'Última actualización:',
+                            value: updates.isEmpty
+                                ? 'Fecha no disponible'
+                                : _formatHistoryTimestamp(updates.first),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          _GroupValue(
+                            label: 'Archivos:',
+                            value: '${group.documents.length}',
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Container(
+                      key: Key('clinical-history-document-count-${group.name}'),
+                      constraints: const BoxConstraints(
+                        minWidth: 22,
+                        minHeight: 22,
+                      ),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: const BoxDecoration(
+                        color: AppColors.white,
+                        shape: BoxShape.circle,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Color(0x14000000),
+                            blurRadius: 5,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        '${group.documents.length}',
+                        style: AppTypography.body6.copyWith(
+                          color: AppColors.primaryFrances,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.m),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    key: Key('view-clinical-histories-${group.name}'),
+                    padding: const EdgeInsets.all(AppSpacing.xs),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          group.name,
+                          'Ver historias',
                           style: AppTypography.body3.copyWith(
-                            color: AppColors.greyTextos,
-                            fontWeight: FontWeight.w700,
+                            color: AppColors.greyMedio,
                           ),
                         ),
-                        const SizedBox(height: AppSpacing.l),
-                        _GroupValue(
-                          label: 'Última actualización:',
-                          value: updates.isEmpty
-                              ? 'Fecha no disponible'
-                              : _formatHistoryTimestamp(updates.first),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        _GroupValue(
-                          label: 'Archivos:',
-                          value: '${group.documents.length}',
+                        const SizedBox(width: AppSpacing.xs),
+                        const Icon(
+                          Icons.chevron_right,
+                          color: AppColors.greyIconos,
                         ),
                       ],
                     ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Container(
-                    key: Key('clinical-history-document-count-${group.name}'),
-                    constraints: const BoxConstraints(
-                      minWidth: 22,
-                      minHeight: 22,
-                    ),
-                    alignment: Alignment.center,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    decoration: const BoxDecoration(
-                      color: AppColors.white,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(0x14000000),
-                          blurRadius: 5,
-                          offset: Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Text(
-                      '${group.documents.length}',
-                      style: AppTypography.body6.copyWith(
-                        color: AppColors.primaryFrances,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.m),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  key: Key('view-clinical-histories-${group.name}'),
-                  padding: const EdgeInsets.all(AppSpacing.xs),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'Ver historias',
-                        style: AppTypography.body3.copyWith(
-                          color: AppColors.greyMedio,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      const Icon(
-                        Icons.chevron_right,
-                        color: AppColors.greyIconos,
-                      ),
-                    ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

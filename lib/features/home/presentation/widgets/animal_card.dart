@@ -250,6 +250,8 @@ class AnimalCard extends StatelessWidget {
   // ===========================================================================
 
   Widget _buildCompactListCard() {
+    final isPending = animal.transferStatus == 'PENDING';
+    final detailsOpacity = isPending ? 0.4 : 1.0;
     return Container(
       height: 63,
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -262,51 +264,55 @@ class AnimalCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           // Photo
-          _buildPhoto(size: AppSpacing.xl, borderRadius: 5),
+          Opacity(
+            opacity: detailsOpacity,
+            child: _buildPhoto(size: AppSpacing.xl, borderRadius: 5),
+          ),
 
           const SizedBox(width: AppSpacing.s),
 
           // Name + Code
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  animal.name,
-                  style: AppTypography.body3.copyWith(
-                    fontWeight: FontWeight.w700,
+            child: Opacity(
+              opacity: detailsOpacity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    animal.name,
+                    style: AppTypography.body3.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
                   ),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  animal.code,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.body5.copyWith(
-                    color: AppColors.greyMedio,
+                  const SizedBox(height: 2),
+                  Text(
+                    animal.code,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.body5.copyWith(
+                      color: AppColors.greyMedio,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
 
           // Keep the existing row size and tag placement.
           if (!animal.isActive ||
-              animal.transferStatus == 'PENDING' ||
+              isPending ||
               animal.transferStatus == 'TRANSFERRED')
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (!animal.isActive) AnimalStatusTag.inactive(),
                 if (!animal.isActive &&
-                    (animal.transferStatus == 'PENDING' ||
-                        animal.transferStatus == 'TRANSFERRED'))
+                    (isPending || animal.transferStatus == 'TRANSFERRED'))
                   const SizedBox(width: 4),
-                if (animal.transferStatus == 'PENDING')
-                  AnimalStatusTag.pending(),
+                if (isPending) AnimalStatusTag.pending(),
                 if (animal.transferStatus == 'TRANSFERRED')
                   AnimalStatusTag.transferred(),
               ],

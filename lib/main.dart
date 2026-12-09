@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_notifications_cubit.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:logger/logger.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -110,6 +111,12 @@ class MyApp extends StatelessWidget {
         ),
       ],
       child: MaterialApp(
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        supportedLocales: const [Locale('es', 'ES')],
         debugShowCheckedModeBanner: false,
         title: 'AnimalRecord',
         theme: AppTheme.lightTheme,

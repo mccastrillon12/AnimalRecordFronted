@@ -660,7 +660,10 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
   Future<void> _openWeightSection(AnimalModel animal) async {
     final service = di.sl<AnimalWeightService>();
     try {
-      await service.getAll(animal.id);
+      await service.getAll(
+        animal.id,
+        periodId: animal.ownershipHistory?.periodId,
+      );
     } catch (_) {
       // Let the weight screen handle the failed load and offer a retry.
     }

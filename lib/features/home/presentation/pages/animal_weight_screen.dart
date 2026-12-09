@@ -44,6 +44,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
   String _unit = 'KG';
   String _intentKey = AnimalWeightService.newKey();
   late final AnimalWeightService _service = di.sl<AnimalWeightService>();
+  String? get _periodId => widget.animal.ownershipHistory?.periodId;
   DateTime _date = _bogotaToday();
   final _kgController = TextEditingController();
   final _lbController = TextEditingController();
@@ -68,7 +69,10 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
     super.initState();
     _kgController.addListener(_syncFromKg);
     _lbController.addListener(_syncFromLb);
-    final cached = _service.cachedHistory(widget.animal.id);
+    final cached = _service.cachedHistory(
+      widget.animal.id,
+      periodId: _periodId,
+    );
     if (cached == null) {
       _load();
     } else {
@@ -128,7 +132,10 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
               if (_downloading) return;
               refresh(() => _downloading = true);
               try {
-                final file = await _service.export(widget.animal.id);
+                final file = await _service.export(
+                  widget.animal.id,
+                  periodId: _periodId,
+                );
                 if (pageContext.mounted) {
                   final saved = await di.sl<HistoricalFileSaveService>().save(
                     file.bytes,
@@ -170,7 +177,10 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
 
   Future<void> _load() async {
     try {
-      final records = await _service.getAll(widget.animal.id);
+      final records = await _service.getAll(
+        widget.animal.id,
+        periodId: _periodId,
+      );
       if (mounted) {
         setState(() {
           _records = records;
@@ -184,7 +194,12 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
           _loading = false;
           _historyLoadFailed = _records.isEmpty;
         });
-        _error(error);
+        final message = error is ApiException && error.statusCode == 403
+            ? 'No tienes permiso para consultar este historial de peso.'
+            : 'No se pudo cargar el historial de peso.';
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
       }
     }
   }
@@ -382,7 +397,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
         if (showSummary)
           Positioned(
             top: 23,
-            left: 22,
+            left: 29,
             right: 22,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -392,6 +407,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                   child: SizedBox(
                     height: 24,
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         const Icon(
                           Icons.settings,
@@ -399,10 +415,12 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                           color: AppColors.greyIconos,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          'Preferencias',
-                          style: AppTypography.body6.copyWith(
-                            color: AppColors.greyIconos,
+                        Center(
+                          child: Text(
+                            'Preferencias',
+                            style: AppTypography.body6.copyWith(
+                              color: AppColors.greyIconos,
+                            ),
                           ),
                         ),
                       ],
@@ -472,7 +490,11 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
               ],
             ),
       bottomPadding: const EdgeInsets.fromLTRB(22, AppSpacing.m, 22, 0),
-      bottomChild: showHistory || isLoading || _historyLoadFailed
+      bottomChild:
+          !widget.animal.canWrite ||
+              showHistory ||
+              isLoading ||
+              _historyLoadFailed
           ? const SizedBox.shrink()
           : CustomButton(
               text: _showForm
@@ -481,7 +503,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
               isLoading: _saving,
               onPressed: _showForm
                   ? (_canSaveEdit ? _save : null)
-                  : (widget.animal.canWrite ? () => _openForm() : null),
+                  : () => _openForm(),
             ),
       child: _showForm
           ? _form()
@@ -549,6 +571,9 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
               onPressed: () => setState(() => _showAll = true),
               iconAlignment: IconAlignment.end,
               style: TextButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(4),
+                ),
                 foregroundColor: AppColors.primaryFrances,
               ),
               label: Text(

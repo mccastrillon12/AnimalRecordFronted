@@ -3,9 +3,9 @@ import 'dart:math' as math;
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
+import 'package:animal_record/core/widgets/inputs/compact_date_range_picker.dart';
 import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
 import 'package:flutter/material.dart';
-import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 
 class AnimalWeightChart extends StatefulWidget {
   final List<AnimalWeightRecord> records;
@@ -34,20 +34,13 @@ class _AnimalWeightChartState extends State<AnimalWeightChart> {
     final today = DateTime(now.year, now.month, now.day);
     if (start.isAfter(today)) start = today;
     if (last.isAfter(today)) last = today;
-    final from = await CustomDateField.pickDate(
+    final selection = await showCompactDateRangePicker(
       context,
-      value: start,
+      initialRange: DateTimeRange(start: start, end: last),
+      firstDate: DateTime(1990),
       lastDate: today,
     );
-    if (!mounted || from == null) return;
-    final to = await CustomDateField.pickDate(
-      context,
-      value: last,
-      firstDate: from,
-      lastDate: today,
-    );
-    if (!mounted || to == null) return;
-    final selection = DateTimeRange(start: from, end: to);
+    if (!mounted || selection == null) return;
     setState(() {
       _customRange = selection;
       _selected = null;
@@ -158,11 +151,13 @@ class _AnimalWeightChartState extends State<AnimalWeightChart> {
               hint: 'Personalizado',
               width: range == null && !showRecent ? 109 : 137,
               value: range == null ? _days : null,
-              items: const [_recent, 7, 30, 365],
+              items: const [_recent, 7, 30, 90, 180, 365],
               itemAsString: (days) => switch (days) {
                 _recent => 'Recientes',
                 7 => 'Semana',
                 30 => 'Mes',
+                90 => 'Tres meses',
+                180 => 'Seis meses',
                 _ => 'Año',
               },
               showClearOption: false,
@@ -187,7 +182,7 @@ class _AnimalWeightChartState extends State<AnimalWeightChart> {
           width: double.infinity,
           decoration: const BoxDecoration(
             color: AppColors.white,
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(4)),
+            borderRadius: BorderRadius.all(Radius.circular(4)),
           ),
           child: LayoutBuilder(
             builder: (context, constraints) => GestureDetector(
@@ -255,10 +250,9 @@ class _WeightPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final card = RRect.fromRectAndCorners(
+    final card = RRect.fromRectAndRadius(
       Offset.zero & size,
-      bottomLeft: const Radius.circular(4),
-      bottomRight: const Radius.circular(4),
+      const Radius.circular(4),
     );
     canvas.save();
     canvas.clipRect(Rect.fromLTWH(0, size.height, size.width, 12));
