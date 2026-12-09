@@ -11,7 +11,6 @@ import 'package:animal_record/features/shared_files/domain/usecases/export_share
 import 'package:animal_record/core/widgets/media/image_preview_dialog.dart';
 import 'package:animal_record/core/widgets/inputs/dashed_file_picker.dart';
 import 'package:animal_record/core/widgets/feedback/app_loading_indicator.dart';
-import 'package:animal_record/core/widgets/feedback/empty_state_message.dart';
 import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/constants/app_icons.dart';
@@ -46,6 +45,16 @@ class AnimalDewormingScreen extends StatefulWidget {
   const AnimalDewormingScreen({super.key, required this.animal});
   @override
   State<AnimalDewormingScreen> createState() => _AnimalDewormingScreenState();
+}
+
+class _DewormingHeaderShadowClipper extends CustomClipper<Rect> {
+  const _DewormingHeaderShadowClipper();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(0, 0, size.width, size.height + 16);
+
+  @override
+  bool shouldReclip(_DewormingHeaderShadowClipper oldClipper) => false;
 }
 
 class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
@@ -153,12 +162,21 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
   @override
   Widget build(BuildContext context) => ModalPageLayout(
     title: 'Desparasitaciones',
-    titleStyle: AppTypography.heading2,
-    titlePadding: const EdgeInsets.only(top: 84, bottom: AppSpacing.m),
+    titleStyle: AppTypography.heading2.copyWith(color: AppColors.textPrimary),
+    titlePadding: const EdgeInsets.fromLTRB(
+      AppSpacing.l,
+      80,
+      AppSpacing.l,
+      AppSpacing.l,
+    ),
+    trailingTop: AppSpacing.l,
+    trailingRight: AppSpacing.l,
     trailingIcon: IconButton(
       tooltip: 'Cerrar',
       onPressed: () => Navigator.pop(context),
-      icon: const Icon(Icons.close, color: AppColors.greyMedio),
+      icon: const Icon(Icons.close, color: AppColors.greyIconos),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(),
     ),
     scrollBody: false,
     bottomChild: !historical && widget.animal.canWrite && periodId == null
@@ -173,27 +191,31 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
           DefaultTabController(
             length: 2,
             initialIndex: historical ? 1 : 0,
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                color: AppColors.white,
-                border: Border(
-                  bottom: BorderSide(color: AppColors.greyDelineante),
+            child: ClipRect(
+              clipper: const _DewormingHeaderShadowClipper(),
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: AppColors.white,
+                  boxShadow: [AppShadows.card],
+                  border: Border(
+                    bottom: BorderSide(color: AppColors.greyDelineante),
+                  ),
                 ),
-              ),
-              child: TabBar(
-                onTap: (index) => setState(() => historical = index == 1),
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
-                labelColor: AppColors.primaryFrances,
-                unselectedLabelColor: AppColors.greyBordes,
-                labelStyle: AppTypography.body5,
-                unselectedLabelStyle: AppTypography.body5,
-                indicatorColor: AppColors.primaryFrances,
-                indicatorSize: TabBarIndicatorSize.tab,
-                dividerHeight: 0,
-                tabs: const [
-                  Tab(text: 'Vigente', height: 40),
-                  Tab(text: 'Historial', height: 40),
-                ],
+                child: TabBar(
+                  onTap: (index) => setState(() => historical = index == 1),
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
+                  labelColor: AppColors.primaryFrances,
+                  unselectedLabelColor: AppColors.greyBordes,
+                  labelStyle: AppTypography.body5,
+                  unselectedLabelStyle: AppTypography.body5,
+                  indicatorColor: AppColors.primaryFrances,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  dividerHeight: 0,
+                  tabs: const [
+                    Tab(text: 'Vigente', height: 40),
+                    Tab(text: 'Historial', height: 40),
+                  ],
+                ),
               ),
             ),
           ),
@@ -207,19 +229,16 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
                     child: const Text('No se pudo cargar. Reintentar'),
                   ),
                 )
+              : (historical
+                    ? records.isEmpty && cursor == null
+                    : current?.internal == null && current?.external == null)
+              ? _emptyState(
+                  inviteToCreate: !historical && widget.animal.canWrite,
+                )
               : ListView(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: historical ? AppSpacing.l : AppSpacing.m,
-                    vertical: AppSpacing.l,
-                  ),
+                  padding: const EdgeInsets.all(AppSpacing.l),
                   children: historical
                       ? [
-                          if (records.isEmpty)
-                            const Center(
-                              child: EmptyStateMessage(
-                                'Aún no hay registros de desparasitación.',
-                              ),
-                            ),
                           for (final record in records) _recordCard(record),
                           if (cursor != null)
                             TextButton(
@@ -241,6 +260,33 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
                 ),
         ),
       ],
+    ),
+  );
+
+  Widget _emptyState({required bool inviteToCreate}) => Center(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Aún no hay registros de desparasitación.',
+            style: AppTypography.body3.copyWith(
+              color: AppColors.greyTextos,
+              fontWeight: FontWeight.w700,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          if (inviteToCreate) ...[
+            const SizedBox(height: AppSpacing.m),
+            Text(
+              'Registra la primera desparasitación de tu animal.',
+              style: AppTypography.body4.copyWith(color: AppColors.greyTextos),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ],
+      ),
     ),
   );
 
@@ -334,7 +380,7 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
     style: TextButton.styleFrom(
       foregroundColor: AppColors.greyMedio,
       textStyle: AppTypography.body3,
-      shape: RoundedRectangleBorder(borderRadius: AppBorders.medium()),
+      shape: RoundedRectangleBorder(borderRadius: AppBorders.small()),
       minimumSize: const Size(0, 36),
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1057,84 +1103,98 @@ class _DewormingFormState extends State<_DewormingForm> {
               ),
             ),
             const SizedBox(height: AppSpacing.l),
-            _paper(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.m),
-              Column(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Observaciones',
-                          style: AppTypography.body4Bold,
+                  _paper(
+                    padding: const EdgeInsets.symmetric(vertical: AppSpacing.m),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'Observaciones',
+                                style: AppTypography.body4Bold,
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: saving
+                                  ? null
+                                  : notesFocus.requestFocus,
+                              tooltip: 'Editar observaciones',
+                              padding: EdgeInsets.zero,
+                              alignment: Alignment.centerRight,
+                              icon: SvgPicture.asset(
+                                'assets/icons/icon_edit 1.svg',
+                                width: 20,
+                                height: 20,
+                                colorFilter: const ColorFilter.mode(
+                                  AppColors.greyMedio,
+                                  BlendMode.srcIn,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      IconButton(
-                        onPressed: saving ? null : notesFocus.requestFocus,
-                        tooltip: 'Editar observaciones',
-                        padding: EdgeInsets.zero,
-                        alignment: Alignment.centerRight,
-                        icon: SvgPicture.asset(
-                          'assets/icons/icon_edit 1.svg',
-                          width: 20,
-                          height: 20,
-                          colorFilter: const ColorFilter.mode(
-                            AppColors.greyMedio,
-                            BlendMode.srcIn,
+                        TextFormField(
+                          controller: notes,
+                          focusNode: notesFocus,
+                          readOnly: saving,
+                          minLines: 4,
+                          maxLines: null,
+                          keyboardType: TextInputType.multiline,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: AppTypography.body4,
+                          decoration: InputDecoration(
+                            hintText:
+                                'Escribe recomendaciones o notas importantes',
+                            hintMaxLines: 2,
+                            hintStyle: AppTypography.body4.copyWith(
+                              color: AppColors.greyBordes,
+                            ),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
+                            isDense: true,
+                            contentPadding: EdgeInsets.zero,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  TextFormField(
-                    controller: notes,
-                    focusNode: notesFocus,
-                    readOnly: saving,
-                    minLines: 4,
-                    maxLines: null,
-                    keyboardType: TextInputType.multiline,
-                    textCapitalization: TextCapitalization.sentences,
-                    style: AppTypography.body4,
-                    decoration: InputDecoration(
-                      hintText: 'Escribe recomendaciones o notas importantes',
-                      hintMaxLines: 2,
-                      hintStyle: AppTypography.body4.copyWith(
-                        color: AppColors.greyBordes,
-                      ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      filled: false,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
+                      ],
                     ),
                   ),
+                  const SizedBox(height: AppSpacing.l),
+                  VaccinationReminderFields(
+                    enabled: reminder,
+                    date: next,
+                    showDate: true,
+                    showDateWhenDisabled: next != null,
+                    onDateChanged: saving
+                        ? null
+                        : (date) =>
+                              setState(() => next = DateUtils.dateOnly(date)),
+                    daysBefore: days,
+                    onEnabledChanged: saving
+                        ? null
+                        : (value) => setState(() => reminder = value),
+                    onDaysChanged: saving
+                        ? null
+                        : (value) => setState(() => days = value),
+                  ),
+                  if (next != null && !reminder)
+                    TextButton(
+                      onPressed: saving
+                          ? null
+                          : () => setState(() => next = null),
+                      child: const Text('Quitar fecha'),
+                    ),
                 ],
               ),
             ),
-            const SizedBox(height: AppSpacing.l),
-            VaccinationReminderFields(
-              enabled: reminder,
-              date: next,
-              showDate: true,
-              showDateWhenDisabled: next != null,
-              onDateChanged: saving
-                  ? null
-                  : (date) => setState(() => next = DateUtils.dateOnly(date)),
-              daysBefore: days,
-              onEnabledChanged: saving
-                  ? null
-                  : (value) => setState(() => reminder = value),
-              onDaysChanged: saving
-                  ? null
-                  : (value) => setState(() => days = value),
-            ),
-            if (next != null && !reminder)
-              TextButton(
-                onPressed: saving ? null : () => setState(() => next = null),
-                child: const Text('Quitar fecha'),
-              ),
           ],
         ),
       ),

@@ -30,7 +30,7 @@ class _CapturePdfExport extends Fake
 }
 
 void main() {
-  testWidgets('distingue las tarjetas vacías del historial sin registros', (
+  testWidgets('invita a registrar la primera desparasitación en Vigente', (
     tester,
   ) async {
     final dio = Dio();
@@ -73,19 +73,19 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(MedicalDocumentCard), findsNWidgets(2));
-    expect(find.text('—'), findsNWidgets(4));
-    expect(find.text('Ver certificado'), findsNothing);
-    final emptyCard = find.byType(MedicalDocumentCard).first;
-    final lastValue = find
-        .descendant(of: emptyCard, matching: find.text('—'))
-        .last;
+    expect(find.byType(MedicalDocumentCard), findsNothing);
     expect(
-      tester.getBottomLeft(emptyCard).dy - tester.getBottomLeft(lastValue).dy,
-      24,
+      find.text('Aún no hay registros de desparasitación.'),
+      findsOneWidget,
     );
+    final invitation = find.text(
+      'Registra la primera desparasitación de tu animal.',
+    );
+    expect(invitation, findsOneWidget);
+    expect(find.text('+ Nueva desparasitación'), findsOneWidget);
     await tester.tap(find.text('Historial'));
     await tester.pumpAndSettle();
+    expect(invitation, findsNothing);
     expect(
       find.text('Aún no hay registros de desparasitación.'),
       findsOneWidget,
@@ -215,6 +215,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MedicalDocumentCard), findsNWidgets(2));
     expect(find.text('Ver certificado'), findsOneWidget);
+    final emptyCard = find.byType(MedicalDocumentCard).last;
+    expect(
+      find.descendant(of: emptyCard, matching: find.text('—')),
+      findsNWidgets(2),
+    );
     final activeCard = find.byType(MedicalDocumentCard).first;
     final product = find.descendant(
       of: activeCard,
