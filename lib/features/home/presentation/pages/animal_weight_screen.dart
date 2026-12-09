@@ -382,7 +382,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
         if (showSummary)
           Positioned(
             top: 23,
-            left: 22,
+            left: 29,
             right: 22,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -392,6 +392,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                   child: SizedBox(
                     height: 24,
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         const Icon(
                           Icons.settings,
@@ -399,10 +400,12 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                           color: AppColors.greyIconos,
                         ),
                         const SizedBox(width: 8),
-                        Text(
-                          'Preferencias',
-                          style: AppTypography.body6.copyWith(
-                            color: AppColors.greyIconos,
+                        Center(
+                          child: Text(
+                            'Preferencias',
+                            style: AppTypography.body6.copyWith(
+                              color: AppColors.greyIconos,
+                            ),
                           ),
                         ),
                       ],
@@ -472,7 +475,11 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
               ],
             ),
       bottomPadding: const EdgeInsets.fromLTRB(22, AppSpacing.m, 22, 0),
-      bottomChild: showHistory || isLoading || _historyLoadFailed
+      bottomChild:
+          !widget.animal.canWrite ||
+              showHistory ||
+              isLoading ||
+              _historyLoadFailed
           ? const SizedBox.shrink()
           : CustomButton(
               text: _showForm
@@ -481,7 +488,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
               isLoading: _saving,
               onPressed: _showForm
                   ? (_canSaveEdit ? _save : null)
-                  : (widget.animal.canWrite ? () => _openForm() : null),
+                  : () => _openForm(),
             ),
       child: _showForm
           ? _form()
@@ -549,6 +556,9 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
               onPressed: () => setState(() => _showAll = true),
               iconAlignment: IconAlignment.end,
               style: TextButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(4),
+                ),
                 foregroundColor: AppColors.primaryFrances,
               ),
               label: Text(
