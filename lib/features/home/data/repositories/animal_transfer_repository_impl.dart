@@ -396,6 +396,18 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
     genealogyRemovalActorName:
         (json['genealogyRemoval'] as Map?)?['actorName'] as String?,
     animalId: json['animalId'] as String?,
+    dewormingRecordId:
+        (json['dewormingRecordId'] ??
+                (json['dewormingReminder'] as Map?)?['dewormingRecordId'])
+            as String?,
+    dewormingDate:
+        (json['nextDoseDate'] ??
+                (json['dewormingReminder'] as Map?)?['nextDoseDate'])
+            as String?,
+    dewormingAnimalName:
+        (json['animalName'] ??
+                (json['dewormingReminder'] as Map?)?['animalName'])
+            as String?,
     vaccinationReminder: switch (json['vaccinationReminder']) {
       {
         'documentId': final String documentId,

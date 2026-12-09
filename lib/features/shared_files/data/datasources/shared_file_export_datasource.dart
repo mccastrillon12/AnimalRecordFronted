@@ -35,11 +35,10 @@ class SharedFileExportDataSourceImpl implements SharedFileExportDataSource {
 
   @override
   Future<bool> exportAnalysisPdf(SharedFileAnalysisEntity analysis) async {
-    final summary = await pdfBuilder.build(
-      analysis: analysis,
-      logoBytes: await _logoBytes(),
-    );
-    final bytes = await _withOriginals(summary, analysis);
+    final documents = await _buildDocuments(analysis, await _logoBytes());
+    final bytes = documents.length == 1
+        ? documents.single
+        : await pdfMerger.merge(documents);
     final fileName = '${_safeFileName(analysis.documentType)}.pdf';
 
     final result = await sharePlus.share(
@@ -64,11 +63,7 @@ class SharedFileExportDataSourceImpl implements SharedFileExportDataSource {
     final logoBytes = await _logoBytes();
     final documents = <Uint8List>[];
     for (final analysis in analyses) {
-      final summary = await pdfBuilder.build(
-        analysis: analysis,
-        logoBytes: logoBytes,
-      );
-      documents.addAll(await _documentsWithOriginals(summary, analysis));
+      documents.addAll(await _buildDocuments(analysis, logoBytes));
     }
     final bytes = await pdfMerger.merge(documents);
     final result = await FilePicker.saveFile(
@@ -99,12 +94,52 @@ class SharedFileExportDataSourceImpl implements SharedFileExportDataSource {
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
 
-  Future<Uint8List> _withOriginals(
-    Uint8List summary,
+  Future<List<Uint8List>> _buildDocuments(
     SharedFileAnalysisEntity analysis,
+    Uint8List logoBytes,
   ) async {
-    final documents = await _documentsWithOriginals(summary, analysis);
-    return documents.length == 1 ? summary : pdfMerger.merge(documents);
+    if (analysis.isDewormingCard) {
+      final urls = analysis.medications
+          .map((application) => application.originalUrl?.trim() ?? '')
+          .where((url) => url.isNotEmpty)
+          .toSet()
+          .toList();
+      final images = <String, Uint8List>{};
+      const batchSize = 8;
+      for (var start = 0; start < urls.length; start += batchSize) {
+        images.addEntries(
+          await Future.wait(
+            urls.skip(start).take(batchSize).map(_loadLabelImage),
+          ),
+        );
+      }
+      return [
+        await pdfBuilder.build(
+          analysis: analysis,
+          logoBytes: logoBytes,
+          labelImages: images,
+        ),
+      ];
+    }
+    final summary = await pdfBuilder.build(
+      analysis: analysis,
+      logoBytes: logoBytes,
+    );
+    return _documentsWithOriginals(summary, analysis);
+  }
+
+  Future<MapEntry<String, Uint8List>> _loadLabelImage(String url) async {
+    final response = await dio.get<List<int>>(
+      url,
+      options: Options(responseType: ResponseType.bytes),
+    );
+    final bytes = response.data;
+    if (bytes == null || bytes.isEmpty || bytes.length > 1024 * 1024) {
+      throw const FormatException(
+        'No se pudo cargar la imagen de la etiqueta.',
+      );
+    }
+    return MapEntry(url, Uint8List.fromList(bytes));
   }
 
   Future<List<Uint8List>> _documentsWithOriginals(

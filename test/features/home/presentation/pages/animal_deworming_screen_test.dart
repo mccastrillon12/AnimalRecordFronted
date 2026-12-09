@@ -1,0 +1,452 @@
+import 'package:animal_record/core/injection_container.dart' as di;
+import 'package:animal_record/core/network/api_client.dart';
+import 'package:animal_record/core/widgets/media/image_preview_dialog.dart';
+import 'package:animal_record/core/theme/app_spacing.dart';
+import 'package:animal_record/core/widgets/buttons/app_back_button.dart';
+import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
+import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
+import 'package:animal_record/core/widgets/inputs/dashed_file_picker.dart';
+import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
+import 'package:animal_record/core/widgets/inputs/reminder_days_field.dart';
+import 'package:animal_record/features/home/presentation/models/animal_model.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_deworming_screen.dart';
+import 'package:animal_record/features/medical_documents/presentation/widgets/medical_document_card.dart';
+import 'package:animal_record/features/shared_files/domain/entities/shared_file_analysis_entity.dart';
+import 'package:animal_record/features/shared_files/domain/usecases/export_shared_file_analysis_pdf_usecase.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:logger/logger.dart';
+
+class _CapturePdfExport extends Fake
+    implements ExportSharedFileAnalysisPdfUseCase {
+  final requests = <SharedFileAnalysisEntity>[];
+
+  @override
+  Future<bool> call(SharedFileAnalysisEntity analysis) async {
+    requests.add(analysis);
+    return false;
+  }
+}
+
+void main() {
+  testWidgets('distingue las tarjetas vacías del historial sin registros', (
+    tester,
+  ) async {
+    final dio = Dio();
+    addTearDown(dio.close);
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              data: <String, dynamic>{
+                if (request.path.endsWith('/current')) ...{
+                  'internal': null,
+                  'external': null,
+                } else
+                  'items': <Object>[],
+              },
+            ),
+          );
+        },
+      ),
+    );
+    di.sl.registerSingleton<ApiClient>(
+      ApiClient(
+        dio: dio,
+        logger: Logger(level: Level.off),
+      ),
+    );
+    addTearDown(() => di.sl.unregister<ApiClient>());
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: AnimalDewormingScreen(
+          animal: AnimalModel(
+            id: 'animal-1',
+            name: 'Brownie',
+            code: 'AR-C012',
+            family: 'Canino',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MedicalDocumentCard), findsNWidgets(2));
+    expect(find.text('—'), findsNWidgets(4));
+    expect(find.text('Ver certificado'), findsNothing);
+    final emptyCard = find.byType(MedicalDocumentCard).first;
+    final lastValue = find
+        .descendant(of: emptyCard, matching: find.text('—'))
+        .last;
+    expect(
+      tester.getBottomLeft(emptyCard).dy - tester.getBottomLeft(lastValue).dy,
+      24,
+    );
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Aún no hay registros de desparasitación.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('opens current records, history, certificate and creation form', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final dio = Dio();
+    addTearDown(dio.close);
+    const record = {
+      'id': 'record-1',
+      'type': 'INTERNAL',
+      'appliedOn': '2026-12-08',
+      'brand': 'Milpro',
+      'createdByName': 'Bárbara James',
+      'dose': 'Texto del tutor',
+      'productTypeId': 'internal-chewable',
+      'productTypeName': 'Tableta masticable',
+      'hasLabel': true,
+      'weightKg': 7,
+      'weightLb': 15.4321,
+      'weightUnit': 'LB',
+      'version': 1,
+    };
+    Map<String, dynamic>? savedPayload;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          if (request.method == 'POST') {
+            savedPayload = request.data as Map<String, dynamic>;
+          }
+          final type = request.queryParameters['type'];
+          final data = switch (request.path) {
+            '/catalogs/deworming-product-types' => [
+              {
+                'id': type == 'INTERNAL'
+                    ? 'internal-chewable'
+                    : 'external-chewable',
+                'type': type,
+                'name': 'Tableta masticable',
+              },
+            ],
+            '/animals/animal-1/deworming/current' => {
+              'internal': record,
+              'external': null,
+              'currentWeightKg': 8,
+            },
+            '/animals/animal-1/deworming'
+                when request.queryParameters['cursor'] == 'older' =>
+              {
+                'items': [
+                  {
+                    'id': 'record-3',
+                    'type': 'INTERNAL',
+                    'appliedOn': '2026-11-10',
+                    'brand': 'Interna anterior',
+                    'manufacturer': null,
+                    'dose': 'Texto del tutor',
+                    'hasLabel': false,
+                  },
+                  {
+                    'id': 'record-4',
+                    'type': 'EXTERNAL',
+                    'appliedOn': '2026-10-09',
+                    'brand': 'Externa anterior',
+                    'manufacturer': null,
+                    'dose': 'Texto del tutor',
+                    'hasLabel': false,
+                  },
+                  record,
+                ],
+                'nextCursor': null,
+              },
+            '/animals/animal-1/deworming' => {
+              'items': [
+                record,
+                {
+                  'id': 'record-2',
+                  'type': 'EXTERNAL',
+                  'appliedOn': '2026-12-07',
+                  'brand': 'Revolución 6%',
+                  'manufacturer': null,
+                  'dose': 'Texto del tutor',
+                  'hasLabel': false,
+                },
+              ],
+              'nextCursor': 'older',
+            },
+            '/animals/animal-1/deworming/record-1' => record,
+            '/animals/animal-1/deworming/record-1/label/download-url' => {
+              'downloadUrl': 'https://example.test/etiqueta.png',
+            },
+            _ => throw StateError('Ruta inesperada: ${request.path}'),
+          };
+          handler.resolve(
+            Response(requestOptions: request, data: data, statusCode: 200),
+          );
+        },
+      ),
+    );
+    di.sl.registerSingleton<ApiClient>(
+      ApiClient(
+        dio: dio,
+        logger: Logger(level: Level.off),
+      ),
+    );
+    addTearDown(() => di.sl.unregister<ApiClient>());
+    final export = _CapturePdfExport();
+    di.sl.registerSingleton<ExportSharedFileAnalysisPdfUseCase>(export);
+    addTearDown(() => di.sl.unregister<ExportSharedFileAnalysisPdfUseCase>());
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: AnimalDewormingScreen(
+          animal: AnimalModel(
+            id: 'animal-1',
+            name: 'Brownie',
+            code: 'AR-C012',
+            family: 'Canino',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(MedicalDocumentCard), findsNWidgets(2));
+    expect(find.text('Ver certificado'), findsOneWidget);
+    final activeCard = find.byType(MedicalDocumentCard).first;
+    final product = find.descendant(
+      of: activeCard,
+      matching: find.text('Milpro'),
+    );
+    final action = find.descendant(
+      of: activeCard,
+      matching: find.byWidgetPredicate((widget) => widget is TextButton),
+    );
+    expect(tester.getTopLeft(action).dy - tester.getBottomLeft(product).dy, 24);
+    await tester.tap(find.text('Historial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Diciembre 8, 2026'), findsOneWidget);
+    await tester.longPress(find.text('Diciembre 8, 2026'));
+    await tester.pumpAndSettle();
+    expect(find.text('Editar desparasitación'), findsNothing);
+    expect(find.text('Por:'), findsOneWidget);
+    expect(find.text('Bárbara James'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Por:')).dy -
+          tester.getBottomLeft(find.text('Producto:').first).dy,
+      8,
+    );
+    expect(find.text('Interna'), findsOneWidget);
+    expect(find.text('Externa'), findsOneWidget);
+    await tester.tap(find.text('Ver certificado').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(DewormingCertificate), findsOneWidget);
+    expect(find.text('15,43 lb'), findsOneWidget);
+    expect(find.text('Tableta masticable'), findsOneWidget);
+    final title = find.byKey(const Key('deworming-certificate-title'));
+    final titlePosition = tester.getTopLeft(title);
+    await tester.tap(find.byKey(const Key('deworming-certificate-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('Editar'), findsNothing);
+    await tester.tap(find.text('Enviar'));
+    await tester.pumpAndSettle();
+    final pdf = export.requests.single;
+    expect(pdf.documentType, dewormingCardPdfTitle);
+    expect(pdf.patient.weight, '15,43 lb');
+    expect(pdf.veterinarian, isNull);
+    expect(
+      pdf.medications.first.originalUrl,
+      'https://example.test/etiqueta.png',
+    );
+    expect(pdf.medications.map((application) => application.name), [
+      'Interna',
+      'Interna',
+      'Externa',
+      'Externa',
+    ]);
+    expect(
+      pdf.medications.map(
+        (application) => application.details
+            .firstWhere((field) => field.label == 'Marca')
+            .value,
+      ),
+      ['Milpro', 'Interna anterior', 'Revolución 6%', 'Externa anterior'],
+    );
+    final menu = find.byKey(const Key('deworming-certificate-menu'));
+    final menuCenter = tester.getCenter(menu);
+    final label = find.text('Ver etiqueta');
+    await Scrollable.ensureVisible(tester.element(label), alignment: 0.4);
+    await tester.pumpAndSettle();
+    await tester.tap(label);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(
+      tester
+          .widget<PreviewOverlayControls>(find.byType(PreviewOverlayControls))
+          .closeButtonRect
+          .center,
+      menuCenter,
+    );
+    await tester.tap(find.byTooltip('Cerrar'));
+    await tester.pumpAndSettle();
+    final gap = find.byKey(
+      const Key('deworming-certificate-fixed-content-gap'),
+    );
+    expect(tester.getSize(gap).height, AppSpacing.xl);
+    final footer = find.byKey(const Key('deworming-certificate-footer-logo'));
+    await tester.scrollUntilVisible(
+      footer,
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(
+      find.descendant(of: footer, matching: find.text('ANIMAL RECORD')),
+      findsOneWidget,
+    );
+    expect(tester.getTopLeft(title), titlePosition);
+    await tester.tap(find.byType(AppBackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Vigente'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+ Nueva desparasitación'));
+    await tester.pumpAndSettle();
+    final header = find.byKey(const Key('deworming-application-date'));
+    expect(header, findsOneWidget);
+    expect(find.text('-ml'), findsOneWidget);
+    final labelToggle = find.widgetWithText(LabeledToggle, 'Subir etiqueta');
+    await Scrollable.ensureVisible(tester.element(labelToggle), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(labelToggle);
+    await tester.pumpAndSettle();
+    expect(find.byType(DashedFilePicker), findsOneWidget);
+    expect(find.text('Pulsa aquí para subir una imagen'), findsOneWidget);
+    await tester.tap(labelToggle);
+    await tester.pumpAndSettle();
+    await Scrollable.ensureVisible(
+      tester.element(find.text('Peso')),
+      alignment: 0.45,
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(header).dy -
+          tester.getBottomLeft(find.text('Nueva desparasitación')).dy,
+      closeTo(5, 0.1),
+    );
+    expect(
+      tester.getBottomLeft(header).dy,
+      lessThan(tester.getTopLeft(find.text('Peso')).dy),
+    );
+    for (final unit in ['kg', 'lb']) {
+      final field = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.hintText == '- $unit',
+      );
+      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    }
+    final datePosition = tester.getTopLeft(header);
+    await tester.drag(
+      find.byType(SingleChildScrollView).first,
+      const Offset(0, -400),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(header), datePosition);
+    final reminder = find.widgetWithText(
+      LabeledToggle,
+      'Recordar próxima dosis',
+    );
+    await tester.ensureVisible(reminder);
+    await tester.tap(reminder);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ReminderDaysField>(find.byType(ReminderDaysField))
+          .selectedDays,
+      isEmpty,
+    );
+    expect(find.text('Guardar'), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(find.text('Guardar'), findsNothing);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.text('Guardar'), findsOneWidget);
+    await tester.ensureVisible(reminder);
+    await tester.tap(reminder);
+    await tester.pumpAndSettle();
+    final dropdown = find.byType(AppDropdown<String>);
+    AppDropdown<String> selector() => tester.widget(dropdown);
+    expect(selector().items, ['internal-chewable']);
+    await Scrollable.ensureVisible(tester.element(dropdown), alignment: 0.4);
+    await tester.pumpAndSettle();
+    final hint = find.text('Seleccione el tipo');
+    final offsetBeforeOpen = Scrollable.of(
+      tester.element(dropdown),
+    ).position.pixels;
+    await tester.tap(hint);
+    await tester.pumpAndSettle();
+    final chewable = find.text('Tableta masticable');
+    expect(chewable, findsOneWidget);
+    expect(
+      tester.getTopLeft(chewable).dy,
+      greaterThan(tester.getBottomLeft(hint).dy),
+    );
+    expect(tester.getTopLeft(header), datePosition);
+    await tester.dragFrom(
+      Offset(20, tester.getCenter(dropdown).dy),
+      const Offset(0, -80),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      Scrollable.of(tester.element(dropdown)).position.pixels,
+      greaterThan(offsetBeforeOpen),
+    );
+    await Scrollable.ensureVisible(tester.element(dropdown), alignment: 0.4);
+    await tester.pumpAndSettle();
+    await tester.tap(chewable);
+    await tester.pumpAndSettle();
+    expect(selector().value, 'internal-chewable');
+    final external = find.text('Externa');
+    await Scrollable.ensureVisible(tester.element(external), alignment: 0.4);
+    await tester.pumpAndSettle();
+    await tester.tap(external);
+    await tester.pumpAndSettle();
+    expect(selector().items, ['external-chewable']);
+    expect(selector().value, isNull);
+    selector().onChanged!('external-chewable');
+    await tester.pumpAndSettle();
+
+    final inputs = {
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.hintText == '- kg',
+      ): '7',
+      for (final entry in {'Marca': 'Marca de prueba', 'Dosis': '0,75'}.entries)
+        find.descendant(
+          of: find.byWidgetPredicate(
+            (widget) => widget is CustomTextField && widget.label == entry.key,
+          ),
+          matching: find.byType(TextField),
+        ): entry.value,
+    };
+    for (final entry in inputs.entries) {
+      await Scrollable.ensureVisible(tester.element(entry.key), alignment: 0.4);
+      await tester.pumpAndSettle();
+      await tester.enterText(entry.key, entry.value);
+      await tester.pumpAndSettle();
+      if (entry.value == '0,75') {
+        expect(
+          tester.widget<TextField>(entry.key).decoration?.suffixText,
+          'ml',
+        );
+      }
+    }
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+    expect(savedPayload?['type'], 'EXTERNAL');
+    expect(savedPayload?['productTypeId'], 'external-chewable');
+    expect(savedPayload?['dose'], '0,75 ml');
+  });
+}

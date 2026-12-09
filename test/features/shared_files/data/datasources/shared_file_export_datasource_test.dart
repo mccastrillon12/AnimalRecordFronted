@@ -47,6 +47,67 @@ void main() {
     registerFallbackValue(Options());
   });
 
+  test('embeds deworming labels in the card without appending pages', () async {
+    const url = 'https://example.test/etiqueta.png';
+    final card = SharedFileAnalysisEntity(
+      documentType: dewormingCardPdfTitle,
+      documentNumber: '',
+      date: null,
+      originalFileName: '',
+      patient: analysis.patient,
+      tutor: analysis.tutor,
+      medications: const [
+        SharedFileMedicationAnalysisEntity(
+          name: 'Interna',
+          instructions: '',
+          originalUrl: url,
+        ),
+      ],
+    );
+    final builder = _MockPdfBuilder();
+    final share = _MockSharePlus();
+    final dio = _MockDio();
+    final merger = _MockPdfMerger();
+    final label = Uint8List.fromList([137, 80, 78, 71]);
+    when(
+      () => dio.get<List<int>>(url, options: any(named: 'options')),
+    ).thenAnswer(
+      (_) async => Response(
+        requestOptions: RequestOptions(path: url),
+        data: label,
+      ),
+    );
+    when(
+      () => builder.build(
+        analysis: card,
+        logoBytes: any(named: 'logoBytes'),
+        labelImages: any(named: 'labelImages'),
+      ),
+    ).thenAnswer((_) async => Uint8List.fromList([37, 80, 68, 70]));
+    when(
+      () => share.share(any()),
+    ).thenAnswer((_) async => const ShareResult('', ShareResultStatus.success));
+
+    final datasource = SharedFileExportDataSourceImpl(
+      pdfBuilder: builder,
+      sharePlus: share,
+      dio: dio,
+      pdfMerger: merger,
+    );
+    expect(await datasource.exportAnalysisPdf(card), isTrue);
+    expect(
+      verify(
+        () => builder.build(
+          analysis: card,
+          logoBytes: any(named: 'logoBytes'),
+          labelImages: captureAny(named: 'labelImages'),
+        ),
+      ).captured.single,
+      {url: label},
+    );
+    verifyZeroInteractions(merger);
+  });
+
   for (final status in ShareResultStatus.values) {
     test(
       'reports successful sharing only for success, received $status',

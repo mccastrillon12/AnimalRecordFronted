@@ -14,6 +14,8 @@ import 'package:animal_record/core/theme/app_borders.dart';
 class AppMultiSearchDropdown<T> extends StatefulWidget {
   final String label;
   final String? labelTooltip;
+  final Widget? labelIcon;
+  final TextStyle? labelStyle;
   final String hint;
   final List<T> selectedItems;
   final List<T> items;
@@ -41,6 +43,8 @@ class AppMultiSearchDropdown<T> extends StatefulWidget {
     super.key,
     required this.label,
     this.labelTooltip,
+    this.labelIcon,
+    this.labelStyle,
     required this.hint,
     required this.selectedItems,
     required this.items,
@@ -400,9 +404,11 @@ class _AppMultiSearchDropdownState<T> extends State<AppMultiSearchDropdown<T>> {
                       children: [
                         TextSpan(
                           text: displayLabel,
-                          style: AppTypography.body6.copyWith(
-                            color: AppColors.greyNegroV2,
-                          ),
+                          style:
+                              widget.labelStyle ??
+                              AppTypography.body6.copyWith(
+                                color: AppColors.greyNegroV2,
+                              ),
                         ),
                         if (isOptional)
                           TextSpan(
@@ -414,7 +420,10 @@ class _AppMultiSearchDropdownState<T> extends State<AppMultiSearchDropdown<T>> {
                       ],
                     ),
                   ),
-                  if (widget.labelTooltip case final message?) ...[
+                  if (widget.labelIcon case final icon?) ...[
+                    const SizedBox(width: AppSpacing.xs),
+                    icon,
+                  ] else if (widget.labelTooltip case final message?) ...[
                     const SizedBox(width: AppSpacing.xs),
                     Tooltip(
                       message: message,

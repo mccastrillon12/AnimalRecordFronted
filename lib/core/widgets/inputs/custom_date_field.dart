@@ -15,6 +15,7 @@ class CustomDateField extends StatefulWidget {
   final bool enabled;
   final bool showAge;
   final TextStyle? valueStyle;
+  final TextStyle? labelStyle;
   final DateTime? lastDate;
   final String Function(DateTime)? fieldDateFormatter;
 
@@ -27,6 +28,7 @@ class CustomDateField extends StatefulWidget {
     this.enabled = true,
     this.showAge = false,
     this.valueStyle,
+    this.labelStyle,
     this.lastDate,
     this.fieldDateFormatter,
   });
@@ -281,6 +283,7 @@ class _CustomDateFieldState extends State<CustomDateField>
     final value = widget.value;
     return PickerField(
       label: widget.label,
+      labelStyle: widget.labelStyle,
       text: value == null
           ? widget.hint
           : (widget.fieldDateFormatter ?? _formatDate)(value),

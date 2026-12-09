@@ -110,22 +110,16 @@ class _VaccinationCardScreenState extends State<VaccinationCardScreen> {
           SafeArea(
             child: Column(
               children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: AppHeader(
-                      onBack: () => Navigator.pop(context),
-                      customCenter: _VaccinationCardHeaderTitle(title: _title),
-                      customTrailing: VaccinationSendMenu(
-                        menuKey: Key(
-                          _isCertificate
-                              ? 'vaccination-certificate-menu'
-                              : 'vaccination-card-menu',
-                        ),
-                        onSend: _exporting ? () {} : () => _export(user),
-                      ),
+                CertificateHeader(
+                  title: _title,
+                  keyPrefix: 'vaccination-card',
+                  trailing: VaccinationSendMenu(
+                    menuKey: Key(
+                      _isCertificate
+                          ? 'vaccination-certificate-menu'
+                          : 'vaccination-card-menu',
                     ),
+                    onSend: _exporting ? () {} : () => _export(user),
                   ),
                 ),
                 Expanded(
@@ -160,9 +154,11 @@ class _VaccinationCardScreenState extends State<VaccinationCardScreen> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    _AnimalPhoto(animal: widget.animal),
+                                    CertificateAnimalPhoto(
+                                      animal: widget.animal,
+                                    ),
                                     const SizedBox(height: 20),
-                                    _AppProfileInformation(
+                                    CertificateProfileInformation(
                                       animal: widget.animal,
                                       user: user,
                                     ),
@@ -175,8 +171,9 @@ class _VaccinationCardScreenState extends State<VaccinationCardScreen> {
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: AppSpacing.xl),
-                              const _VaccinationCardFooter(),
+                              const CertificateFooter(
+                                logoKey: Key('vaccination-card-footer-logo'),
+                              ),
                             ],
                           ),
                         ),
@@ -250,34 +247,56 @@ class _VaccinationCardScreenState extends State<VaccinationCardScreen> {
   }
 }
 
-class _VaccinationCardHeaderTitle extends StatelessWidget {
-  final String title;
+class CertificateHeader extends StatelessWidget {
+  const CertificateHeader({
+    super.key,
+    required this.title,
+    required this.keyPrefix,
+    this.trailing,
+  });
 
-  const _VaccinationCardHeaderTitle({required this.title});
+  final String title;
+  final String keyPrefix;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
+    child: AppHeader(
+      onBack: () => Navigator.pop(context),
+      customCenter: _CertificateHeaderTitle(title: title, keyPrefix: keyPrefix),
+      customTrailing: trailing,
+    ),
+  );
+}
+
+class _CertificateHeaderTitle extends StatelessWidget {
+  final String title;
+  final String keyPrefix;
+
+  const _CertificateHeaderTitle({required this.title, required this.keyPrefix});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const SizedBox(
-          key: Key('vaccination-card-logo-top-spacing'),
+        SizedBox(
+          key: Key('$keyPrefix-logo-top-spacing'),
           height: AppSpacing.xxl,
         ),
         Image.asset(
           'assets/Logo/Imagotipo_blanco.png',
-          key: const Key('vaccination-card-logo'),
+          key: Key('$keyPrefix-logo'),
           width: 34,
           height: 28,
           fit: BoxFit.contain,
         ),
-        const SizedBox(
-          key: Key('vaccination-card-title-spacing'),
-          height: AppSpacing.m,
-        ),
+        SizedBox(key: Key('$keyPrefix-title-spacing'), height: AppSpacing.m),
         Text(
           title,
-          key: const Key('vaccination-card-title'),
+          key: Key('$keyPrefix-title'),
+          textAlign: TextAlign.center,
           style: AppTypography.heading1.copyWith(color: AppColors.white),
         ),
       ],
@@ -285,10 +304,10 @@ class _VaccinationCardHeaderTitle extends StatelessWidget {
   }
 }
 
-class _AnimalPhoto extends StatelessWidget {
+class CertificateAnimalPhoto extends StatelessWidget {
   final AnimalModel animal;
 
-  const _AnimalPhoto({required this.animal});
+  const CertificateAnimalPhoto({super.key, required this.animal});
 
   @override
   Widget build(BuildContext context) {
@@ -333,11 +352,20 @@ class _AnimalPhoto extends StatelessWidget {
   }
 }
 
-class _AppProfileInformation extends StatelessWidget {
+const _emailLabel = 'Correo electrónico';
+
+class CertificateProfileInformation extends StatelessWidget {
   final AnimalModel animal;
   final UserEntity? user;
 
-  const _AppProfileInformation({required this.animal, required this.user});
+  final String? weightText;
+
+  const CertificateProfileInformation({
+    super.key,
+    required this.animal,
+    required this.user,
+    this.weightText,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -351,7 +379,7 @@ class _AppProfileInformation extends StatelessWidget {
         ),
       ),
       ('Número celular', _colombianPhone(user?.cellPhone)),
-      ('Correo electrónico', user?.email.trim() ?? ''),
+      (_emailLabel, user?.email.trim() ?? ''),
     ].where((detail) => detail.$2.isNotEmpty).toList(growable: false);
     final animalDetails = <(String, String)>[
       ('Animal Record ID', animal.code.trim()),
@@ -359,23 +387,11 @@ class _AppProfileInformation extends StatelessWidget {
       ('Raza', animal.breed?.trim() ?? ''),
       ('Sexo', animal.sexDisplay.trim()),
       ('Edad', animal.ageDisplay.trim()),
-      ('Peso', _weight(animal.weight)),
+      ('Peso', weightText ?? _weight(animal.weight)),
     ].where((detail) => detail.$2.isNotEmpty).toList(growable: false);
 
-    return Container(
+    return CertificateInformationCard(
       key: const Key('vaccination-card-app-information'),
-      padding: const EdgeInsets.all(AppSpacing.m),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: AppBorders.medium(),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x16000000),
-            blurRadius: 8,
-            offset: Offset(0, 3),
-          ),
-        ],
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -438,35 +454,78 @@ class _InformationSection extends StatelessWidget {
         if (details.isNotEmpty) const SizedBox(height: AppSpacing.m),
         for (var index = 0; index < details.length; index++) ...[
           if (index > 0) const SizedBox(height: AppSpacing.xs),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 112,
-                child: Text(
-                  details[index].$1,
-                  style: AppTypography.body4.copyWith(
-                    color: AppColors.greyBordes,
-                  ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Expanded(
-                child: Text(
-                  details[index].$2,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.body4.copyWith(
-                    color: AppColors.greyTextos,
-                  ),
-                ),
-              ),
-            ],
+          CertificateDetailRow(
+            label: details[index].$1,
+            value: Text(
+              details[index].$2,
+              maxLines: details[index].$1 == _emailLabel ? 1 : 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ],
     );
   }
+}
+
+class CertificateInformationCard extends StatelessWidget {
+  const CertificateInformationCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(AppSpacing.m),
+  });
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: padding,
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: AppBorders.medium(),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x16000000),
+          blurRadius: 8,
+          offset: Offset(0, 3),
+        ),
+      ],
+    ),
+    child: child,
+  );
+}
+
+class CertificateDetailRow extends StatelessWidget {
+  const CertificateDetailRow({
+    super.key,
+    required this.label,
+    required this.value,
+  });
+
+  final String label;
+  final Widget value;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        width: 112,
+        child: Text(
+          label,
+          style: AppTypography.body4.copyWith(color: AppColors.greyBordes),
+        ),
+      ),
+      const SizedBox(width: AppSpacing.xs),
+      Expanded(
+        child: DefaultTextStyle.merge(
+          style: AppTypography.body4.copyWith(color: AppColors.greyTextos),
+          child: value,
+        ),
+      ),
+    ],
+  );
 }
 
 class _VaccinationCardDocuments extends StatelessWidget {
@@ -555,31 +614,36 @@ class _VaccinationCardDocuments extends StatelessWidget {
   }
 }
 
-class _VaccinationCardFooter extends StatelessWidget {
-  const _VaccinationCardFooter();
+class CertificateFooter extends StatelessWidget {
+  const CertificateFooter({super.key, this.logoKey});
+
+  final Key? logoKey;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      key: const Key('vaccination-card-footer-logo'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Image.asset(
-          'assets/Logo/Imagotipo_blanco.png',
-          width: AppSpacing.xl,
-          height: 22,
-          fit: BoxFit.contain,
-        ),
-        const SizedBox(height: AppSpacing.xxs),
-        Text(
-          'ANIMAL RECORD',
-          style: AppTypography.body6.copyWith(
-            color: AppColors.white,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.5,
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xl),
+      child: Column(
+        key: logoKey,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Image.asset(
+            'assets/Logo/Imagotipo_blanco.png',
+            width: AppSpacing.xl,
+            height: 22,
+            fit: BoxFit.contain,
           ),
-        ),
-      ],
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            'ANIMAL RECORD',
+            style: AppTypography.body6.copyWith(
+              color: AppColors.white,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.5,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

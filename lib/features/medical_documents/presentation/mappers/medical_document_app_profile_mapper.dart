@@ -45,8 +45,9 @@ SharedFileAppProfile? sharedFileAppProfileByAnimalId(
 }
 
 SharedFilePatientAnalysisEntity sharedFilePatientFromAnimal(
-  AnimalModel animal,
-) {
+  AnimalModel animal, {
+  String? weightOverride,
+}) {
   return SharedFilePatientAnalysisEntity(
     name: animal.name.trim(),
     recordId: animal.code.trim(),
@@ -55,7 +56,7 @@ SharedFilePatientAnalysisEntity sharedFilePatientFromAnimal(
     sex: animal.sexDisplay.trim(),
     color: animal.colorAndMarkings?.trim() ?? '',
     age: animal.ageDisplay.trim(),
-    weight: sharedFileWeight(animal.weight),
+    weight: weightOverride ?? sharedFileWeight(animal.weight),
   );
 }
 

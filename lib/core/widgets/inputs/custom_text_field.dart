@@ -20,6 +20,7 @@ class CustomTextField extends StatefulWidget {
   final Widget? prefixIcon;
   final String? prefixText;
   final TextStyle? labelStyle;
+  final Color? optionalLabelColor;
   final TextStyle? hintStyle;
   final InputBorder? border;
   final InputBorder? enabledBorder;
@@ -64,6 +65,7 @@ class CustomTextField extends StatefulWidget {
     this.prefixIcon,
     this.prefixText,
     this.labelStyle,
+    this.optionalLabelColor,
     this.hintStyle,
     this.border,
     this.enabledBorder,
@@ -258,14 +260,21 @@ class _CustomTextFieldState extends State<CustomTextField> {
                       text: widget.label
                           .replaceAll(' (Opcional)', '')
                           .replaceAll('(Opcional)', '')
+                          .replaceAll('(opcional)', '')
                           .trim(),
                       style: (widget.labelStyle ?? AppTypography.body6),
                     ),
-                    if (widget.label.contains('(Opcional)'))
+                    if (widget.label.toLowerCase().contains('(opcional)'))
                       TextSpan(
-                        text: ' (Opcional)',
+                        text: widget.label.contains('(opcional)')
+                            ? ' (opcional)'
+                            : ' (Opcional)',
                         style: (widget.labelStyle ?? AppTypography.body6)
-                            .copyWith(color: AppColors.greyBordes),
+                            .copyWith(
+                              color:
+                                  widget.optionalLabelColor ??
+                                  AppColors.greyBordes,
+                            ),
                       ),
                   ],
                 ),

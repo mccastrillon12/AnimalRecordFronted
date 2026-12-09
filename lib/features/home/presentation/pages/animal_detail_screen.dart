@@ -22,6 +22,7 @@ import 'package:animal_record/features/home/presentation/widgets/animal_photo_ed
 import 'package:animal_record/features/home/presentation/pages/animal_empty_feature_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_weight_screen.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_deworming_screen.dart';
 import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -602,6 +603,8 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
                   );
                 } else if (entry.value == 'Peso') {
                   await _openWeightSection(animal);
+                } else if (entry.value == 'Desparasitaciones') {
+                  await _openModalPage(AnimalDewormingScreen(animal: animal));
                 } else if (entry.value == 'Órdenes, fórmulas y remisiones') {
                   await _openDocumentsSection(animal);
                 } else if (entry.value == 'Imágenes diagnósticas') {

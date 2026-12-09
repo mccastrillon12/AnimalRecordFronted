@@ -13,6 +13,7 @@ class PickerField extends StatelessWidget {
     required this.onTap,
     this.enabled = true,
     this.textStyle,
+    this.labelStyle,
     this.ellipsize = false,
   });
 
@@ -22,6 +23,7 @@ class PickerField extends StatelessWidget {
   final VoidCallback onTap;
   final bool enabled;
   final TextStyle? textStyle;
+  final TextStyle? labelStyle;
   final bool ellipsize;
 
   @override
@@ -34,7 +36,7 @@ class PickerField extends StatelessWidget {
             height: AppSpacing.labelHeight,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text(label, style: AppTypography.body6),
+              child: Text(label, style: labelStyle ?? AppTypography.body6),
             ),
           ),
           const SizedBox(height: AppSpacing.inputTopPadding),

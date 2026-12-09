@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+const dewormingCardPdfTitle = 'Carné de desparasitación';
+
 class SharedFileAnalysisEntity extends Equatable {
   final String documentType;
   final String documentNumber;
@@ -19,6 +21,8 @@ class SharedFileAnalysisEntity extends Equatable {
   final List<SharedFileAnalysisSectionEntity> sections;
   final String? observations;
   final String? originalUrl;
+
+  bool get isDewormingCard => documentType == dewormingCardPdfTitle;
 
   const SharedFileAnalysisEntity({
     required this.documentType,
