@@ -52,6 +52,8 @@ class _AgendaContentState extends State<AgendaContent> {
   List<AgendaEvent> _events = [];
   DateTime? _month;
   int _loadGeneration = 0;
+  int _focusGeneration = 0;
+  final _selectedDayAnchor = GlobalKey();
   bool _loading = false;
   bool _opening = false;
   static const _eventBarrierColor = Colors.black26;
@@ -128,16 +130,33 @@ class _AgendaContentState extends State<AgendaContent> {
     }
   }
 
-  void _selectDay(DateTime day) {
+  Future<void> _selectDay(DateTime day, {bool focus = true}) async {
+    final generation = ++_focusGeneration;
     final previous = _range;
     setState(() {
       _selectedDay = AgendaDates.day(day);
-      _month = null;
+      if (_month != null) _month = DateTime(day.year, day.month);
     });
-    if (_range != previous) unawaited(_load(clear: true));
+    if (_range != previous) await _load(clear: true);
+    if (!mounted || !focus || generation != _focusGeneration) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _focusGeneration) return;
+      final target = _selectedDayAnchor.currentContext;
+      if (target == null) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          target,
+          alignment: 0.06,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        ),
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _browseMonth(DateTime? month) {
+    _focusGeneration++;
     final previous = _range;
     setState(() => _month = month);
     if (_range != previous) unawaited(_load(clear: true));
@@ -328,54 +347,61 @@ class _AgendaContentState extends State<AgendaContent> {
   Widget _buildAgendaList(Map<DateTime, List<AgendaEvent>> groups) {
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView(
+      child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(
           bottom: HomeFloatingAction.scrollClearance,
         ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
-            child: Text('Agenda', style: AppTypography.heading2),
-          ),
-          const SizedBox(height: AppSpacing.l),
-          AgendaCalendar(
-            key: ValueKey(_calendarReset),
-            today: _today,
-            selectedDay: _selectedDay,
-            hasEvents: (day) => _events.any((event) => event.occursOn(day)),
-            onSelectDay: _selectDay,
-            onSwipeMonth: _selectDay,
-            onBrowseMonth: _browseMonth,
-          ),
-          if (_loadError case final error?)
-            TextButton(onPressed: _load, child: Text('$error Reintentar'))
-          else if (groups.isEmpty && _loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-              child: Center(child: AppLoadingIndicator()),
-            )
-          else if (groups.isEmpty)
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.l,
-                AppSpacing.xxl,
-                AppSpacing.l,
-                AppSpacing.l,
-              ),
-              child: Text(
-                'Toca el botón "+" para añadir un evento',
-                style: AppTypography.body4.copyWith(color: AppColors.greyMedio),
-                textAlign: TextAlign.center,
-              ),
-            )
-          else
-            AgendaTimeline(
-              groups: groups,
-              today: _today,
-              onOpenEvent: (event) => _openEvent(event.id),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+              child: Text('Agenda', style: AppTypography.heading2),
             ),
-        ],
+            const SizedBox(height: AppSpacing.l),
+            AgendaCalendar(
+              key: ValueKey(_calendarReset),
+              today: _today,
+              selectedDay: _selectedDay,
+              hasEvents: (day) => _events.any((event) => event.occursOn(day)),
+              onSelectDay: _selectDay,
+              onSwipeWeek: (day) => _selectDay(day, focus: false),
+              onBrowseMonth: _browseMonth,
+            ),
+            if (_loadError case final error?)
+              TextButton(onPressed: _load, child: Text('$error Reintentar'))
+            else if (groups.isEmpty && _loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
+                child: Center(child: AppLoadingIndicator()),
+              )
+            else if (groups.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.l,
+                  AppSpacing.xxl,
+                  AppSpacing.l,
+                  AppSpacing.l,
+                ),
+                child: Text(
+                  'Toca el botón "+" para añadir un evento',
+                  style: AppTypography.body4.copyWith(
+                    color: AppColors.greyMedio,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              )
+            else
+              AgendaTimeline(
+                groups: groups,
+                today: _today,
+                selectedDay: _selectedDay,
+                selectedDayAnchor: _selectedDayAnchor,
+                onOpenEvent: (event) => _openEvent(event.id),
+              ),
+          ],
+        ),
       ),
     );
   }

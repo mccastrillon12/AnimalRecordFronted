@@ -6,11 +6,22 @@ import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:flutter/material.dart';
 
 const _daysPerWeek = DateTime.daysPerWeek;
+const _dayRowHeight = 50.0;
+const _pageDuration = Duration(milliseconds: 220);
 const _weekdays = ['DOM', 'LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB'];
 const _headerPadding = EdgeInsets.symmetric(horizontal: AppSpacing.xxs);
 
 DateTime _startOfWeek(DateTime date) =>
     DateUtils.addDaysToDate(date, -(date.weekday % _daysPerWeek));
+
+int _monthPage(DateTime month) => month.year * 12 + month.month - 1;
+
+int _weeksInMonth(DateTime month) =>
+    (month.weekday % _daysPerWeek +
+        DateUtils.getDaysInMonth(month.year, month.month) +
+        _daysPerWeek -
+        1) ~/
+    _daysPerWeek;
 
 String _monthAndYear(DateTime date) =>
     '${StringFormatters.spanishMonthName(date.month)} ${date.year}';
@@ -22,7 +33,7 @@ class AgendaCalendar extends StatefulWidget {
     required this.selectedDay,
     required this.hasEvents,
     required this.onSelectDay,
-    required this.onSwipeMonth,
+    required this.onSwipeWeek,
     required this.onBrowseMonth,
   });
 
@@ -30,7 +41,7 @@ class AgendaCalendar extends StatefulWidget {
   final DateTime selectedDay;
   final bool Function(DateTime) hasEvents;
   final ValueChanged<DateTime> onSelectDay;
-  final ValueChanged<DateTime> onSwipeMonth;
+  final ValueChanged<DateTime> onSwipeWeek;
   final ValueChanged<DateTime?> onBrowseMonth;
 
   @override
@@ -38,33 +49,93 @@ class AgendaCalendar extends StatefulWidget {
 }
 
 class _AgendaCalendarState extends State<AgendaCalendar> {
+  static const _initialPage = 100000;
+  late final DateTime _firstWeek = _startOfWeek(widget.selectedDay);
+  late PageController _weekController = PageController(
+    initialPage: _initialPage,
+    keepPage: false,
+  );
+  PageController? _monthController;
   DateTime? _visibleMonth;
   int? _yearBeingBrowsed;
   double _swipeDistance = 0;
+
+  int _pageFor(DateTime day) =>
+      _initialPage +
+      DateTime.utc(day.year, day.month, day.day)
+              .difference(
+                DateTime.utc(_firstWeek.year, _firstWeek.month, _firstWeek.day),
+              )
+              .inDays ~/
+          _daysPerWeek;
+
+  DateTime _weekFor(int page) =>
+      DateUtils.addDaysToDate(_firstWeek, (page - _initialPage) * _daysPerWeek);
+
+  void _resetWeekPage(DateTime day) {
+    _weekController.dispose();
+    _weekController = PageController(
+      initialPage: _pageFor(_startOfWeek(day)),
+      keepPage: false,
+    );
+  }
+
+  @override
+  void dispose() {
+    _weekController.dispose();
+    _monthController?.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(covariant AgendaCalendar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedDay != widget.selectedDay) {
-      _visibleMonth = null;
-      _yearBeingBrowsed = null;
+      if (_visibleMonth != null) return;
+      final page = _pageFor(_startOfWeek(widget.selectedDay));
+      if (!_weekController.hasClients) {
+        _resetWeekPage(widget.selectedDay);
+      } else if (_weekController.page?.round() != page) {
+        _weekController.jumpToPage(page);
+      }
     }
   }
 
   void _expand() {
     final day = widget.selectedDay;
-    _showMonth(DateTime(day.year, day.month));
+    _openMonth(DateTime(day.year, day.month));
   }
 
-  void _showMonth(DateTime month) {
+  void _openMonth(DateTime month, {bool notify = true}) {
+    _monthController?.dispose();
+    _monthController = PageController(
+      initialPage: _monthPage(month),
+      keepPage: false,
+    );
+    _showMonth(month, notify: notify);
+  }
+
+  void _moveMonth(int step) {
+    final controller = _monthController;
+    final month = _visibleMonth;
+    if (controller == null || !controller.hasClients || month == null) return;
+    controller.animateToPage(
+      _monthPage(month) + step,
+      duration: _pageDuration,
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _showMonth(DateTime month, {bool notify = true}) {
     setState(() {
       _visibleMonth = month;
       _yearBeingBrowsed = null;
     });
-    widget.onBrowseMonth(month);
+    if (notify) widget.onBrowseMonth(month);
   }
 
   void _collapse() {
+    _resetWeekPage(widget.selectedDay);
     _reset();
     widget.onBrowseMonth(null);
   }
@@ -77,20 +148,24 @@ class _AgendaCalendarState extends State<AgendaCalendar> {
   }
 
   void _selectDay(DateTime day) {
-    if (_visibleMonth != null) _reset();
+    final month = _visibleMonth;
+    if (month != null && (month.year != day.year || month.month != day.month)) {
+      _openMonth(DateTime(day.year, day.month), notify: false);
+    }
     widget.onSelectDay(day);
   }
 
-  void _swipeMonth(DragEndDetails _) {
+  void _swipePeriod(DragEndDetails _) {
     if (_swipeDistance.abs() < AppSpacing.xl) return;
-    final selected = widget.selectedDay;
-    final target = DateTime(
-      selected.year,
-      selected.month + (_swipeDistance < 0 ? 1 : -1),
-    );
-    final lastDay = DateUtils.getDaysInMonth(target.year, target.month);
-    widget.onSwipeMonth(
-      DateTime(target.year, target.month, selected.day.clamp(1, lastDay)),
+    final step = _swipeDistance < 0 ? 1 : -1;
+    if (_visibleMonth != null) {
+      _moveMonth(step);
+      return;
+    }
+    _weekController.animateToPage(
+      _pageFor(_startOfWeek(widget.selectedDay)) + step,
+      duration: _pageDuration,
+      curve: Curves.easeOut,
     );
   }
 
@@ -100,14 +175,6 @@ class _AgendaCalendarState extends State<AgendaCalendar> {
     final isExpanded = month != null;
     final browsingYear = _yearBeingBrowsed;
     final referenceDay = month ?? widget.selectedDay;
-    final start = _startOfWeek(referenceDay);
-    final weekCount = month == null
-        ? 1
-        : (month.weekday % _daysPerWeek +
-                  DateUtils.getDaysInMonth(month.year, month.month) +
-                  _daysPerWeek -
-                  1) ~/
-              _daysPerWeek;
 
     return Material(
       color: AppColors.white,
@@ -118,11 +185,13 @@ class _AgendaCalendarState extends State<AgendaCalendar> {
         alignment: Alignment.topCenter,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: isExpanded ? null : (_) => _swipeDistance = 0,
-          onHorizontalDragUpdate: isExpanded
+          onHorizontalDragStart: browsingYear != null
+              ? null
+              : (_) => _swipeDistance = 0,
+          onHorizontalDragUpdate: browsingYear != null
               ? null
               : (details) => _swipeDistance += details.delta.dx,
-          onHorizontalDragEnd: isExpanded ? null : _swipeMonth,
+          onHorizontalDragEnd: browsingYear != null ? null : _swipePeriod,
           child: Column(
             children: [
               Padding(
@@ -167,17 +236,19 @@ class _AgendaCalendarState extends State<AgendaCalendar> {
                   title: browsingYear?.toString() ?? _monthAndYear(month),
                   onChangePeriod: (step) {
                     if (browsingYear == null) {
-                      _showMonth(DateTime(month.year, month.month + step));
+                      _moveMonth(step);
                     } else {
                       setState(() => _yearBeingBrowsed = browsingYear + step);
                     }
                   },
                   unit: browsingYear == null ? 'Mes' : 'Año',
-                  onTitlePressed: () => setState(() {
-                    _yearBeingBrowsed = browsingYear == null
-                        ? month.year
-                        : null;
-                  }),
+                  onTitlePressed: () {
+                    if (browsingYear == null) {
+                      setState(() => _yearBeingBrowsed = month.year);
+                    } else {
+                      _openMonth(month);
+                    }
+                  },
                 ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(
@@ -186,22 +257,53 @@ class _AgendaCalendarState extends State<AgendaCalendar> {
                   AppSpacing.s,
                   AppSpacing.s,
                 ),
-                child: browsingYear == null
-                    ? _CalendarDays(
-                        start: start,
-                        weekCount: weekCount,
-                        visibleMonth: referenceDay.month,
-                        today: widget.today,
-                        selectedDay: widget.selectedDay,
-                        hasEvents: widget.hasEvents,
-                        onSelectDay: _selectDay,
+                child: !isExpanded
+                    ? Column(
+                        children: [
+                          const _WeekdayLabels(),
+                          const SizedBox(height: AppSpacing.xs),
+                          SizedBox(
+                            height: _dayRowHeight,
+                            child: PageView.builder(
+                              key: ObjectKey(_weekController),
+                              controller: _weekController,
+                              onPageChanged: (page) {
+                                final selected = widget.selectedDay;
+                                final day = DateUtils.addDaysToDate(
+                                  _weekFor(page),
+                                  selected.weekday % _daysPerWeek,
+                                );
+                                if (!DateUtils.isSameDay(day, selected))
+                                  widget.onSwipeWeek(day);
+                              },
+                              itemBuilder: (context, page) {
+                                final week = _weekFor(page);
+                                final day = DateUtils.addDaysToDate(
+                                  week,
+                                  widget.selectedDay.weekday % _daysPerWeek,
+                                );
+                                return _CalendarDays(
+                                  start: week,
+                                  weekCount: 1,
+                                  visibleMonth: day.month,
+                                  today: widget.today,
+                                  selectedDay: widget.selectedDay,
+                                  hasEvents: widget.hasEvents,
+                                  onSelectDay: _selectDay,
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       )
+                    : browsingYear == null
+                    ? _buildMonthPager(month)
                     : _MonthPicker(
                         selectedMonth: browsingYear == month?.year
                             ? month?.month
                             : null,
                         onSelectMonth: (month) =>
-                            _showMonth(DateTime(browsingYear, month)),
+                            _openMonth(DateTime(browsingYear, month)),
                       ),
               ),
             ],
@@ -210,6 +312,39 @@ class _AgendaCalendarState extends State<AgendaCalendar> {
       ),
     );
   }
+
+  Widget _buildMonthPager(DateTime month) => Column(
+    children: [
+      const _WeekdayLabels(),
+      const SizedBox(height: AppSpacing.xs),
+      SizedBox(
+        height: _weeksInMonth(month) * _dayRowHeight,
+        child: PageView.builder(
+          key: ObjectKey(_monthController),
+          controller: _monthController,
+          onPageChanged: (page) =>
+              _showMonth(DateTime(page ~/ 12, page % 12 + 1)),
+          itemBuilder: (context, page) {
+            final visible = DateTime(page ~/ 12, page % 12 + 1);
+            return OverflowBox(
+              alignment: Alignment.topCenter,
+              minHeight: 0,
+              maxHeight: 6 * _dayRowHeight,
+              child: _CalendarDays(
+                start: _startOfWeek(visible),
+                weekCount: _weeksInMonth(visible),
+                visibleMonth: visible.month,
+                today: widget.today,
+                selectedDay: widget.selectedDay,
+                hasEvents: widget.hasEvents,
+                onSelectDay: _selectDay,
+              ),
+            );
+          },
+        ),
+      ),
+    ],
+  );
 }
 
 class _CalendarHeader extends StatelessWidget {
@@ -265,6 +400,28 @@ class _CalendarHeader extends StatelessWidget {
   }
 }
 
+class _WeekdayLabels extends StatelessWidget {
+  const _WeekdayLabels();
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      for (final weekday in _weekdays)
+        Expanded(
+          child: Text(
+            weekday,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            style: AppTypography.body6.copyWith(
+              fontSize: 10,
+              color: AppColors.greyMedio,
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
 class _CalendarDays extends StatelessWidget {
   const _CalendarDays({
     required this.start,
@@ -288,23 +445,6 @@ class _CalendarDays extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Row(
-          children: [
-            for (final weekday in _weekdays)
-              Expanded(
-                child: Text(
-                  weekday,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  style: AppTypography.body6.copyWith(
-                    fontSize: 10,
-                    color: AppColors.greyMedio,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
         for (var week = 0; week < weekCount; week++)
           Row(
             children: [
@@ -350,7 +490,7 @@ class _CalendarDays extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppSpacing.l),
         onTap: () => onSelectDay(day),
         child: SizedBox(
-          height: 50,
+          height: _dayRowHeight,
           child: Center(
             child: Container(
               width: AppSpacing.xxl,

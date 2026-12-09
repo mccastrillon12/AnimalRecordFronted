@@ -13,10 +13,14 @@ class AgendaTimeline extends StatelessWidget {
     required this.groups,
     required this.today,
     required this.onOpenEvent,
+    required this.selectedDay,
+    required this.selectedDayAnchor,
   });
 
   final Map<DateTime, List<AgendaEvent>> groups;
   final DateTime today;
+  final DateTime selectedDay;
+  final GlobalKey selectedDayAnchor;
   final ValueChanged<AgendaEvent> onOpenEvent;
 
   static const _weekdays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -63,6 +67,7 @@ class AgendaTimeline extends StatelessWidget {
 
   Widget _dayGroup(DateTime day, List<AgendaEvent> events) {
     return Padding(
+      key: DateUtils.isSameDay(day, selectedDay) ? selectedDayAnchor : null,
       padding: const EdgeInsets.only(bottom: AppSpacing.m),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,

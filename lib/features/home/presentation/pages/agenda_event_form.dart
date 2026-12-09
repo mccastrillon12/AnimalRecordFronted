@@ -1,6 +1,7 @@
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
+import 'package:animal_record/core/theme/app_shadows.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
@@ -18,6 +19,7 @@ import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
 import 'package:animal_record/features/home/domain/repositories/agenda_repository.dart';
 import 'package:animal_record/features/home/domain/services/agenda_dates.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:uuid/uuid.dart';
 
 DateTime _atTime(DateTime date, TimeOfDay time) =>
@@ -48,6 +50,7 @@ class _AgendaEventFormState extends State<AgendaEventForm> {
   AgendaEventDraft? get _initial => widget.initialEvent?.draft;
   late String _title = _initial?.name ?? '';
   late String _notes = _initial?.notes ?? '';
+  final FocusNode _notesFocusNode = FocusNode();
   late bool _allDay = _initial?.allDay ?? false;
   late DateTime _startsAt =
       _initial?.start ??
@@ -274,6 +277,12 @@ class _AgendaEventFormState extends State<AgendaEventForm> {
   }
 
   @override
+  void dispose() {
+    _notesFocusNode.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_saving && !_hasChanges,
@@ -286,6 +295,12 @@ class _AgendaEventFormState extends State<AgendaEventForm> {
         titleStyle: AppTypography.body1,
         titlePadding: const EdgeInsets.only(top: 80, bottom: AppSpacing.l),
         showBottomActionWhenUnobstructed: true,
+        bottomPadding: const EdgeInsets.fromLTRB(
+          AppSpacing.l,
+          AppSpacing.m,
+          AppSpacing.l,
+          0,
+        ),
         bottomChild: CustomButton(
           text: 'Guardar',
           isLoading: _saving,
@@ -321,7 +336,15 @@ class _AgendaEventFormState extends State<AgendaEventForm> {
                   label: 'Desde',
                   value: _startsAt,
                   showTime: !_allDay,
-                  onChanged: (value) => setState(() => _startsAt = value),
+                  onChanged: (value) => setState(() {
+                    if (!DateUtils.isSameDay(_startsAt, value)) {
+                      _endsAt = _atTime(value, TimeOfDay.fromDateTime(_endsAt));
+                    }
+                    _startsAt = value;
+                    if (!_allDay && !_validRange) {
+                      _endsAt = _startsAt.add(const Duration(hours: 1));
+                    }
+                  }),
                 ),
                 const SizedBox(height: AppSpacing.m),
                 _EventDateTimeFields(
@@ -378,15 +401,81 @@ class _AgendaEventFormState extends State<AgendaEventForm> {
                 ],
                 const Divider(height: 1, color: AppColors.border),
                 const SizedBox(height: AppSpacing.m),
-                CustomTextField(
-                  label: 'Notas (Opcional)',
-                  maxLength: 5000,
-                  maxLines: 3,
-                  initialValue: _initial?.notes,
-                  errorText: _field == 'notes' ? _error : null,
-                  keyboardType: TextInputType.multiline,
-                  textCapitalization: TextCapitalization.sentences,
-                  onChanged: (value) => setState(() => _notes = value.trim()),
+                Container(
+                  width: double.infinity,
+                  constraints: const BoxConstraints(minHeight: 168),
+                  padding: const EdgeInsets.only(top: 6, bottom: 20),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(4),
+                    boxShadow: const [AppShadows.card],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsetsDirectional.only(
+                                start: 20,
+                              ),
+                              child: Text(
+                                'Notas',
+                                style: AppTypography.body4.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.greyMedio,
+                                ),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Editar notas',
+                            onPressed: _notesFocusNode.requestFocus,
+                            icon: SvgPicture.asset(
+                              'assets/icons/icon_edit 1.svg',
+                              width: 20,
+                              height: 20,
+                              colorFilter: const ColorFilter.mode(
+                                AppColors.greyMedio,
+                                BlendMode.srcIn,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: TextFormField(
+                          focusNode: _notesFocusNode,
+                          initialValue: _initial?.notes,
+                          maxLength: 5000,
+                          maxLines: 4,
+                          keyboardType: TextInputType.multiline,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: AppTypography.body4.copyWith(height: 1.55),
+                          decoration: InputDecoration(
+                            hintText: 'Escribe algunos detalles para recordar',
+                            hintStyle: AppTypography.body4.copyWith(
+                              color: const Color(0xFFC3C8CF),
+                            ),
+                            hintMaxLines: 2,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: EdgeInsets.zero,
+                            filled: false,
+                            isDense: true,
+                            counterText: '',
+                            errorText: _field == 'notes' ? _error : null,
+                          ),
+                          onChanged: (value) =>
+                              setState(() => _notes = value.trim()),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: AppSpacing.l),

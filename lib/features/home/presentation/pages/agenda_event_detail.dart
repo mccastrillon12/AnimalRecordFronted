@@ -222,11 +222,21 @@ class _AgendaEventDetailState extends State<AgendaEventDetail> {
                         .join(' · '),
               style: AppTypography.body4,
             ),
-            _sectionLabel('Notas'),
-            if (draft.notes.isNotEmpty)
-              _buildNotes(draft.notes)
-            else
-              Text('Sin notas', style: AppTypography.body4),
+            if (draft.notes.trim().isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.only(
+                  top: AppSpacing.l,
+                  bottom: AppSpacing.xxs,
+                ),
+                child: Text(
+                  'Notas',
+                  style: AppTypography.body6.copyWith(
+                    color: AppColors.greyBordes,
+                  ),
+                ),
+              ),
+              _buildNotes(draft.notes),
+            ],
             if (_error != null) ...[
               const SizedBox(height: AppSpacing.l),
               Text(
@@ -250,7 +260,7 @@ class _AgendaEventDetailState extends State<AgendaEventDetail> {
 
   Widget _buildNotes(String notes) => LayoutBuilder(
     builder: (context, constraints) {
-      final style = AppTypography.body4;
+      final style = AppTypography.body4.copyWith(height: 1.55);
       final preview = TextPainter(
         text: TextSpan(text: notes, style: style),
         textDirection: Directionality.of(context),
@@ -282,7 +292,7 @@ class _AgendaEventDetailState extends State<AgendaEventDetail> {
                 ),
                 onPressed: () =>
                     setState(() => _notesExpanded = !_notesExpanded),
-                child: Text(_notesExpanded ? 'Leer menos' : 'Leer más'),
+                child: Text(_notesExpanded ? 'Ver menos' : 'Ver más'),
               ),
             ),
         ],
