@@ -22,7 +22,9 @@ class AnimalWeightChart extends StatefulWidget {
 }
 
 class _AnimalWeightChartState extends State<AnimalWeightChart> {
-  int _days = 30;
+  static const _recent = 0;
+  static const _recentLimit = 6;
+  int _days = _recent;
   int _page = 0;
   int? _selected;
   DateTimeRange? _customRange;
@@ -63,22 +65,37 @@ class _AnimalWeightChartState extends State<AnimalWeightChart> {
 
   @override
   Widget build(BuildContext context) {
-    final sorted = widget.records.toList()
-      ..sort((a, b) => a.date.compareTo(b.date));
+    final ordered = widget.records.indexed.toList()
+      ..sort((a, b) {
+        final byDate = a.$2.date.compareTo(b.$2.date);
+        return byDate == 0 ? b.$1.compareTo(a.$1) : byDate;
+      });
+    final sorted = ordered.map((entry) => entry.$2).toList();
     if (sorted.isEmpty) return const SizedBox.shrink();
     final first = _civilDate(sorted.first.date);
     final latest = _civilDate(sorted.last.date);
     final range = _customRange;
-    final end = range == null
+    final showRecent = range == null && _days == _recent;
+    final lastIndex = math.max(1, sorted.length - _page * _recentLimit);
+    final firstIndex = math.max(0, lastIndex - _recentLimit);
+    final recent = showRecent ? sorted.sublist(firstIndex, lastIndex) : null;
+    final end = recent != null
+        ? _civilDate(recent.last.date)
+        : range == null
         ? latest.subtract(Duration(days: _page * _days))
         : _civilDate(range.end);
-    final start = range == null
+    final start = recent != null
+        ? _civilDate(recent.first.date)
+        : range == null
         ? end.subtract(Duration(days: _days - 1))
         : _civilDate(range.start);
-    final records = sorted.where((record) {
-      final date = _civilDate(record.date);
-      return !date.isBefore(start) && !date.isAfter(end);
-    }).toList();
+    final records =
+        recent ??
+        sorted.where((record) {
+          final date = _civilDate(record.date);
+          return !date.isBefore(start) && !date.isAfter(end);
+        }).toList();
+    final hasOlder = showRecent ? firstIndex > 0 : first.isBefore(start);
 
     return Column(
       children: [
@@ -90,7 +107,7 @@ class _AnimalWeightChartState extends State<AnimalWeightChart> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    onPressed: range == null && first.isBefore(start)
+                    onPressed: range == null && hasOlder
                         ? () => _move(1)
                         : null,
                     constraints: const BoxConstraints.tightFor(
@@ -139,10 +156,11 @@ class _AnimalWeightChartState extends State<AnimalWeightChart> {
             AppDropdown<int>(
               label: '',
               hint: 'Personalizado',
-              width: range == null ? 109 : 137,
+              width: range == null && !showRecent ? 109 : 137,
               value: range == null ? _days : null,
-              items: const [7, 30, 365],
+              items: const [_recent, 7, 30, 365],
               itemAsString: (days) => switch (days) {
+                _recent => 'Recientes',
                 7 => 'Semana',
                 30 => 'Mes',
                 _ => 'Año',
@@ -279,7 +297,7 @@ class _WeightPainter extends CustomPainter {
     for (var i = 0; i <= 6; i++) {
       final x = left + (right - left) * i / 6;
       canvas.drawLine(Offset(x, bottom), Offset(x, bottom + 7), grid);
-      if (i % 3 == 0) {
+      if (i % 3 == 0 && (start != end || i == 6)) {
         final date = DateTime(
           start.year,
           start.month,
@@ -456,12 +474,14 @@ class _WeightPainter extends CustomPainter {
     const top = _plotTop;
     final bottom = size.height - 39;
     final (lower, upper) = _bounds();
-    return records
+    return records.indexed
         .map(
-          (record) => Offset(
-            _chartX(record.date, start, end, size.width),
+          (entry) => Offset(
+            start == end && records.length > 1
+                ? 40 + (size.width - 68) * entry.$1 / (records.length - 1)
+                : _chartX(entry.$2.date, start, end, size.width),
             bottom -
-                (preferences.displayWeight(record.weightKg) - lower) /
+                (preferences.displayWeight(entry.$2.weightKg) - lower) /
                     (upper - lower) *
                     (bottom - top),
           ),
@@ -493,10 +513,12 @@ DateTime _civilDate(DateTime date) =>
     DateTime.utc(date.year, date.month, date.day);
 
 double _chartX(DateTime date, DateTime start, DateTime end, double width) =>
-    40 +
-    (width - 68) *
-        _civilDate(date).difference(start).inDays /
-        math.max(1, end.difference(start).inDays);
+    start == end
+    ? width - 28
+    : 40 +
+          (width - 68) *
+              _civilDate(date).difference(start).inDays /
+              math.max(1, end.difference(start).inDays);
 
 String _number(num value) =>
     value.toStringAsFixed(value % 1 == 0 ? 0 : 1).replaceAll('.', ',');
