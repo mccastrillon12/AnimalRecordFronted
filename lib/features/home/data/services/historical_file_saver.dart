@@ -11,7 +11,11 @@ class HistoricalFileSaver implements HistoricalFileSaveService {
   );
 
   @override
-  Future<bool> save(List<int> downloadedBytes, String suggestedName) async {
+  Future<bool> save(
+    List<int> downloadedBytes,
+    String suggestedName, {
+    String? successNotificationTitle,
+  }) async {
     if (downloadedBytes.isEmpty) throw const FormatException('Archivo vacío');
     final bytes = Uint8List.fromList(downloadedBytes);
     final safeName = suggestedName.trim().replaceAll(
@@ -20,12 +24,31 @@ class HistoricalFileSaver implements HistoricalFileSaveService {
     );
     final fileName = safeName.isEmpty ? 'historico.bin' : safeName;
     if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+      final mimeType = fileName.toLowerCase().endsWith('.xlsx')
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'application/octet-stream';
       final result = await _mobileDownloads.invokeMethod<String>('saveFile', {
         'fileName': fileName,
-        'mimeType': 'application/octet-stream',
+        'mimeType': mimeType,
         'bytes': bytes,
+        if (successNotificationTitle != null) 'keepPreview': true,
       });
-      return result != null;
+      if (result == null) return false;
+      if (successNotificationTitle != null) {
+        try {
+          await _mobileDownloads.invokeMethod<void>('notifyDownloadComplete', {
+            'title': successNotificationTitle,
+            'fileName': fileName,
+            'mimeType': mimeType,
+            'savedFile': result,
+          });
+        } on PlatformException {
+          // Notification delivery is independent of the completed save.
+        } on MissingPluginException {
+          // A native build without notification support can still save files.
+        }
+      }
+      return true;
     }
     return await FilePicker.saveFile(
           dialogTitle: 'Guardar archivo histórico',

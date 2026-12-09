@@ -1,3 +1,4 @@
+import 'package:animal_record/core/widgets/buttons/record_actions_menu.dart';
 import 'dart:typed_data';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/features/home/domain/usecases/animal_history_usecases.dart';
@@ -43,7 +44,6 @@ class _AnimalDiaryScreenState extends State<AnimalDiaryScreen> {
   bool _showSuccessSnackbar = false;
   String _snackbarMessage = 'Nota guardada exitosamente.';
   final Set<String> _expandedEntryIds = {};
-  String? _openMenuEntryId;
   String? _playingAttachmentId;
   final Map<String, Uint8List> _historicalAttachmentBytes = {};
   bool get _usesTransferPreview =>
@@ -787,99 +787,10 @@ class _AnimalDiaryScreenState extends State<AnimalDiaryScreen> {
 
   Widget _buildPopupMenu(DiaryEntryEntity entry) {
     if (_readOnly) return const SizedBox.shrink();
-    final isOpen = _openMenuEntryId == entry.id;
-
-    return PopupMenuButton<String>(
-      onOpened: () => setState(() => _openMenuEntryId = entry.id),
-      onCanceled: () => setState(() => _openMenuEntryId = null),
-      padding: EdgeInsets.zero,
-      color: AppColors.white,
-      constraints: const BoxConstraints(minWidth: 210, maxWidth: 210),
-      shape: RoundedRectangleBorder(borderRadius: AppBorders.medium()),
-      elevation: 4,
-      menuPadding: EdgeInsets.zero,
-      position: PopupMenuPosition.under,
-      offset: const Offset(0, 4),
-      onSelected: (value) {
-        setState(() => _openMenuEntryId = null);
-        if (value == 'edit') {
-          _navigateToEntry(entry);
-        } else if (value == 'delete') {
-          _confirmDelete(entry);
-        }
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem(
-          value: 'edit',
-          padding: const EdgeInsets.only(
-            left: 24,
-            right: 24,
-            top: 24,
-            bottom: 7,
-          ),
-          child: Row(
-            children: [
-              SvgPicture.asset(
-                'assets/icons/icon_edit 1.svg',
-                width: 24,
-                height: 24,
-                colorFilter: const ColorFilter.mode(
-                  AppColors.greyMedio,
-                  BlendMode.srcIn,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Flexible(child: Text('Editar', style: AppTypography.body4)),
-            ],
-          ),
-        ),
-        PopupMenuItem(
-          value: 'delete',
-          padding: const EdgeInsets.only(
-            left: 24,
-            right: 24,
-            top: 7,
-            bottom: 24,
-          ),
-          child: Row(
-            children: [
-              SvgPicture.asset(
-                'assets/icons/icon_trash.svg',
-                width: 24,
-                height: 24,
-                colorFilter: const ColorFilter.mode(
-                  AppColors.errorRojo,
-                  BlendMode.srcIn,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Flexible(
-                child: Text(
-                  'Eliminar registro',
-                  style: AppTypography.body4.copyWith(
-                    color: AppColors.errorRojo,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-      child: Container(
-        width: 28,
-        height: 28,
-        decoration: BoxDecoration(
-          color: isOpen ? AppColors.bgBlancoAntiFlash : Colors.transparent,
-          shape: BoxShape.circle,
-        ),
-        child: Center(
-          child: Icon(
-            Icons.more_horiz,
-            size: 24,
-            color: isOpen ? AppColors.primaryFrances : const Color(0xFF59667A),
-          ),
-        ),
-      ),
+    return RecordActionsMenu(
+      key: ValueKey(entry.id),
+      onEdit: () => _navigateToEntry(entry),
+      onDelete: () => _confirmDelete(entry),
     );
   }
 }

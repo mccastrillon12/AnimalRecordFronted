@@ -1,6 +1,7 @@
 package com.animalRecord.animal_record
 
 import android.Manifest
+import android.app.PendingIntent
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,7 +13,10 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -64,6 +68,19 @@ class MainActivity : FlutterFragmentActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             FILE_DOWNLOAD_CHANNEL,
         ).setMethodCallHandler { call, result ->
+            if (call.method == "notifyDownloadComplete") {
+                val title = call.argument<String>("title")
+                val fileName = call.argument<String>("fileName")
+                val mimeType = call.argument<String>("mimeType")
+                val savedFile = call.argument<String>("savedFile")
+                if (!title.isNullOrBlank() && !fileName.isNullOrBlank() &&
+                    !mimeType.isNullOrBlank() && !savedFile.isNullOrBlank()
+                ) {
+                    notifyDownloadComplete(title, fileName, mimeType, savedFile)
+                }
+                result.success(null)
+                return@setMethodCallHandler
+            }
             if (call.method != "saveFile") {
                 result.notImplemented()
                 return@setMethodCallHandler
@@ -89,6 +106,40 @@ class MainActivity : FlutterFragmentActivity() {
         }
 
         receiveSharedIntent(intent, notifyFlutter = false)
+    }
+
+    private fun notifyDownloadComplete(title: String, fileName: String, mimeType: String, savedFile: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        ) return
+
+        val manager = NotificationManagerCompat.from(this)
+        if (!manager.areNotificationsEnabled()) return
+
+        try {
+            val uri = Uri.parse(savedFile).takeIf { it.scheme == "content" }
+                ?: FileProvider.getUriForFile(this, "$packageName.weight_downloads", File(savedFile))
+            val viewFile = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val openFile = PendingIntent.getActivity(
+                this, uri.hashCode(), viewFile,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val notification = NotificationCompat.Builder(this, getString(R.string.animal_downloads_channel_id))
+                .setSmallIcon(R.drawable.ic_push_notification)
+                .setContentTitle(title)
+                .setContentText(fileName)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(fileName))
+                .setContentIntent(openFile)
+                .setAutoCancel(true)
+                .build()
+            manager.notify(UUID.randomUUID().toString(), 0, notification)
+        } catch (_: RuntimeException) {
+            // A notification failure must not change the result of the save.
+        }
     }
 
     private fun saveDownloadedFile(

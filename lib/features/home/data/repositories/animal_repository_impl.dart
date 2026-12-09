@@ -11,10 +11,12 @@ import 'package:animal_record/features/home/domain/services/animal_write_access.
 class AnimalRepositoryImpl implements AnimalRepository {
   final AnimalRemoteDataSource remoteDataSource;
   final AnimalWriteAccess writeAccess;
+  final void Function(String)? onWeightChanged;
 
   AnimalRepositoryImpl({
     required this.remoteDataSource,
     required this.writeAccess,
+    this.onWeightChanged,
   });
 
   @override
@@ -40,6 +42,7 @@ class AnimalRepositoryImpl implements AnimalRepository {
         params.id,
         params.toJson(),
       );
+      if (params.weight != null) onWeightChanged?.call(params.id);
       return Right(result);
     } on ApiException catch (error) {
       return Left(ServerFailure(error.message, statusCode: error.statusCode));

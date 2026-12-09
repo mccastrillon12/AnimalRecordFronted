@@ -131,6 +131,7 @@ import 'package:animal_record/features/medical_documents/data/datasources/pendin
 import 'package:animal_record/features/medical_documents/data/repositories/medical_documents_repository_impl.dart';
 import 'package:animal_record/features/medical_documents/data/services/medical_document_file_loader_impl.dart';
 import 'package:animal_record/features/medical_documents/data/services/medical_document_file_saver_impl.dart';
+import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
 import 'package:animal_record/features/medical_documents/data/services/medical_document_response_logger.dart';
 import 'package:animal_record/features/medical_documents/domain/repositories/medical_documents_repository.dart';
 import 'package:animal_record/features/medical_documents/domain/services/medical_document_file_loader.dart';
@@ -251,6 +252,7 @@ Future<void> init() async {
     () => CallbackSessionStateCleaner(() {
       sl<AnimalCubit>().reset();
       sl<MedicalDocumentsRepository>().clearCache();
+      sl<AnimalWeightService>().clearCache();
       sl<HistoricalAnimalPhotoStore>().clearMemory();
       sl<IncomingTransferPreviewRepository>().clear();
       sl<AnimalTransferRepository>().clearSessionState();
@@ -330,7 +332,12 @@ Future<void> init() async {
   );
 
   sl.registerLazySingleton<AnimalRepository>(
-    () => AnimalRepositoryImpl(remoteDataSource: sl(), writeAccess: sl()),
+    () => AnimalRepositoryImpl(
+      remoteDataSource: sl(),
+      writeAccess: sl(),
+      onWeightChanged: (id) =>
+          sl<AnimalWeightService>().invalidateAnimals([id]),
+    ),
   );
 
   sl.registerLazySingleton<AnimalRemoteDataSource>(
@@ -504,6 +511,8 @@ Future<void> init() async {
     () => MedicalDocumentsRepositoryImpl(
       remoteDataSource: sl(),
       writeAccess: sl(),
+      onClinicalHistoryAccepted: (ids) =>
+          sl<AnimalWeightService>().invalidateAnimals(ids),
     ),
   );
   sl.registerLazySingleton<MedicalDocumentsRemoteDataSource>(
@@ -565,6 +574,7 @@ Future<void> init() async {
 
   sl.registerLazySingleton(() => dio);
   sl.registerLazySingleton(() => ApiClient(dio: dio, logger: sl<Logger>()));
+  sl.registerLazySingleton(() => AnimalWeightService(sl()));
   sl.registerLazySingleton<AgendaRepository>(() => AgendaRepositoryImpl(sl()));
   sl.registerLazySingleton<AnimalGenealogyRepository>(
     () =>
@@ -589,8 +599,10 @@ Future<void> init() async {
     () => AnimalTransferRepositoryImpl(
       sl<AnimalTransferRemoteDataSource>(),
       animalsRemote: sl<AnimalRemoteDataSource>(),
-      onOwnershipChanged: (ids) =>
-          sl<MedicalDocumentsRepository>().invalidateAnimals(ids),
+      onOwnershipChanged: (ids) {
+        sl<MedicalDocumentsRepository>().invalidateAnimals(ids);
+        sl<AnimalWeightService>().invalidateAnimals(ids);
+      },
       onNotificationsChanged: () =>
           sl<TransferNotificationsCubit>().invalidate(),
     ),

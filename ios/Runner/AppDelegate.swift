@@ -3,6 +3,8 @@ import UIKit
 import MSAL
 import Photos
 import UniformTypeIdentifiers
+import UserNotifications
+import QuickLook
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, UIDocumentPickerDelegate {
@@ -16,6 +18,8 @@ import UniformTypeIdentifiers
   private var pendingDocumentFiles: [[String: String]] = []
   private var pendingDocumentExportResult: FlutterResult?
   private var pendingDocumentExportURL: URL?
+  private var keepDocumentPreview = false
+  private let downloadAlerts = DownloadNotificationDelegate()
 
   override func application(
     _ application: UIApplication,
@@ -27,6 +31,10 @@ import UniformTypeIdentifiers
       application,
       didFinishLaunchingWithOptions: launchOptions
     )
+    downloadAlerts.install()
+    downloadAlerts.onOpenFile = { [weak self] fileName in
+      self?.openDownloadPreview(named: fileName)
+    }
 
     if let controller = window?.rootViewController as? FlutterViewController {
       sharedFilesChannel = FlutterMethodChannel(
@@ -50,6 +58,18 @@ import UniformTypeIdentifiers
         binaryMessenger: controller.binaryMessenger
       )
       fileDownloadChannel?.setMethodCallHandler { [weak self] call, result in
+        if call.method == "notifyDownloadComplete" {
+          if let arguments = call.arguments as? [String: Any],
+             let title = arguments["title"] as? String, !title.isEmpty,
+             let fileName = arguments["fileName"] as? String {
+            self?.downloadAlerts.show(
+              title: title, fileName: fileName,
+              previewName: arguments["savedFile"] as? String
+            )
+          }
+          result(nil)
+          return
+        }
         guard call.method == "saveFile" else {
           result(FlutterMethodNotImplemented)
           return
@@ -82,6 +102,7 @@ import UniformTypeIdentifiers
         self?.presentDocumentExporter(
           named: fileName,
           data: typedData.data,
+          keepPreview: arguments["keepPreview"] as? Bool == true,
           result: result
         )
       }
@@ -147,6 +168,7 @@ import UniformTypeIdentifiers
   private func presentDocumentExporter(
     named fileName: String,
     data: Data,
+    keepPreview: Bool,
     result: @escaping FlutterResult
   ) {
     guard pendingDocumentExportResult == nil else {
@@ -159,8 +181,10 @@ import UniformTypeIdentifiers
     }
 
     do {
-      let exportDirectory = FileManager.default.temporaryDirectory
-        .appendingPathComponent("animal_record_downloads", isDirectory: true)
+      let exportDirectory = keepPreview
+        ? downloadPreviewDirectory
+        : FileManager.default.temporaryDirectory
+          .appendingPathComponent("animal_record_downloads", isDirectory: true)
       try FileManager.default.createDirectory(
         at: exportDirectory,
         withIntermediateDirectories: true
@@ -183,6 +207,7 @@ import UniformTypeIdentifiers
 
       pendingDocumentExportResult = result
       pendingDocumentExportURL = sourceURL
+      keepDocumentPreview = keepPreview
       let documentPicker = UIDocumentPickerViewController(
         forExporting: [sourceURL],
         asCopy: true
@@ -202,22 +227,45 @@ import UniformTypeIdentifiers
     _ controller: UIDocumentPickerViewController,
     didPickDocumentsAt urls: [URL]
   ) {
-    finishDocumentExport(result: urls.isEmpty ? nil : "files://saved")
+    finishDocumentExport(saved: !urls.isEmpty)
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-    finishDocumentExport(result: nil)
+    finishDocumentExport(saved: false)
   }
 
-  private func finishDocumentExport(result value: Any?) {
+  private func finishDocumentExport(saved: Bool) {
     let result = pendingDocumentExportResult
     let sourceURL = pendingDocumentExportURL
+    let previewName = saved && keepDocumentPreview ? sourceURL?.lastPathComponent : nil
     pendingDocumentExportResult = nil
     pendingDocumentExportURL = nil
-    if let sourceURL {
+    keepDocumentPreview = false
+    if let sourceURL, previewName == nil {
       try? FileManager.default.removeItem(at: sourceURL)
     }
-    result?(value)
+    result?(saved ? (previewName ?? "files://saved") : nil)
+  }
+
+  private var downloadPreviewDirectory: URL {
+    (FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory)
+      .appendingPathComponent("animal_record_download_previews", isDirectory: true)
+  }
+
+  private func openDownloadPreview(named fileName: String) {
+    guard (fileName as NSString).lastPathComponent == fileName,
+          fileName.lowercased().hasSuffix(".xlsx"),
+          let presenter = topViewController(from: window?.rootViewController) else { return }
+    let file = downloadPreviewDirectory.appendingPathComponent(fileName)
+    guard FileManager.default.fileExists(atPath: file.path) else {
+      let alert = UIAlertController(title: "Archivo guardado en Archivos",
+        message: "Abre el historial desde la ubicación donde lo guardaste.", preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: "Aceptar", style: .default))
+      presenter.present(alert, animated: true)
+      return
+    }
+    presenter.present(DownloadPreviewController(file: file), animated: true)
   }
 
   private func topViewController(from root: UIViewController?) -> UIViewController? {
@@ -391,5 +439,105 @@ import UniformTypeIdentifiers
           return true
       }
       return super.application(application, continue: userActivity, restorationHandler: restorationHandler)
+  }
+}
+
+/// Presents local download alerts and forwards existing push callbacks.
+private final class DownloadNotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+  private static let identifierPrefix = "animalrecord.download."
+  private weak var previousDelegate: UNUserNotificationCenterDelegate?
+  var onOpenFile: ((String) -> Void)?
+
+  func install() {
+    let center = UNUserNotificationCenter.current()
+    if center.delegate !== self {
+      previousDelegate = center.delegate
+      center.delegate = self
+    }
+  }
+
+  func show(title: String, fileName: String, previewName: String?) {
+    let center = UNUserNotificationCenter.current()
+    center.getNotificationSettings { settings in
+      guard settings.authorizationStatus == .authorized ||
+            settings.authorizationStatus == .provisional else { return }
+
+      let content = UNMutableNotificationContent()
+      content.title = title
+      content.body = fileName
+      if let previewName { content.userInfo = ["previewName": previewName] }
+      let request = UNNotificationRequest(
+        identifier: Self.identifierPrefix + UUID().uuidString,
+        content: content,
+        trigger: nil
+      )
+      center.add(request, withCompletionHandler: nil)
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    if notification.request.identifier.hasPrefix(Self.identifierPrefix) {
+      if #available(iOS 14.0, *) {
+        completionHandler([.banner, .list])
+      } else {
+        completionHandler([.alert])
+      }
+      return
+    }
+
+    if previousDelegate?.userNotificationCenter?(
+      center, willPresent: notification, withCompletionHandler: completionHandler
+    ) == nil {
+      completionHandler([])
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    if response.notification.request.identifier.hasPrefix(Self.identifierPrefix) {
+      if let fileName = response.notification.request.content.userInfo["previewName"] as? String {
+        DispatchQueue.main.async { [weak self] in self?.onOpenFile?(fileName) }
+      }
+      completionHandler()
+      return
+    }
+
+    if previousDelegate?.userNotificationCenter?(
+      center, didReceive: response, withCompletionHandler: completionHandler
+    ) == nil {
+      completionHandler()
+    }
+  }
+
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    openSettingsFor notification: UNNotification?
+  ) {
+    previousDelegate?.userNotificationCenter?(center, openSettingsFor: notification)
+  }
+}
+
+private final class DownloadPreviewController: QLPreviewController, QLPreviewControllerDataSource {
+  private let file: URL
+
+  init(file: URL) {
+    self.file = file
+    super.init(nibName: nil, bundle: nil)
+    dataSource = self
+  }
+
+  required init?(coder: NSCoder) { return nil }
+
+  func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+
+  func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+    file as NSURL
   }
 }

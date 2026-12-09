@@ -21,6 +21,8 @@ import 'package:animal_record/features/home/presentation/widgets/animal_creation
 import 'package:animal_record/features/home/presentation/widgets/animal_photo_edit.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_empty_feature_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_weight_screen.dart';
+import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
@@ -598,6 +600,8 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
                     AppRoutes.animalVaccinations,
                     arguments: animal,
                   );
+                } else if (entry.value == 'Peso') {
+                  await _openWeightSection(animal);
                 } else if (entry.value == 'Órdenes, fórmulas y remisiones') {
                   await _openDocumentsSection(animal);
                 } else if (entry.value == 'Imágenes diagnósticas') {
@@ -648,6 +652,17 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
       AppRoutes.animalClinicalHistory,
       arguments: animal,
     );
+  }
+
+  Future<void> _openWeightSection(AnimalModel animal) async {
+    final service = di.sl<AnimalWeightService>();
+    try {
+      await service.getAll(animal.id);
+    } catch (_) {
+      // Let the weight screen handle the failed load and offer a retry.
+    }
+    if (!mounted) return;
+    await _openModalPage(AnimalWeightScreen(animal: animal));
   }
 
   Future<void> _openDocumentsSection(AnimalModel animal) async {

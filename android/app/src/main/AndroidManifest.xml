@@ -17,6 +17,15 @@
             android:resource="@drawable/ic_push_notification" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_color"
             android:resource="@color/push_brand_blue" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.weight_downloads"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/weight_download_paths" />
+        </provider>
         <activity
             android:name=".MainActivity"
             android:exported="true"

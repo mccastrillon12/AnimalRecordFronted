@@ -71,6 +71,7 @@ class AppDropdown<T> extends StatefulWidget {
   /// sibling content down. Set to false for screens that already scroll
   /// (e.g. Edit Profile) where the overlay should float over content.
   final bool pushContent;
+  final bool scrollIntoViewOnOpen;
 
   /// When true, items keep their original list order instead of being sorted
   /// alphabetically.
@@ -118,6 +119,7 @@ class AppDropdown<T> extends StatefulWidget {
     this.isInline = false,
     this.showClearOption = true,
     this.pushContent = true,
+    this.scrollIntoViewOnOpen = true,
     this.preserveOrder = false,
     this.itemBuilder,
     this.triggerBuilder,
@@ -230,11 +232,13 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
           offset: _searchController.text.length,
         );
       }
-      Scrollable.ensureVisible(
-        context,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeInOut,
-      );
+      if (widget.scrollIntoViewOnOpen) {
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+        );
+      }
     });
   }
 
