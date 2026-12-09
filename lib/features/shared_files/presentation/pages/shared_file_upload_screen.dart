@@ -1,3 +1,5 @@
+import 'package:animal_record/core/widgets/inputs/selected_file_tile.dart';
+import 'package:animal_record/core/widgets/inputs/dashed_file_picker.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_colors.dart';
@@ -895,7 +897,7 @@ class _SharedFileUploadScreenState extends State<SharedFileUploadScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (isManualUpload) ...[
-                      _ManualFilePicker(
+                      DashedFilePicker(
                         hasSelectedFile: _manualFile != null,
                         onTap: _onManualFilePickerTap,
                       ),
@@ -1127,79 +1129,6 @@ class _AnalysisProgressOverlayState extends State<_AnalysisProgressOverlay> {
   }
 }
 
-class _ManualFilePicker extends StatelessWidget {
-  final bool hasSelectedFile;
-  final VoidCallback onTap;
-
-  const _ManualFilePicker({required this.hasSelectedFile, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: 'Seleccionar archivo o imagen',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: CustomPaint(
-          foregroundPainter: _DashedRoundedBorderPainter(
-            color: hasSelectedFile
-                ? AppColors.greyBordes
-                : AppColors.primaryAzulClaro,
-          ),
-          child: Container(
-            width: double.infinity,
-            height: 169,
-            decoration: BoxDecoration(
-              color: AppColors.bgBlancoAntiFlash,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 28),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SvgPicture.asset(
-                  'assets/icons/document-upload.svg',
-                  width: AppSpacing.iconSizeSmall,
-                  height: AppSpacing.iconSizeSmall,
-                  colorFilter: ColorFilter.mode(
-                    hasSelectedFile
-                        ? AppColors.greyBordes
-                        : AppColors.primaryAzulClaro,
-                    BlendMode.srcIn,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  'Pulsa aquí para subir un archivo o imagen',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: AppTypography.body3.copyWith(
-                    color: AppColors.greyTextos,
-                  ),
-                ),
-                Text(
-                  'PNG, JPG, JPEG o TIFF',
-                  style: AppTypography.body6.copyWith(
-                    color: AppColors.greyBordes,
-                  ),
-                ),
-                Text(
-                  'Archivos de hasta 10 MB',
-                  style: AppTypography.body6.copyWith(
-                    color: AppColors.greyBordes,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SelectedManualFile extends StatelessWidget {
   final SharedFileEntity file;
   final DateTime selectedAt;
@@ -1212,85 +1141,13 @@ class _SelectedManualFile extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 73,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
-      decoration: const BoxDecoration(
-        border: Border(
-          bottom: BorderSide(color: AppColors.greyDelineante, width: 1),
-        ),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: SizedBox(width: 60, height: 40, child: _buildThumbnail()),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          Expanded(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  file.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.body3.copyWith(
-                    color: AppColors.greyNegro,
-                  ),
-                ),
-                Row(
-                  children: [
-                    Text(
-                      _formattedSize,
-                      style: AppTypography.body6.copyWith(
-                        color: AppColors.greyBordes,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Flexible(
-                      child: Text(
-                        _formattedDateTime,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTypography.body6.copyWith(
-                          color: AppColors.greyTextos,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.m),
-          SizedBox(
-            width: 40,
-            child: Center(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onDelete,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: SvgPicture.asset(
-                    'assets/icons/icon_trash.svg',
-                    width: 22,
-                    height: 22,
-                    colorFilter: const ColorFilter.mode(
-                      AppColors.errorRojo,
-                      BlendMode.srcIn,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SelectedFileTile(
+    name: file.name,
+    thumbnail: _buildThumbnail(),
+    sizeText: _formattedSize,
+    dateText: _formattedDateTime,
+    onDelete: onDelete,
+  );
 
   Widget _buildThumbnail() {
     if (file.type == SharedFileType.image) {
@@ -1374,40 +1231,5 @@ class _SelectedManualFile extends StatelessWidget {
     final minute = selectedAt.minute.toString().padLeft(2, '0');
     final period = selectedAt.hour >= 12 ? 'p.m.' : 'a.m.';
     return '$date $hour:$minute $period';
-  }
-}
-
-class _DashedRoundedBorderPainter extends CustomPainter {
-  final Color color;
-
-  const _DashedRoundedBorderPainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(0.5, 0.5, size.width - 1, size.height - 1),
-          const Radius.circular(4),
-        ),
-      );
-
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final end = distance + 7 < metric.length ? distance + 7 : metric.length;
-        canvas.drawPath(metric.extractPath(distance, end), paint);
-        distance += 14;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedRoundedBorderPainter oldDelegate) {
-    return oldDelegate.color != color;
   }
 }

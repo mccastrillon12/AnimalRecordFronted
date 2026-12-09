@@ -6,7 +6,8 @@ class TransferPushTarget {
       documentId = null,
       vaccinationId = null,
       animalId = null,
-      calendarEventId = null;
+      calendarEventId = null,
+      dewormingRecordId = null;
 
   const TransferPushTarget.genealogy(
     this.notificationId,
@@ -15,7 +16,8 @@ class TransferPushTarget {
       documentId = null,
       vaccinationId = null,
       animalId = null,
-      calendarEventId = null;
+      calendarEventId = null,
+      dewormingRecordId = null;
 
   const TransferPushTarget.vaccination(
     this.notificationId,
@@ -24,15 +26,28 @@ class TransferPushTarget {
     this.animalId,
   ) : transferId = '',
       genealogyRequestId = null,
-      calendarEventId = null;
+      calendarEventId = null,
+      dewormingRecordId = null;
 
   const TransferPushTarget.calendar(this.notificationId, this.calendarEventId)
     : transferId = '',
       genealogyRequestId = null,
       documentId = null,
       vaccinationId = null,
-      animalId = null;
+      animalId = null,
+      dewormingRecordId = null;
 
+  const TransferPushTarget.deworming(
+    this.notificationId,
+    this.animalId,
+    this.dewormingRecordId,
+  ) : transferId = '',
+      genealogyRequestId = null,
+      documentId = null,
+      vaccinationId = null,
+      calendarEventId = null;
+
+  final String? dewormingRecordId;
   final String notificationId;
   final String transferId;
   final String? genealogyRequestId;
@@ -49,6 +64,16 @@ class TransferPushTarget {
     if (data == null || data['schemaVersion'] != '1') return null;
     final notification = data['notificationId'];
     if (notification is! String || !_id.hasMatch(notification)) return null;
+    if (data['type'] == NotificationItem.dewormingReminderType) {
+      final animal = data['animalId'];
+      final record = data['dewormingRecordId'];
+      return animal is String &&
+              _id.hasMatch(animal) &&
+              record is String &&
+              record.trim().isNotEmpty
+          ? TransferPushTarget.deworming(notification, animal, record)
+          : null;
+    }
     if (data['type'] == NotificationItem.calendarReminderType) {
       final eventId = data['calendarEventId'];
       return eventId is String && _id.hasMatch(eventId)
@@ -87,6 +112,11 @@ class TransferPushTarget {
 
   bool matches(NotificationItem item) {
     if (item.id != notificationId) return false;
+    if (dewormingRecordId != null) {
+      return item.isDewormingReminder &&
+          item.animalId == animalId &&
+          item.dewormingRecordId == dewormingRecordId;
+    }
     if (calendarEventId != null) {
       return item.isCalendarReminder && item.calendarEventId == calendarEventId;
     }

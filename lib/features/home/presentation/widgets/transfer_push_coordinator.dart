@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/presentation/navigation/deworming_notification_destination.dart';
 import 'dart:async';
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_notification_feedback.dart';
@@ -158,17 +159,19 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       if (!sameSession()) return;
       widget.notifications?.invalidate();
       if (!target.matches(notice)) throw const FormatException();
-      if (notice.isVaccinationReminder) {
-        final destination = await loadVaccinationNotificationDestination(
-          notice,
-        );
+      if (notice.isVaccinationReminder || notice.isDewormingReminder) {
+        final destination = notice.isDewormingReminder
+            ? await loadDewormingNotificationDestination(notice)
+            : await loadVaccinationNotificationDestination(notice);
         if (!sameSession()) return;
         _loading.hide();
         if (notice.readAt == null) unawaited(_markRead(notice.id));
         if (destination == null) {
           ErrorDisplay.showErrorOnOverlay(
             overlay,
-            vaccinationDocumentUnavailable,
+            notice.isDewormingReminder
+                ? dewormingCertificateUnavailable
+                : vaccinationDocumentUnavailable,
           );
         } else {
           await navigator.push<void>(

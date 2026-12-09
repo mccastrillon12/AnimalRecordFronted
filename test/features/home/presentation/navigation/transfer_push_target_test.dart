@@ -10,6 +10,32 @@ void main() {
     'transferId': '22222222-2222-4222-8222-222222222222',
   };
 
+  test(
+    'abre solo el registro de desparasitación que coincide con el aviso',
+    () {
+      const animalId = '33333333-3333-4333-8333-333333333333';
+      const recordId = '44444444-4444-4444-8444-444444444444';
+      final target = TransferPushTarget.parse({
+        ...valid,
+        'type': NotificationItem.dewormingReminderType,
+        'animalId': animalId,
+        'dewormingRecordId': recordId,
+      });
+      expect(target, isNotNull);
+      NotificationItem notice(String record) => NotificationItem(
+        id: valid['notificationId'] as String,
+        transferId: '',
+        animalId: animalId,
+        dewormingRecordId: record,
+        title: '',
+        text: '',
+        type: NotificationItem.dewormingReminderType,
+      );
+      expect(target!.matches(notice(recordId)), isTrue);
+      expect(target.matches(notice('otro-registro')), isFalse);
+    },
+  );
+
   test('rechaza los pushes que no son solicitudes recibidas', () {
     expect(TransferPushTarget.parse(valid), isNotNull);
     for (final changes in [

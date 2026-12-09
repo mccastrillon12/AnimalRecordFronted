@@ -1,0 +1,1342 @@
+import 'dart:typed_data';
+import 'package:animal_record/core/theme/app_borders.dart';
+import 'package:animal_record/core/theme/app_shadows.dart';
+import 'package:animal_record/core/widgets/inputs/selected_file_tile.dart';
+import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
+import 'package:animal_record/core/widgets/menus/app_popup_action_menu.dart';
+import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
+import 'package:animal_record/features/medical_documents/presentation/mappers/medical_document_app_profile_mapper.dart';
+import 'package:animal_record/features/shared_files/domain/entities/shared_file_analysis_entity.dart';
+import 'package:animal_record/features/shared_files/domain/usecases/export_shared_file_analysis_pdf_usecase.dart';
+import 'package:animal_record/core/widgets/media/image_preview_dialog.dart';
+import 'package:animal_record/core/widgets/inputs/dashed_file_picker.dart';
+import 'package:animal_record/core/widgets/feedback/app_loading_indicator.dart';
+import 'package:animal_record/core/widgets/feedback/empty_state_message.dart';
+import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
+import 'package:animal_record/core/utils/string_formatters.dart';
+import 'package:animal_record/core/constants/app_icons.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:animal_record/core/utils/error_display.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:animal_record/features/home/presentation/pages/vaccination_card_screen.dart';
+import 'package:animal_record/features/medical_documents/presentation/widgets/medical_document_card.dart';
+import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
+import 'package:animal_record/features/medical_documents/presentation/widgets/vaccination_reminder_fields.dart';
+import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
+import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
+import 'package:animal_record/core/widgets/buttons/custom_button.dart';
+import 'package:animal_record/core/injection_container.dart' as di;
+import 'package:animal_record/core/network/api_client.dart';
+import 'package:animal_record/core/theme/app_colors.dart';
+import 'package:animal_record/core/theme/app_spacing.dart';
+import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
+import 'package:animal_record/features/home/data/services/animal_deworming_service.dart';
+import 'package:animal_record/features/home/presentation/models/animal_model.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_status_tag.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'dart:convert';
+import 'package:uuid/uuid.dart';
+
+class AnimalDewormingScreen extends StatefulWidget {
+  final AnimalModel animal;
+  const AnimalDewormingScreen({super.key, required this.animal});
+  @override
+  State<AnimalDewormingScreen> createState() => _AnimalDewormingScreenState();
+}
+
+class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
+  String? get periodId => widget.animal.ownershipHistory?.periodId;
+  late final AnimalDewormingService service = AnimalDewormingService(
+    di.sl<ApiClient>(),
+  );
+  DewormingCurrent? current;
+  final records = <DewormingRecord>[];
+  String? cursor;
+  bool loading = true, historyLoading = false, historical = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    historical = periodId != null;
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    setState(() {
+      loading = true;
+      error = null;
+      records.clear();
+      cursor = null;
+    });
+    try {
+      final results = await Future.wait<dynamic>([
+        if (periodId == null) service.current(widget.animal.id),
+        service.history(widget.animal.id, periodId: periodId),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        current = periodId == null ? results[0] as DewormingCurrent : null;
+        final page = results.last as DewormingPage;
+        records.addAll(page.items);
+        cursor = page.nextCursor;
+        loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          error = e.toString();
+          loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _more() async {
+    if (cursor == null || historyLoading) return;
+    setState(() => historyLoading = true);
+    try {
+      final page = await service.history(
+        widget.animal.id,
+        cursor: cursor,
+        periodId: periodId,
+      );
+      if (mounted) {
+        setState(() {
+          records.addAll(page.items);
+          cursor = page.nextCursor;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => historyLoading = false);
+    }
+  }
+
+  Future<void> _detail(DewormingRecord record) async {
+    try {
+      final full = await service.detail(
+        widget.animal.id,
+        record.id,
+        periodId: periodId,
+      );
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => DewormingCertificate(
+            animal: widget.animal,
+            record: full,
+            service: service,
+            periodId: periodId,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ModalPageLayout(
+    title: 'Desparasitaciones',
+    titleStyle: AppTypography.heading2,
+    titlePadding: const EdgeInsets.only(top: 84, bottom: AppSpacing.m),
+    trailingIcon: IconButton(
+      tooltip: 'Cerrar',
+      onPressed: () => Navigator.pop(context),
+      icon: const Icon(Icons.close, color: AppColors.greyMedio),
+    ),
+    scrollBody: false,
+    bottomChild: !historical && widget.animal.canWrite && periodId == null
+        ? CustomButton(
+            text: '+ Nueva desparasitación',
+            onPressed: loading || current == null ? null : _create,
+          )
+        : null,
+    child: Column(
+      children: [
+        if (periodId == null)
+          DefaultTabController(
+            length: 2,
+            initialIndex: historical ? 1 : 0,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                color: AppColors.white,
+                border: Border(
+                  bottom: BorderSide(color: AppColors.greyDelineante),
+                ),
+              ),
+              child: TabBar(
+                onTap: (index) => setState(() => historical = index == 1),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
+                labelColor: AppColors.primaryFrances,
+                unselectedLabelColor: AppColors.greyBordes,
+                labelStyle: AppTypography.body5,
+                unselectedLabelStyle: AppTypography.body5,
+                indicatorColor: AppColors.primaryFrances,
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerHeight: 0,
+                tabs: const [
+                  Tab(text: 'Vigente', height: 40),
+                  Tab(text: 'Historial', height: 40),
+                ],
+              ),
+            ),
+          ),
+        Expanded(
+          child: loading
+              ? const Center(child: AppLoadingIndicator())
+              : error != null
+              ? Center(
+                  child: TextButton(
+                    onPressed: _reload,
+                    child: const Text('No se pudo cargar. Reintentar'),
+                  ),
+                )
+              : ListView(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: historical ? AppSpacing.l : AppSpacing.m,
+                    vertical: AppSpacing.l,
+                  ),
+                  children: historical
+                      ? [
+                          if (records.isEmpty)
+                            const Center(
+                              child: EmptyStateMessage(
+                                'Aún no hay registros de desparasitación.',
+                              ),
+                            ),
+                          for (final record in records) _recordCard(record),
+                          if (cursor != null)
+                            TextButton(
+                              onPressed: historyLoading ? null : _more,
+                              child: const Text('Cargar más'),
+                            ),
+                        ]
+                      : [
+                          _currentCard(
+                            'Desparasitación interna',
+                            current?.internal,
+                          ),
+                          const SizedBox(height: AppSpacing.l),
+                          _currentCard(
+                            'Desparasitación externa',
+                            current?.external,
+                          ),
+                        ],
+                ),
+        ),
+      ],
+    ),
+  );
+
+  Future<void> _create() async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _DewormingForm(animal: widget.animal, service: service),
+      ),
+    );
+    if (mounted && saved == true) await _reload();
+  }
+
+  Widget _currentCard(String title, DewormingRecord? record) =>
+      MedicalDocumentCard(
+        onTap: record == null ? null : () => _detail(record),
+        title: Text(title, style: AppTypography.body3),
+        body: Column(
+          children: [
+            _row('Última aplicación:', _displayDate(record?.appliedOn)),
+            const SizedBox(height: AppSpacing.xs),
+            _row('Producto:', record?.brand ?? '—'),
+            if (record == null) const SizedBox(height: AppSpacing.xs),
+          ],
+        ),
+        footer: record == null
+            ? null
+            : Align(
+                alignment: Alignment.centerRight,
+                child: _certificateAction(record),
+              ),
+      );
+
+  Widget _recordCard(DewormingRecord record) {
+    final isInternal = record.type == 'INTERNAL';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.xs,
+            AppSpacing.m,
+            AppSpacing.xs,
+            AppSpacing.s,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(_displayDate(record.appliedOn), style: AppTypography.body6),
+              const SizedBox(height: AppSpacing.xs),
+              _row('Producto:', record.brand),
+              if (record.authorName case final author?) ...[
+                const SizedBox(height: AppSpacing.xs),
+                _row('Por:', author),
+              ],
+              const SizedBox(height: AppSpacing.xs),
+              Row(
+                children: [
+                  AnimalStatusTag(
+                    label: isInternal ? 'Interna' : 'Externa',
+                    color: isInternal
+                        ? AppColors.primaryFrances
+                        : AppColors.greyTextos,
+                    background: AppColors.bgHielo,
+                  ),
+                  const SizedBox(width: AppSpacing.s),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: _certificateAction(record),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: AppColors.greyDelineante),
+      ],
+    );
+  }
+
+  Widget _certificateAction(DewormingRecord record) => TextButton.icon(
+    onPressed: () => _detail(record),
+    iconAlignment: IconAlignment.end,
+    icon: SvgPicture.asset(
+      AppIcons.arrowRight,
+      width: AppSpacing.iconSizeSmall,
+      height: AppSpacing.iconSizeSmall,
+    ),
+    style: TextButton.styleFrom(
+      foregroundColor: AppColors.greyMedio,
+      textStyle: AppTypography.body3,
+      shape: RoundedRectangleBorder(borderRadius: AppBorders.medium()),
+      minimumSize: const Size(0, 36),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxs),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    label: const Text('Ver certificado'),
+  );
+}
+
+String _displayDate(String? value) {
+  final parsed = DateTime.tryParse(value ?? '');
+  if (parsed == null) return '—';
+  return StringFormatters.formatSpanishDate(parsed);
+}
+
+Widget _row(String label, String value) => Row(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    SizedBox(
+      width: 122,
+      child: Text(
+        label,
+        style: AppTypography.body6.copyWith(color: AppColors.greyBordes),
+      ),
+    ),
+    Expanded(child: Text(value, style: AppTypography.body6)),
+  ],
+);
+
+class DewormingCertificate extends StatelessWidget {
+  final AnimalModel animal;
+  final DewormingRecord record;
+  final AnimalDewormingService service;
+  final String? periodId;
+  final _menuAnchor = GlobalKey();
+
+  DewormingCertificate({
+    super.key,
+    required this.animal,
+    required this.record,
+    required this.service,
+    this.periodId,
+  });
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: AppColors.bgOxford,
+    body: Stack(
+      children: [
+        const Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: AppColors.backgroundDegrade),
+          ),
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SvgPicture.asset(
+            AppIcons.vaccinationCertificateBackground,
+            height: 296,
+            fit: BoxFit.fill,
+          ),
+        ),
+        SafeArea(
+          child: Column(
+            children: [
+              CertificateHeader(
+                title: 'Certificado de desparasitación',
+                keyPrefix: 'deworming-certificate',
+                trailing: _DewormingCertificateMenu(
+                  key: _menuAnchor,
+                  onSend: () => _export(context),
+                ),
+              ),
+              const SizedBox(
+                key: Key('deworming-certificate-fixed-content-gap'),
+                height: AppSpacing.xl,
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, AppSpacing.xl),
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.m,
+                        AppSpacing.m,
+                        AppSpacing.m,
+                        AppSpacing.xl,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.bgHielo,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          CertificateAnimalPhoto(animal: animal),
+                          const SizedBox(height: 20),
+                          CertificateProfileInformation(
+                            animal: animal,
+                            user: _currentTutor(context),
+                            weightText: _recordWeight(),
+                          ),
+                          const SizedBox(height: 20),
+                          _detailsCard(context),
+                        ],
+                      ),
+                    ),
+                    const CertificateFooter(
+                      logoKey: Key('deworming-certificate-footer-logo'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+
+  String _recordWeight() {
+    final kg = record.data['weightKg'];
+    final lb = record.data['weightLb'];
+    final usePounds =
+        lb is num && (record.data['weightUnit'] == 'LB' || kg is! num);
+    final weight = usePounds ? lb : kg;
+    if (weight is! num || !weight.isFinite) return '—';
+    final formatted = weight
+        .toStringAsFixed(2)
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '')
+        .replaceAll('.', ',');
+    return '$formatted ${usePounds ? 'lb' : 'kg'}';
+  }
+
+  UserEntity? _currentTutor(BuildContext context) =>
+      switch (periodId == null ? context.read<AuthBloc?>()?.state : null) {
+        AuthSuccess(:final user) => user,
+        _ => null,
+      };
+
+  Future<void> _export(BuildContext context) async {
+    final user = _currentTutor(context);
+    try {
+      final history = await service.allHistory(animal.id, periodId: periodId);
+      if (!context.mounted) return;
+      final records =
+          [
+            for (final application in history)
+              if (application.id != record.id) application,
+            record,
+          ]..sort((first, second) {
+            final typeOrder = second.type.compareTo(first.type);
+            if (typeOrder != 0) return typeOrder;
+            final dateOrder = second.appliedOn.compareTo(first.appliedOn);
+            return dateOrder != 0 ? dateOrder : first.id.compareTo(second.id);
+          });
+      final applications = <SharedFileMedicationAnalysisEntity>[];
+      const batchSize = 8;
+      for (var start = 0; start < records.length; start += batchSize) {
+        applications.addAll(
+          await Future.wait(
+            records.skip(start).take(batchSize).map(_pdfApplication),
+          ),
+        );
+        if (!context.mounted) return;
+      }
+      final shared = await di.sl<ExportSharedFileAnalysisPdfUseCase>()(
+        SharedFileAnalysisEntity(
+          documentType: dewormingCardPdfTitle,
+          documentNumber: '',
+          date: null,
+          originalFileName: '',
+          patient: sharedFilePatientFromAnimal(
+            animal,
+            weightOverride: _recordWeight(),
+          ),
+          tutor: sharedFileTutorFromApp(user, animal),
+          medications: applications,
+        ),
+      );
+      if (shared && context.mounted) {
+        ErrorDisplay.showSuccess(context, 'El archivo se compartió con éxito.');
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ErrorDisplay.showError(
+          context,
+          'No se pudo preparar el PDF. Inténtalo nuevamente.',
+        );
+      }
+    }
+  }
+
+  Future<SharedFileMedicationAnalysisEntity> _pdfApplication(
+    DewormingRecord application,
+  ) async {
+    if (!const [
+          'dose',
+          'manufacturer',
+          'hasLabel',
+        ].every(application.data.containsKey) &&
+        application.id != record.id) {
+      application = await service.detail(
+        animal.id,
+        application.id,
+        periodId: periodId,
+      );
+    }
+    final label = application.hasLabel
+        ? await service.labelUrl(animal.id, application.id, periodId: periodId)
+        : null;
+    if (label != null && label.trim().isEmpty) {
+      throw const FormatException(
+        'El registro no devolvió la URL de la etiqueta.',
+      );
+    }
+    return SharedFileMedicationAnalysisEntity(
+      name: application.type == 'INTERNAL' ? 'Interna' : 'Externa',
+      instructions: '',
+      details: [
+        for (final (label, value) in _productDetails(application))
+          SharedFileAnalysisDetailEntity(label: label, value: value),
+      ],
+      originalUrl: label?.trim(),
+    );
+  }
+
+  List<(String, String)> _productDetails(DewormingRecord application) => [
+    ('Fecha', _displayDate(application.appliedOn)),
+    ('Tipo de producto', application.productTypeName ?? '—'),
+    ('Marca', application.brand),
+    ('Fabricante', application.data['manufacturer']?.toString() ?? '—'),
+    ('Dosis', application.dose),
+  ];
+
+  Widget _detailsCard(BuildContext context) {
+    final details = _productDetails(record);
+    final notes = record.data['notes']?.toString().trim() ?? '';
+    return CertificateInformationCard(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.m,
+        AppSpacing.xl,
+        AppSpacing.m,
+        AppSpacing.xl,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Icon(
+            Icons.verified_user,
+            size: 22,
+            color: AppColors.primaryAzulClaro,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Certificado de desparasitación',
+            style: AppTypography.body3,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            record.type == 'INTERNAL' ? 'Interna' : 'Externa',
+            style: AppTypography.body6,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSpacing.l),
+          CertificateDetailRow(
+            label: 'Próxima dosis',
+            value: Text(_displayDate(record.nextDoseDate)),
+          ),
+          const SizedBox(height: AppSpacing.l),
+          Text('Detalles del desparasitante', style: AppTypography.body4Bold),
+          const SizedBox(height: AppSpacing.m),
+          for (final (label, value) in details) ...[
+            CertificateDetailRow(label: label, value: Text(value)),
+            const SizedBox(height: AppSpacing.xs),
+          ],
+          CertificateDetailRow(
+            label: 'Etiqueta',
+            value: record.hasLabel
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 24),
+                        alignment: Alignment.centerLeft,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => _viewLabel(context),
+                      child: const Text('Ver etiqueta'),
+                    ),
+                  )
+                : const Text('—'),
+          ),
+          if (notes.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            CertificateDetailRow(label: 'Observaciones', value: Text(notes)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _viewLabel(BuildContext context) async {
+    try {
+      final url = await service.labelUrl(
+        animal.id,
+        record.id,
+        periodId: periodId,
+      );
+      if (!context.mounted) return;
+      final menuBox = _menuAnchor.currentContext?.findRenderObject();
+      final closeRect = menuBox is RenderBox && menuBox.hasSize
+          ? Rect.fromCenter(
+              center: menuBox.localToGlobal(menuBox.size.center(Offset.zero)),
+              width: previewControlSize,
+              height: previewControlSize,
+            )
+          : null;
+      await showDialog<void>(
+        context: context,
+        barrierColor: AppColors.overlayBlack,
+        useSafeArea: false,
+        builder: (_) =>
+            ImagePreviewDialog(imageUrl: url, closeIconRect: closeRect),
+      );
+    } catch (_) {
+      if (context.mounted) {
+        ErrorDisplay.showError(context, 'No se pudo abrir la etiqueta.');
+      }
+    }
+  }
+}
+
+class _DewormingCertificateMenu extends StatefulWidget {
+  const _DewormingCertificateMenu({super.key, required this.onSend});
+
+  final Future<void> Function() onSend;
+
+  @override
+  State<_DewormingCertificateMenu> createState() =>
+      _DewormingCertificateMenuState();
+}
+
+class _DewormingCertificateMenuState extends State<_DewormingCertificateMenu> {
+  bool _sending = false;
+
+  Future<void> _send() async {
+    if (_sending) return;
+    setState(() => _sending = true);
+    try {
+      await widget.onSend();
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AppPopupActionMenu<String>(
+    menuKey: const Key('deworming-certificate-menu'),
+    position: PopupMenuPosition.under,
+    offset: const Offset(-24, 0),
+    menuPadding: EdgeInsets.zero,
+    menuWidth: 128,
+    enabled: !_sending,
+    actions: const [
+      AppPopupMenuAction(
+        value: 'send',
+        label: 'Enviar',
+        iconAsset: AppIcons.export,
+        iconColor: AppColors.greyMedio,
+      ),
+    ],
+    onSelected: (_) => _send(),
+    trigger: SizedBox(
+      width: 48,
+      height: 48,
+      child: Center(
+        child: _sending
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.white,
+                  semanticsLabel: 'Preparando PDF',
+                ),
+              )
+            : const Icon(
+                Icons.more_vert,
+                color: AppColors.white,
+                size: AppSpacing.iconSizeSmall,
+                semanticLabel: 'Opciones del certificado',
+              ),
+      ),
+    ),
+  );
+}
+
+Widget _paper(
+  Widget child, {
+  EdgeInsetsGeometry padding = const EdgeInsets.all(AppSpacing.m),
+}) {
+  final radius = AppBorders.medium();
+  return Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Positioned.fill(
+        child: ClipRect(
+          clipper: const _BottomCardShadowClipper(),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              boxShadow: const [AppShadows.card],
+            ),
+          ),
+        ),
+      ),
+      Container(
+        padding: padding,
+        decoration: BoxDecoration(color: AppColors.white, borderRadius: radius),
+        child: child,
+      ),
+    ],
+  );
+}
+
+class _BottomCardShadowClipper extends CustomClipper<Rect> {
+  const _BottomCardShadowClipper();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTWH(
+    0,
+    size.height,
+    size.width,
+    AppShadows.card.offset.dy + 2 * AppShadows.card.blurRadius,
+  );
+
+  @override
+  bool shouldReclip(covariant _BottomCardShadowClipper oldClipper) => false;
+}
+
+class _DewormingForm extends StatefulWidget {
+  final AnimalModel animal;
+  final AnimalDewormingService service;
+  const _DewormingForm({required this.animal, required this.service});
+  @override
+  State<_DewormingForm> createState() => _DewormingFormState();
+}
+
+class _DewormingFormState extends State<_DewormingForm> {
+  static const _headerBottomPadding = 10.0;
+  static const _doseMaxLength = 160;
+  static final _numericDose = RegExp(r'^\d+(?:[.,]\d*)?$');
+  final key = GlobalKey<FormState>();
+  final kg = TextEditingController(),
+      lb = TextEditingController(),
+      brand = TextEditingController(),
+      dose = TextEditingController(),
+      manufacturer = TextEditingController(),
+      notes = TextEditingController();
+  final notesFocus = FocusNode();
+  String? intentKey;
+  String? lastSubmission;
+  bool showLabel = false;
+  DateTime applied = DateUtils.dateOnly(DateTime.now());
+  DateTime? next;
+  String type = 'INTERNAL', unit = 'KG';
+  String? productTypeId;
+  late Future<Map<String, String>> productTypes;
+  bool reminder = false, saving = false;
+  List<int> days = [];
+  XFile? selectedLabel;
+  Uint8List? selectedLabelBytes;
+  bool pickingLabel = false;
+  @override
+  void initState() {
+    super.initState();
+    productTypes = widget.service.productTypes(type);
+  }
+
+  void _sync(bool fromKg) {
+    unit = fromKg ? 'KG' : 'LB';
+    final value = double.tryParse((fromKg ? kg : lb).text.replaceAll(',', '.'));
+    final target = fromKg ? lb : kg;
+    target.text = value == null
+        ? ''
+        : (fromKg ? value * 2.20462262 : value / 2.20462262).toStringAsFixed(2);
+  }
+
+  @override
+  void dispose() {
+    notesFocus.dispose();
+    for (final c in [kg, lb, brand, dose, manufacturer, notes]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String _date(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  Future<void> _save() async {
+    if (saving || pickingLabel || !key.currentState!.validate()) return;
+    if (next != null && !next!.isAfter(applied)) {
+      ErrorDisplay.showError(
+        context,
+        'La próxima dosis debe ser posterior a la aplicación.',
+      );
+      return;
+    }
+    if (reminder && (next == null || days.isEmpty)) {
+      ErrorDisplay.showError(
+        context,
+        'Selecciona la fecha y cuándo quieres recibir el recordatorio.',
+      );
+      return;
+    }
+    setState(() => saving = true);
+    final payload = <String, dynamic>{
+      'appliedOn': _date(applied),
+      'type': type,
+      if (productTypeId != null) 'productTypeId': productTypeId,
+      'brand': brand.text.trim(),
+      'dose': _savedDose,
+      'weight': double.parse(
+        (unit == 'KG' ? kg : lb).text.replaceAll(',', '.'),
+      ),
+      'weightUnit': unit,
+      'manufacturer': manufacturer.text.trim().isEmpty
+          ? null
+          : manufacturer.text.trim(),
+      'notes': notes.text.trim().isEmpty ? null : notes.text.trim(),
+      'nextDoseDate': next == null ? null : _date(next!),
+      'reminderDays': reminder ? days : <int>[],
+    };
+    final labelPath = selectedLabel?.path;
+    final submission = jsonEncode([payload, labelPath]);
+    if (lastSubmission != submission) {
+      intentKey = const Uuid().v4();
+      lastSubmission = submission;
+    }
+    try {
+      await widget.service.save(
+        widget.animal.id,
+        payload,
+        labelPath: labelPath,
+        idempotencyKey: intentKey,
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ModalPageLayout(
+    title: 'Nueva desparasitación',
+    onClose: saving ? () {} : () => Navigator.pop(context),
+    titleStyle: AppTypography.heading2,
+    titlePadding: const EdgeInsets.only(top: 84, bottom: 5),
+    fixedTitle: true,
+    fixedHeaderHeight:
+        89 + MediaQuery.textScalerOf(context).scale(36) + _headerBottomPadding,
+    fixedHeaderChild: Padding(
+      padding: const EdgeInsets.only(bottom: _headerBottomPadding),
+      child: Semantics(
+        key: const Key('deworming-application-date'),
+        button: true,
+        enabled: !saving,
+        child: InkWell(
+          onTap: saving ? null : _pickAppliedDate,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s),
+            child: Text.rich(
+              TextSpan(
+                text: StringFormatters.formatSpanishDate(applied),
+                children: const [
+                  TextSpan(
+                    text: ' - Fecha',
+                    style: TextStyle(color: AppColors.greyBordes),
+                  ),
+                ],
+              ),
+              style: AppTypography.body4,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ),
+    ),
+    bottomPadding: const EdgeInsets.fromLTRB(
+      AppSpacing.l,
+      AppSpacing.m,
+      AppSpacing.l,
+      0,
+    ),
+    bottomChild: CustomButton(
+      text: 'Guardar',
+      isLoading: saving,
+      onPressed:
+          pickingLabel ||
+              brand.text.trim().isEmpty ||
+              dose.text.trim().isEmpty ||
+              !_validWeight((unit == 'KG' ? kg : lb).text)
+          ? null
+          : _save,
+    ),
+    child: Form(
+      key: key,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.l),
+        child: Column(
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: AppColors.bgHielo,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.s),
+                child: _paper(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.m,
+                    AppSpacing.xl,
+                    AppSpacing.m,
+                    AppSpacing.m,
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text('Peso', style: AppTypography.body6),
+                          const SizedBox(width: AppSpacing.xxs),
+                          const Icon(
+                            Icons.info,
+                            size: 16,
+                            color: AppColors.greyMedio,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.inputTopPadding),
+                      Row(
+                        children: [
+                          Expanded(child: _weightInput(kg, 'kg')),
+                          const SizedBox(width: AppSpacing.m),
+                          Expanded(child: _weightInput(lb, 'lb')),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.l),
+                      Text(
+                        'Tipo de desparasitación',
+                        style: AppTypography.body6,
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Wrap(
+                        spacing: AppSpacing.xl,
+                        runSpacing: AppSpacing.s,
+                        children: [
+                          CustomRadioButton<String>(
+                            label: 'Interna',
+                            value: 'INTERNAL',
+                            groupValue: type,
+                            onChanged: saving ? null : _changeType,
+                          ),
+                          CustomRadioButton<String>(
+                            label: 'Externa',
+                            value: 'EXTERNAL',
+                            groupValue: type,
+                            onChanged: saving ? null : _changeType,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.l),
+                      _productTypeField(),
+                      const SizedBox(height: AppSpacing.l),
+                      _input(brand, 'Marca'),
+                      _input(
+                        manufacturer,
+                        'Fabricante (opcional)',
+                        required: false,
+                      ),
+                      _input(
+                        dose,
+                        'Dosis',
+                        hint: '-ml',
+                        suffix: _numericDose.hasMatch(dose.text.trim())
+                            ? 'ml'
+                            : null,
+                        maxLength: _doseMaxLength,
+                        validator: (_) => _savedDose.length > _doseMaxLength
+                            ? 'Máximo $_doseMaxLength caracteres'
+                            : null,
+                      ),
+                      LabeledToggle(
+                        label: 'Subir etiqueta',
+                        value: showLabel,
+                        onChanged: saving || pickingLabel
+                            ? null
+                            : (value) => setState(() {
+                                showLabel = value;
+                                if (!value) _clearLabel();
+                              }),
+                        trailing: true,
+                      ),
+                      if (showLabel) ...[
+                        const SizedBox(height: AppSpacing.l),
+                        _labelField(),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.l),
+            _paper(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.m),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Observaciones',
+                          style: AppTypography.body4Bold,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: saving ? null : notesFocus.requestFocus,
+                        tooltip: 'Editar observaciones',
+                        padding: EdgeInsets.zero,
+                        alignment: Alignment.centerRight,
+                        icon: SvgPicture.asset(
+                          'assets/icons/icon_edit 1.svg',
+                          width: 20,
+                          height: 20,
+                          colorFilter: const ColorFilter.mode(
+                            AppColors.greyMedio,
+                            BlendMode.srcIn,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  TextFormField(
+                    controller: notes,
+                    focusNode: notesFocus,
+                    readOnly: saving,
+                    minLines: 4,
+                    maxLines: null,
+                    keyboardType: TextInputType.multiline,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: AppTypography.body4,
+                    decoration: InputDecoration(
+                      hintText: 'Escribe recomendaciones o notas importantes',
+                      hintMaxLines: 2,
+                      hintStyle: AppTypography.body4.copyWith(
+                        color: AppColors.greyBordes,
+                      ),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      filled: false,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.l),
+            VaccinationReminderFields(
+              enabled: reminder,
+              date: next,
+              showDate: true,
+              showDateWhenDisabled: next != null,
+              onDateChanged: saving
+                  ? null
+                  : (date) => setState(() => next = DateUtils.dateOnly(date)),
+              daysBefore: days,
+              onEnabledChanged: saving
+                  ? null
+                  : (value) => setState(() => reminder = value),
+              onDaysChanged: saving
+                  ? null
+                  : (value) => setState(() => days = value),
+            ),
+            if (next != null && !reminder)
+              TextButton(
+                onPressed: saving ? null : () => setState(() => next = null),
+                child: const Text('Quitar fecha'),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  Future<void> _pickAppliedDate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final date = await CustomDateField.pickDate(
+      context,
+      value: applied,
+      lastDate: DateTime.now(),
+    );
+    if (date == null || !mounted) return;
+    setState(() {
+      applied = DateUtils.dateOnly(date);
+      if (next?.isAfter(applied) == false) next = null;
+    });
+  }
+
+  void _changeType(String? value) {
+    if (value == null || value == type) return;
+    setState(() {
+      type = value;
+      productTypeId = null;
+      productTypes = widget.service.productTypes(type);
+    });
+  }
+
+  Widget _productTypeField() => FutureBuilder<Map<String, String>>(
+    key: ValueKey(type),
+    future: productTypes,
+    builder: (context, snapshot) {
+      final loading = snapshot.connectionState != ConnectionState.done;
+      final options = loading
+          ? const <String, String>{}
+          : snapshot.data ?? const <String, String>{};
+      final selected = productTypeId;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppDropdown<String>(
+            label: 'Tipo de producto',
+            hint: loading
+                ? 'Cargando tipos…'
+                : options.isEmpty
+                ? 'Sin tipos disponibles'
+                : 'Seleccione el tipo',
+            items: options.keys.toList(),
+            value: options.containsKey(selected) ? selected : null,
+            itemAsString: (id) => options[id] ?? '',
+            enabled: !saving && options.isNotEmpty,
+            isInline: true,
+            scrollIntoViewOnOpen: false,
+            preserveOrder: true,
+            onChanged: (value) => setState(() => productTypeId = value),
+            showClearOption: false,
+          ),
+          if (snapshot.hasError && !loading)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: saving
+                    ? null
+                    : () => setState(
+                        () => productTypes = widget.service.productTypes(type),
+                      ),
+                child: const Text('Reintentar cargar tipos de producto'),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _weightInput(TextEditingController controller, String suffix) =>
+      CustomTextField(
+        label: '',
+        hint: '- $suffix',
+        suffixText: suffix,
+        suffixTextWhenNotEmpty: true,
+        controller: controller,
+        enabled: !saving,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        validator: (value) => _validWeight(value) ? null : 'Peso inválido',
+        onChanged: (_) => setState(() => _sync(suffix == 'kg')),
+      );
+
+  Widget _labelField() {
+    const galleryIcon = 'assets/icons/gallery.svg';
+    final file = selectedLabel;
+    final bytes = selectedLabelBytes;
+    if (file != null && bytes != null) {
+      return SelectedFileTile(
+        name: file.name,
+        horizontalPadding: 0,
+        deleteAlignment: Alignment.centerRight,
+        thumbnail: Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => SvgPicture.asset(galleryIcon),
+        ),
+        sizeText: '${(bytes.length / 1024).ceil()} KB',
+        deleteTooltip: 'Eliminar etiqueta',
+        onDelete: saving ? null : () => setState(_clearLabel),
+      );
+    }
+    return DashedFilePicker(
+      hasSelectedFile: false,
+      onTap: saving || pickingLabel ? null : _pickLabel,
+      title: 'Pulsa aquí para subir una imagen',
+      formats: 'PNG, JPG o JPEG',
+      sizeLimit: 'hasta 1 MiB',
+      singleLineMetadata: true,
+      semanticsLabel: 'Seleccionar imagen de la etiqueta',
+      horizontalPadding: 25,
+      titleStyle: AppTypography.body5,
+      icon: SvgPicture.asset(galleryIcon, width: 20, height: 20),
+    );
+  }
+
+  void _clearLabel() {
+    selectedLabel = null;
+    selectedLabelBytes = null;
+  }
+
+  Future<void> _pickLabel() async {
+    if (pickingLabel) return;
+    setState(() => pickingLabel = true);
+    try {
+      await _selectLabel();
+    } catch (_) {
+      if (mounted) {
+        ErrorDisplay.showError(context, 'No se pudo seleccionar la etiqueta.');
+      }
+    } finally {
+      if (mounted) setState(() => pickingLabel = false);
+    }
+  }
+
+  Future<void> _selectLabel() async {
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (file != null) {
+      final bytes = await file.length();
+      final extension = file.name.split('.').last.toLowerCase();
+      if (extension != 'png' && extension != 'jpg' && extension != 'jpeg') {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Selecciona una imagen PNG o JPEG')),
+          );
+        }
+        return;
+      }
+      if (bytes > 1048576) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('La imagen debe pesar máximo 1 MiB')),
+          );
+        }
+        return;
+      }
+      final imageBytes = await file.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        selectedLabel = file;
+        selectedLabelBytes = imageBytes;
+      });
+    }
+  }
+
+  bool _validWeight(String? value) {
+    final parsed = double.tryParse((value ?? '').replaceAll(',', '.'));
+    return parsed != null && parsed.isFinite && parsed > 0;
+  }
+
+  String get _savedDose {
+    final value = dose.text.trim();
+    return _numericDose.hasMatch(value) ? '$value ml' : value;
+  }
+
+  Widget _input(
+    TextEditingController controller,
+    String label, {
+    bool required = true,
+    String? hint,
+    String? suffix,
+    int? maxLength,
+    String? Function(String?)? validator,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: AppSpacing.l),
+    child: CustomTextField(
+      label: label,
+      optionalLabelColor: AppColors.greyBordes,
+      hint: hint,
+      suffixText: suffix,
+      suffixTextWhenNotEmpty: true,
+      enabled: !saving,
+      controller: controller,
+      maxLength: maxLength,
+      onChanged: (_) => setState(() {}),
+      validator: (value) => required && (value?.trim().isEmpty ?? true)
+          ? 'Obligatorio'
+          : validator?.call(value),
+    ),
+  );
+}

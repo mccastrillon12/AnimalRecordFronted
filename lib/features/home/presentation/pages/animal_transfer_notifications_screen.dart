@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/presentation/navigation/deworming_notification_destination.dart';
 import 'dart:async';
 import 'package:animal_record/features/home/presentation/navigation/vaccination_notification_destination.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
@@ -196,7 +197,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       }
       return;
     }
-    if (item.isVaccinationReminder) {
+    if (item.isVaccinationReminder || item.isDewormingReminder) {
       await _openVaccination(item);
       return;
     }
@@ -266,12 +267,19 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     try {
       final notice = await widget.repository.getNotification(item.id);
       if (!mounted || !_sameAccount) return;
-      final destination = await loadVaccinationNotificationDestination(notice);
+      final destination = notice.isDewormingReminder
+          ? await loadDewormingNotificationDestination(notice)
+          : await loadVaccinationNotificationDestination(notice);
       if (!mounted || !_sameAccount) return;
       _loading.hide();
       if (notice.readAt == null) unawaited(_markRead([notice.id]));
       if (destination == null) {
-        ErrorDisplay.showError(context, vaccinationDocumentUnavailable);
+        ErrorDisplay.showError(
+          context,
+          notice.isDewormingReminder
+              ? dewormingCertificateUnavailable
+              : vaccinationDocumentUnavailable,
+        );
       } else {
         await navigator.push<void>(
           MaterialPageRoute(builder: (_) => destination),
@@ -843,6 +851,33 @@ class _NotificationRow extends StatelessWidget {
         TextSpan(text: message.isEmpty ? item.title : message, style: regular),
       ];
     }
+    if (item.isDewormingReminder) {
+      final message = item.text.trim();
+      final parsed = DateTime.tryParse(item.dewormingDate ?? '');
+      final date = parsed == null
+          ? RegExp(r'\b\d{2}/\d{2}/\d{4}\b').stringMatch(message)
+          : '${parsed.day.toString().padLeft(2, '0')}/${parsed.month.toString().padLeft(2, '0')}/${parsed.year}';
+      final name =
+          item.dewormingAnimalName ??
+          RegExp(
+            r'desparasitación de (.+?)[.]?$',
+            caseSensitive: false,
+          ).firstMatch(message)?.group(1);
+      if (date != null && name != null && name.trim().isNotEmpty) {
+        return [
+          TextSpan(text: 'Le recordamos que el ', style: regular),
+          TextSpan(text: date, style: emphasis),
+          TextSpan(
+            text: ' corresponde aplicar una dosis de desparasitación de ',
+            style: regular,
+          ),
+          TextSpan(text: name, style: emphasis),
+        ];
+      }
+      return [
+        TextSpan(text: message.isEmpty ? item.title : message, style: regular),
+      ];
+    }
     if (item.isVaccinationReminder) {
       final name = _vaccinationText.firstMatch(item.text.trim())?.group(1);
       final date = item.vaccinationReminder?.nextDoseDate ?? '';
@@ -967,10 +1002,14 @@ class _NotificationRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final unread = item.readAt == null;
     final date = _formatDate(item.createdAt);
-    final reminder = item.isVaccinationReminder || item.isCalendarReminder;
+    final reminder =
+        item.isVaccinationReminder ||
+        item.isCalendarReminder ||
+        item.isDewormingReminder;
     final category = switch (item.type) {
       NotificationItem.calendarReminderType => 'Agenda',
       NotificationItem.vaccinationReminderType => 'Vacunación',
+      NotificationItem.dewormingReminderType => 'Desparasitación',
       _ => null,
     };
     final regular = AppTypography.body4.copyWith(

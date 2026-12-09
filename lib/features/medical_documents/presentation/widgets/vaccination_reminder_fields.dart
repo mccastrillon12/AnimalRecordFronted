@@ -1,5 +1,6 @@
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
+import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/core/widgets/inputs/reminder_days_field.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
@@ -16,6 +17,7 @@ class VaccinationReminderFields extends StatelessWidget {
     this.onEnabledChanged,
     this.onDaysChanged,
     this.showDate = false,
+    this.showDateWhenDisabled = false,
   });
 
   final String? vaccineName;
@@ -26,6 +28,7 @@ class VaccinationReminderFields extends StatelessWidget {
   final ValueChanged<bool>? onEnabledChanged;
   final ValueChanged<List<int>>? onDaysChanged;
   final bool showDate;
+  final bool showDateWhenDisabled;
 
   @override
   Widget build(BuildContext context) {
@@ -45,9 +48,12 @@ class VaccinationReminderFields extends StatelessWidget {
             trailing: true,
           ),
         ),
-        if (enabled && showDate) ...[
+        if (showDate && (enabled || showDateWhenDisabled)) ...[
           CustomDateField(
             label: 'Fecha',
+            labelStyle: AppTypography.body6.copyWith(
+              color: ReminderDaysField.labelColor,
+            ),
             value: date,
             lastDate: DateTime(
               date != null && date!.year > lastYear ? date!.year : lastYear,
@@ -61,7 +67,7 @@ class VaccinationReminderFields extends StatelessWidget {
         ],
         if (enabled)
           ReminderDaysField(
-            labelTooltip: 'Elige cuándo recibir el aviso de la próxima dosis.',
+            showInfoIcon: true,
             selectedDays: daysBefore,
             onChanged: onDaysChanged,
           ),

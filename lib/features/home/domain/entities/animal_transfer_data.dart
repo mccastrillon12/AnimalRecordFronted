@@ -259,6 +259,7 @@ class NotificationItem extends Equatable {
   static const genealogyReceived = 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
   static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
   static const genealogyLinkRemoved = 'ANIMAL_GENEALOGY_LINK_REMOVED';
+  static const dewormingReminderType = 'ANIMAL_DEWORMING_REMINDER';
   static const vaccinationReminderType = 'ANIMAL_VACCINATION_REMINDER';
   static const calendarReminderType = calendarEventReminderType;
   static const recipientMixedResult = 'ANIMAL_TRANSFER_RECIPIENT_MIXED_RESULT';
@@ -284,8 +285,12 @@ class NotificationItem extends Equatable {
   final List<String> itemIds;
   final VaccinationReminderNotification? vaccinationReminder;
   final String? calendarEventId;
+  final String? dewormingRecordId;
+  final String? dewormingDate;
+  final String? dewormingAnimalName;
 
   bool get isGenealogy => type?.startsWith('ANIMAL_GENEALOGY_') ?? false;
+  bool get isDewormingReminder => type == dewormingReminderType;
   bool get isVaccinationReminder => type == vaccinationReminderType;
   bool get isCalendarReminder => type == calendarReminderType;
 
@@ -313,6 +318,9 @@ class NotificationItem extends Equatable {
     this.itemIds = const [],
     this.vaccinationReminder,
     this.calendarEventId,
+    this.dewormingRecordId,
+    this.dewormingDate,
+    this.dewormingAnimalName,
   });
 
   NotificationItem withReadAt(DateTime value) => NotificationItem(
@@ -329,6 +337,9 @@ class NotificationItem extends Equatable {
     itemIds: itemIds,
     vaccinationReminder: vaccinationReminder,
     calendarEventId: calendarEventId,
+    dewormingRecordId: dewormingRecordId,
+    dewormingDate: dewormingDate,
+    dewormingAnimalName: dewormingAnimalName,
   );
 
   @override
@@ -346,5 +357,8 @@ class NotificationItem extends Equatable {
     itemIds,
     vaccinationReminder,
     calendarEventId,
+    dewormingRecordId,
+    dewormingDate,
+    dewormingAnimalName,
   ];
 }

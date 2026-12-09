@@ -117,6 +117,7 @@ class FirebasePushNotifications implements PushNotifications {
     final title = switch (type) {
       calendarEventReminderType => 'Recordatorio de Agenda',
       'ANIMAL_GENEALOGY_REQUEST_RECEIVED' => 'Nueva solicitud de parentesco',
+      'ANIMAL_DEWORMING_REMINDER' => 'Recordatorio de desparasitación',
       'ANIMAL_VACCINATION_REMINDER' => 'Recordatorio de vacunación',
       _ => 'Te acaban de transferir animales.',
     };
@@ -127,7 +128,8 @@ class FirebasePushNotifications implements PushNotifications {
         'body': isCalendar
             ? 'Tienes un evento programado en Animal Record.'
             : message.body ??
-                  (type == 'ANIMAL_VACCINATION_REMINDER'
+                  (type == 'ANIMAL_VACCINATION_REMINDER' ||
+                          type == 'ANIMAL_DEWORMING_REMINDER'
                       ? 'Consulta la fecha de la próxima dosis en Animal Record.'
                       : 'Revisa la solicitud en Animal Record.'),
       });
