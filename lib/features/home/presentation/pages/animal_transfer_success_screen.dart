@@ -75,7 +75,7 @@ class AnimalTransferSuccessScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Solicitud enviada',
+                            'Transferencia exitosa',
                             style: AppTypography.heading1.copyWith(
                               color: AppColors.white,
                             ),
@@ -84,7 +84,8 @@ class AnimalTransferSuccessScreen extends StatelessWidget {
                           const SizedBox(height: AppSpacing.xxl),
                           Text.rich(
                             TextSpan(
-                              text: 'Solicitaste la transferencia al usuario ',
+                              text:
+                                  'El o los animales han sido transferidos al usuario ',
                               style: AppTypography.body2.copyWith(
                                 color: AppColors.white,
                                 height: 1.6,
@@ -110,7 +111,7 @@ class AnimalTransferSuccessScreen extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.m),
                           Text(
-                            'Si esto no sucede en los siguientes días o los rechaza, volverás a visualizarlos en tu cuenta.',
+                            'Si esto no sucede en 5 días o los rechaza, volverás a visualizarlos en tu cuenta.',
                             style: bodyStyle,
                           ),
                           const SizedBox(height: AppSpacing.m),
@@ -124,7 +125,7 @@ class AnimalTransferSuccessScreen extends StatelessWidget {
                                   style: TextStyle(fontWeight: FontWeight.bold),
                                 ),
                                 TextSpan(
-                                  text: '  y no podrás acceder a sus historias',
+                                  text: ' y no podrás acceder a sus historias',
                                 ),
                               ],
                             ),

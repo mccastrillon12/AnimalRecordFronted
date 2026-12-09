@@ -16,52 +16,55 @@ class _DeferredIllustrationBundle extends CachingAssetBundle {
 }
 
 void main() {
-  testWidgets(
-    'reserves the illustration area until the bundled SVG is loaded',
-    (tester) async {
-      tester.view.physicalSize = const Size(375, 812);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final data = await rootBundle.load(_illustration);
-      final bundle = _DeferredIllustrationBundle();
-      await tester.pumpWidget(
-        MaterialApp(
-          home: DefaultAssetBundle(
-            bundle: bundle,
-            child: AnimalTransferSuccessScreen(
-              recipientName: 'Bárbara James',
-              onFinish: () {},
-            ),
+  testWidgets('reserves the illustration area until the bundled SVG is loaded', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final data = await rootBundle.load(_illustration);
+    final bundle = _DeferredIllustrationBundle();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DefaultAssetBundle(
+          bundle: bundle,
+          child: AnimalTransferSuccessScreen(
+            recipientName: 'Bárbara James',
+            onFinish: () {},
           ),
         ),
-      );
-      final illustration = find.byKey(
-        const Key('transfer-success-illustration'),
-      );
-      final title = find.text('Solicitud enviada');
-      expect(tester.getSize(illustration), const Size(283, 283));
-      for (final text in [
-        title,
-        find.textContaining('Solicitaste la transferencia', findRichText: true),
-        find.textContaining('El usuario debe ingresar a su aplicación'),
-      ]) {
-        final rect = tester.getRect(text);
-        expect(rect.left, 40);
-        expect(rect.right, 375 - 40);
-      }
-      final before = tester.getTopLeft(title);
-      expect(
-        before.dy,
-        greaterThanOrEqualTo(tester.getBottomLeft(illustration).dy + 24),
-      );
-      bundle.picture.complete(data);
-      await tester.pumpAndSettle();
-      expect(tester.getTopLeft(title), before);
-      expect(tester.getSize(illustration), const Size(283, 283));
-      expect(tester.takeException(), isNull);
-    },
-  );
+      ),
+    );
+    final illustration = find.byKey(const Key('transfer-success-illustration'));
+    final title = find.text('Transferencia exitosa');
+    expect(tester.getSize(illustration), const Size(283, 283));
+    for (final text in [
+      title,
+      find.textContaining(
+        'El o los animales han sido transferidos al usuario Bárbara James.',
+        findRichText: true,
+      ),
+      find.textContaining('El usuario debe ingresar a su aplicación'),
+      find.text(
+        'Si esto no sucede en 5 días o los rechaza, volverás a visualizarlos en tu cuenta.',
+      ),
+    ]) {
+      final rect = tester.getRect(text);
+      expect(rect.left, 40);
+      expect(rect.right, 375 - 40);
+    }
+    final before = tester.getTopLeft(title);
+    expect(
+      before.dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(illustration).dy + 24),
+    );
+    bundle.picture.complete(data);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(title), before);
+    expect(tester.getSize(illustration), const Size(283, 283));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('keeps Finish visible while long text scrolls on small screens', (
     tester,

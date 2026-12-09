@@ -44,6 +44,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
   String _unit = 'KG';
   String _intentKey = AnimalWeightService.newKey();
   late final AnimalWeightService _service = di.sl<AnimalWeightService>();
+  String? get _periodId => widget.animal.ownershipHistory?.periodId;
   DateTime _date = _bogotaToday();
   final _kgController = TextEditingController();
   final _lbController = TextEditingController();
@@ -68,7 +69,10 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
     super.initState();
     _kgController.addListener(_syncFromKg);
     _lbController.addListener(_syncFromLb);
-    final cached = _service.cachedHistory(widget.animal.id);
+    final cached = _service.cachedHistory(
+      widget.animal.id,
+      periodId: _periodId,
+    );
     if (cached == null) {
       _load();
     } else {
@@ -128,7 +132,10 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
               if (_downloading) return;
               refresh(() => _downloading = true);
               try {
-                final file = await _service.export(widget.animal.id);
+                final file = await _service.export(
+                  widget.animal.id,
+                  periodId: _periodId,
+                );
                 if (pageContext.mounted) {
                   final saved = await di.sl<HistoricalFileSaveService>().save(
                     file.bytes,
@@ -170,7 +177,10 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
 
   Future<void> _load() async {
     try {
-      final records = await _service.getAll(widget.animal.id);
+      final records = await _service.getAll(
+        widget.animal.id,
+        periodId: _periodId,
+      );
       if (mounted) {
         setState(() {
           _records = records;
@@ -184,7 +194,12 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
           _loading = false;
           _historyLoadFailed = _records.isEmpty;
         });
-        _error(error);
+        final message = error is ApiException && error.statusCode == 403
+            ? 'No tienes permiso para consultar este historial de peso.'
+            : 'No se pudo cargar el historial de peso.';
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
       }
     }
   }
