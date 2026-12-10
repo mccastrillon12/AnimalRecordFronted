@@ -83,6 +83,7 @@ class GenealogyRelative {
 }
 
 class GenealogyCandidate {
+  final String? sex;
   final String id;
   final String name;
   final String code;
@@ -95,6 +96,7 @@ class GenealogyCandidate {
   final DateTime? deathDate;
 
   const GenealogyCandidate({
+    this.sex,
     required this.id,
     required this.name,
     required this.code,
@@ -355,6 +357,11 @@ abstract interface class AnimalGenealogyRepository {
   Future<List<PersistentGenealogyBranch>> familyBranches(
     String animalId, {
     String? periodId,
+  });
+  Future<GenealogyRelative> connectedDetail(
+    String rootId,
+    String relativeId, {
+    List<String> via = const [],
   });
   Future<ConnectedGenealogy> connected(
     String rootId,

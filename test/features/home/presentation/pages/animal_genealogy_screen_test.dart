@@ -145,6 +145,119 @@ const _animal = AnimalModel(
 );
 
 void main() {
+  for (final entry in <String?, String>{
+    ' male ': 'Macho',
+    'FEMALE': 'Hembra',
+    null: 'No disponible',
+    '': 'No disponible',
+  }.entries) {
+    testWidgets('relative detail always shows sex for ${entry.key}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GenealogyRegisteredDetail(
+            animal: GenealogyRelative(
+              id: 'relative',
+              name: 'Animal',
+              relationship: GenealogyRelationship.sibling,
+              sex: entry.key,
+            ),
+            photo: const SizedBox(),
+          ),
+        ),
+      );
+      expect(find.text('Sexo'), findsOneWidget);
+      expect(find.text(entry.value), findsOneWidget);
+    });
+  }
+  for (final ownerName in ['Tutora vigente', null]) {
+    test('connected detail reads current optional owner $ownerName', () async {
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              expect(request.path, '/animals/root/genealogy/connected/sibling');
+              expect(request.queryParameters, {
+                'section': 'family-branches',
+                'via': 'parent',
+              });
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  statusCode: 200,
+                  data: {
+                    'animal': {
+                      'id': 'sibling',
+                      'name': 'Hermano',
+                      'sex': 'MALE',
+                      'unknownBirthDate': true,
+                      'approximateAgeMinMonths': 6,
+                      'approximateAgeMaxMonths': 12,
+                      if (ownerName != null) 'ownerName': ownerName,
+                    },
+                    'items': [],
+                  },
+                ),
+              );
+            },
+          ),
+        );
+      final repository = AnimalGenealogyRepositoryImpl(
+        ApiClient(
+          dio: dio,
+          logger: Logger(level: Level.off),
+        ),
+        _Media(),
+      );
+      final detail = await repository.connectedDetail(
+        'root',
+        'sibling',
+        via: ['parent'],
+      );
+      expect(detail.tutorName, ownerName);
+      expect(detail.readOnly, isTrue);
+      expect(detail.relativeAnimalId, 'sibling');
+      expect(detail.sex, 'MALE');
+      expect(detail.birthDate, isNull);
+      expect(detail.approximateAgeMinMonths, 6);
+      expect(detail.approximateAgeMaxMonths, 12);
+    });
+  }
+
+  for (final status in [403, 404]) {
+    test('connected detail propagates access denial $status', () async {
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) => handler.reject(
+              DioException(
+                requestOptions: request,
+                type: DioExceptionType.badResponse,
+                response: Response(
+                  requestOptions: request,
+                  statusCode: status,
+                  data: {'message': 'Denied'},
+                ),
+              ),
+            ),
+          ),
+        );
+      final repository = AnimalGenealogyRepositoryImpl(
+        ApiClient(
+          dio: dio,
+          logger: Logger(level: Level.off),
+        ),
+        _Media(),
+      );
+      await expectLater(
+        repository.connectedDetail('root', 'sibling'),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'status', status),
+        ),
+      );
+    });
+  }
   test(
     'a pending manual parentage request does not duplicate the saved child',
     () {
@@ -4825,6 +4938,13 @@ void main() {
       expect(lines, expectedLines);
 
       if (id == 'luna') {
+        when(
+          () => repository.connectedDetail(
+            id,
+            negro.relativeAnimalId!,
+            via: any(named: 'via'),
+          ),
+        ).thenAnswer((_) async => negro);
         await tester.ensureVisible(animalNode('Negro').last);
         await tester.tap(animalNode('Negro').last);
         await tester.pumpAndSettle();
@@ -4833,6 +4953,13 @@ void main() {
         expect(find.text('Hermano/a · Pareja'), findsNothing);
       }
       if (id == 'sol') {
+        when(
+          () => repository.connectedDetail(
+            id,
+            father.relativeAnimalId!,
+            via: any(named: 'via'),
+          ),
+        ).thenAnswer((_) async => father);
         await tester.ensureVisible(animalNode('Papá'));
         await tester.tap(animalNode('Papá'));
         await tester.pumpAndSettle();

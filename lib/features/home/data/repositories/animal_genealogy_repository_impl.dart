@@ -7,6 +7,7 @@ import 'package:animal_record/core/utils/animal_image_url.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   final ApiClient _api;
@@ -336,7 +337,10 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       familyPartner: _familyPartner(item),
       familyPartnerId: item['familyPartnerId'] as String?,
       familyBranchId: item['familyBranchId'] as String?,
-      readOnly: readOnly,
+      readOnly:
+          readOnly || item['readOnly'] == true || details['readOnly'] == true,
+      tutorName: details['ownerName'] as String?,
+      sex: details['sex'] as String?,
       birthDate: _registeredBirthDate(details),
       deathDate: StringFormatters.parseCivilDate(
         details['deathDate'] as String?,
@@ -360,6 +364,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         name: (item['target'] as Map)['name'] as String,
         code: (item['target'] as Map)['code'] as String?,
         birthDate: _registeredBirthDate(item['target'] as Map),
+        sex: (item['target'] as Map)['sex'] as String?,
         profilePictureUrl: validAnimalImageUrl(
           (item['target'] as Map)['profilePictureUrl'] as String?,
           allowInsecureHttp: false,
@@ -409,7 +414,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       code: details['code'] as String?,
       isManual: manual,
       pending: pending || requestId != null,
-      readOnly: readOnly || item['readOnly'] == true,
+      readOnly:
+          readOnly || item['readOnly'] == true || details['readOnly'] == true,
       treeAnimalId:
           item['treeAnimalId'] as String? ??
           (manual ? manualTreeAnimalId : null),
@@ -423,6 +429,11 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       ),
       sex: details['sex'] as String?,
       isAlive: details['isAlive'] as bool?,
+      approximateAgeMinMonths: details['approximateAgeMinMonths'] as int?,
+      approximateAgeMaxMonths: details['approximateAgeMaxMonths'] as int?,
+      tutorName: manual
+          ? details['tutorName'] as String?
+          : details['ownerName'] as String?,
       photoRevision: details['photoRevision']?.toString(),
       profilePictureUrl: validAnimalImageUrl(
         details['profilePictureUrl'] as String?,
@@ -601,6 +612,44 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   }
 
   @override
+  Future<GenealogyRelative> connectedDetail(
+    String rootId,
+    String relativeId, {
+    List<String> via = const [],
+  }) async {
+    if (via.length > 3 ||
+        {...via, rootId, relativeId}.length != via.length + 2) {
+      throw ArgumentError.value(via, 'via');
+    }
+    final response = await _api.get<Map<String, dynamic>>(
+      '${_base(rootId)}/connected/${Uri.encodeComponent(relativeId)}',
+      queryParameters: {
+        'section': 'family-branches',
+        if (via.isNotEmpty) 'via': via.join(','),
+      },
+    );
+    final animal = response.data?['animal'];
+    if (kDebugMode) {
+      debugPrint(
+        '[Genealogy.connectedDetail] GET ${response.requestOptions.path} '
+        'status=${response.statusCode} '
+        'ageFields=${animal is Map ? {
+                for (final key in ['unknownBirthDate', 'birthDate', 'approximateAgeMinMonths', 'approximateAgeMaxMonths']) key: animal.containsKey(key) ? animal[key] : '<ausente>',
+              } : '<animal ausente o inválido>'}',
+      );
+    }
+    if (animal is! Map<String, dynamic> ||
+        (animal['id'] ?? animal['animalId']) != relativeId) {
+      throw const FormatException('Invalid connected animal');
+    }
+    return _member(
+      {...animal, 'id': relativeId},
+      GenealogyRelationship.sibling,
+      readOnly: true,
+    );
+  }
+
+  @override
   Future<ConnectedGenealogy> connected(
     String rootId,
     String relativeId, {
@@ -705,6 +754,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
 
   GenealogyCandidate _candidate(Map<String, dynamic> item) =>
       GenealogyCandidate(
+        sex: item['sex'] as String?,
         id: item['id'] as String,
         name: item['name'] as String,
         code: item['code'] as String,

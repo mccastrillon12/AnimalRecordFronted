@@ -32,10 +32,10 @@ class GenealogyRegisteredDetail extends StatelessWidget {
     final tutor =
         animal.tutorName ?? (animal.isManual ? 'No disponible' : null);
     final alive = death == null && animal.isAlive == true;
-    final sex = switch (animal.sex?.toUpperCase()) {
+    final sex = switch (animal.sex?.trim().toUpperCase()) {
       'MALE' || 'MACHO' => 'Macho',
       'FEMALE' || 'HEMBRA' => 'Hembra',
-      _ => null,
+      _ => 'No disponible',
     };
     final Widget? status = alive
         ? Row(
@@ -109,7 +109,7 @@ class GenealogyRegisteredDetail extends StatelessWidget {
                       : StringFormatters.ageInYears(birth, death),
                 ),
               ),
-            if (sex != null) _field('Sexo', sex),
+            _field('Sexo', sex),
             if (animal.isManual)
               _field('ID AnimalRecord', 'Animal no registrado en Animal Record')
             else if (animal.code?.trim() case final code? when code.isNotEmpty)

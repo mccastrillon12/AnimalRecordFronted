@@ -47,6 +47,7 @@ class AnimalShareInfoScreen extends StatelessWidget {
       ('Raza', animal.breed),
       ('Sexo', sex),
       ('Estado reproductivo', reproduction),
+      // Conservar la unidad del frontend: antes de 30 días, mostrar N día(s).
       ('Edad', animal.ageDisplay),
       (
         'Peso',
@@ -128,7 +129,7 @@ class AnimalShareInfoScreen extends StatelessWidget {
                                       children: [
                                         CertificateInformationSection(
                                           label: 'Paciente',
-                                          name: animal.name,
+                                          name: _initialCapital(animal.name),
                                           details: _visibleDetails(
                                             animalDetails,
                                           ),
@@ -141,7 +142,7 @@ class AnimalShareInfoScreen extends StatelessWidget {
                                         const SizedBox(height: AppSpacing.l),
                                         CertificateInformationSection(
                                           label: 'Propietario',
-                                          name: ownerName,
+                                          name: _initialCapital(ownerName),
                                           details: _visibleDetails(
                                             ownerDetails,
                                           ),
@@ -169,6 +170,16 @@ class AnimalShareInfoScreen extends StatelessWidget {
 
   List<(String, String)> _visibleDetails(List<(String, String?)> details) => [
     for (final (label, value) in details)
-      if (value != null && value.trim().isNotEmpty) (label, value.trim()),
+      if (value != null && value.trim().isNotEmpty)
+        (
+          _initialCapital(label),
+          label == 'Correo electrónico' ? value.trim() : _initialCapital(value),
+        ),
   ];
+
+  String _initialCapital(String value) {
+    final text = value.trim();
+    if (text.isEmpty) return text;
+    return text[0].toUpperCase() + text.substring(1);
+  }
 }

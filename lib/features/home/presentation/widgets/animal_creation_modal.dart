@@ -1,3 +1,4 @@
+import 'package:animal_record/core/utils/initial_capital_text_formatter.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -983,10 +984,13 @@ class _AnimalInfoStep extends StatelessWidget {
 
                         // Name
                         CustomTextField(
+                          textCapitalization: TextCapitalization.sentences,
+                          inputFormatters: const [
+                            InitialCapitalTextFormatter(),
+                          ],
                           label: 'Nombre',
                           controller: nameController,
                           maxLength: 50,
-                          textCapitalization: TextCapitalization.words,
                           strictValidation: true,
                           allowPattern: RegExp(r'^[a-zA-ZÀ-ÿ0-9\s.,´]+$'),
                         ),
@@ -1319,6 +1323,10 @@ class _AnimalInfoStep extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.m),
                           CustomTextField(
+                            textCapitalization: TextCapitalization.sentences,
+                            inputFormatters: const [
+                              InitialCapitalTextFormatter(),
+                            ],
                             label: 'Número de identificación',
                             controller: identificationNumberController,
                             maxLength: 15,
@@ -1405,10 +1413,13 @@ class _AnimalInfoStep extends StatelessWidget {
                           ),
                           const SizedBox(height: AppSpacing.m),
                           CustomTextField(
+                            textCapitalization: TextCapitalization.sentences,
+                            inputFormatters: const [
+                              InitialCapitalTextFormatter(),
+                            ],
                             label: 'Nombre del lugar (Opcional)',
                             controller: adoptionPlaceNameController,
                             maxLength: 50,
-                            textCapitalization: TextCapitalization.sentences,
                             strictValidation: true,
                             allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
                           ),
@@ -1557,9 +1568,11 @@ class _AnimalInfoStep extends StatelessWidget {
         const SizedBox(height: AppSpacing.inputTopPadding),
         TextField(
           controller: controller,
+          textCapitalization: TextCapitalization.sentences,
           maxLines: 4,
           maxLength: 150,
           inputFormatters: [
+            const InitialCapitalTextFormatter(),
             FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZÀ-ÿ0-9\s.,´]')),
           ],
           style: AppTypography.body4.copyWith(color: AppColors.greyNegroV2),
@@ -1686,6 +1699,10 @@ class _AdditionalInfoStep extends StatelessWidget {
 
                         // Allergy
                         CustomTextField(
+                          textCapitalization: TextCapitalization.sentences,
+                          inputFormatters: const [
+                            InitialCapitalTextFormatter(),
+                          ],
                           label: 'Alergia a (Opcional)',
                           controller: allergyController,
                           maxLength: 80,
@@ -1719,6 +1736,10 @@ class _AdditionalInfoStep extends StatelessWidget {
                         if (diagnoses['Otro'] == true) ...[
                           const SizedBox(height: AppSpacing.xxs),
                           CustomTextField(
+                            textCapitalization: TextCapitalization.sentences,
+                            inputFormatters: const [
+                              InitialCapitalTextFormatter(),
+                            ],
                             label: '¿Cuál?',
                             controller: otherDiagnosisController,
                             maxLength: 80,

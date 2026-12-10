@@ -188,6 +188,7 @@ GenealogyRelative _branchRelative(
         ? member.deathDate
         : details?.deathDate ?? member.deathDate,
     sex: details?.sex ?? member.sex,
+    tutorName: member.tutorName ?? details?.tutorName,
     isAlive: details?.isAlive ?? member.isAlive,
     photoRevision: details?.photoRevision ?? member.photoRevision,
     profilePictureUrl: details?.profilePictureUrl ?? member.profilePictureUrl,

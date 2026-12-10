@@ -1,3 +1,4 @@
+import 'package:animal_record/core/utils/initial_capital_text_formatter.dart';
 import 'package:flutter/material.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -72,12 +73,13 @@ class _EditNameDialogState extends State<EditNameDialog> {
         ],
       ),
       content: CustomTextField(
+        textCapitalization: TextCapitalization.sentences,
+        inputFormatters: const [InitialCapitalTextFormatter()],
         label: 'Nombre',
         controller: _nameController,
         hint: 'Ingresa el nombre',
         enabled: canEdit,
         maxLength: 50,
-        textCapitalization: TextCapitalization.words,
         strictValidation: true,
         allowPattern: RegExp(r'^[a-zA-ZÀ-ÿ0-9\s.,´]+$'),
       ),

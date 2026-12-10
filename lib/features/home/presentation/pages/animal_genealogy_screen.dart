@@ -38,6 +38,7 @@ enum _Branch {
 }
 
 typedef _RegisteredPreview = ({
+  String? sex,
   AnimalModel? animal,
   String? imageUrl,
   bool? sameOwner,
@@ -2031,7 +2032,16 @@ class _AnimalTreeState extends State<_AnimalTree> {
     GenealogyRelative relative, {
     bool connected = false,
   }) {
-    final load = !relative.isManual && !_animal.isHistorical && !connected
+    final load = connected && !relative.isManual && !_animal.isHistorical
+        ? widget.repository.connectedDetail(
+            _animal.id,
+            relative.relativeAnimalId ?? relative.id,
+            via:
+                _connectedPhotoPaths[relative.relativeAnimalId ??
+                    relative.id] ??
+                const [],
+          )
+        : !relative.isManual && !_animal.isHistorical && !connected
         ? _registeredDetails(relative)
         : Future.value(relative);
     return Navigator.push<void>(
@@ -2041,6 +2051,22 @@ class _AnimalTreeState extends State<_AnimalTree> {
         builder: (context) => FutureBuilder<GenealogyRelative>(
           future: load,
           builder: (context, snapshot) {
+            if (connected &&
+                !relative.isManual &&
+                !_animal.isHistorical &&
+                (snapshot.hasError || !snapshot.hasData)) {
+              return GenealogyPageLayout(
+                title: 'Ficha del familiar',
+                useBackButton: true,
+                child: snapshot.hasError
+                    ? Text(
+                        _manualDetailsUnavailable(snapshot.error)
+                            ? 'No tienes acceso a la ficha de este familiar.'
+                            : 'No se pudo cargar la ficha. Intenta nuevamente.',
+                      )
+                    : const Center(child: CircularProgressIndicator()),
+              );
+            }
             final item = snapshot.data ?? relative;
             return GenealogyRegisteredDetail(
               animal: item,
@@ -2126,6 +2152,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
         : candidate?.deathDate ?? relative.deathDate;
     return (
       animal: owned,
+      sex: [owned?.sex, candidate?.sex, relative.sex]
+          .whereType<String>()
+          .where((value) => value.trim().isNotEmpty)
+          .firstOrNull,
       sameOwner: owned != null ? true : candidate?.sameOwner,
       ownerName: owned?.ownerName ?? candidate?.ownerName,
       birthDate: owned?.unknownBirthDate == true
@@ -2160,13 +2190,14 @@ class _AnimalTreeState extends State<_AnimalTree> {
       name: owned?.name ?? link.name,
       code: owned != null && owned.code.isNotEmpty ? owned.code : link.code,
       relationship: link.relationship,
+      readOnly: link.readOnly,
       birthDate: preview.birthDate,
       deathDate: preview.deathDate,
       approximateAgeMinMonths:
           owned?.approximateAgeMinMonths ?? link.approximateAgeMinMonths,
       approximateAgeMaxMonths:
           owned?.approximateAgeMaxMonths ?? link.approximateAgeMaxMonths,
-      sex: owned?.sex ?? link.sex,
+      sex: preview.sex,
       isAlive: preview.isAlive,
       tutorName:
           preview.ownerName ??

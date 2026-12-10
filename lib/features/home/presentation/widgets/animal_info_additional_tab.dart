@@ -1,3 +1,4 @@
+import 'package:animal_record/core/utils/initial_capital_text_formatter.dart';
 import 'package:flutter/material.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -86,6 +87,8 @@ class AnimalInfoAdditionalTab extends StatelessWidget {
 
           // Alergia
           CustomTextField(
+            textCapitalization: TextCapitalization.sentences,
+            inputFormatters: const [InitialCapitalTextFormatter()],
             label: 'Alergia a (Opcional)',
             controller: allergyController,
             maxLength: 80,
@@ -117,6 +120,8 @@ class AnimalInfoAdditionalTab extends StatelessWidget {
           if (diagnoses['Otro'] == true) ...[
             const SizedBox(height: AppSpacing.xxs),
             CustomTextField(
+              textCapitalization: TextCapitalization.sentences,
+              inputFormatters: const [InitialCapitalTextFormatter()],
               label: '¿Cuál?',
               controller: otherDiagnosisController,
               maxLength: 80,
@@ -157,6 +162,8 @@ class AnimalInfoAdditionalTab extends StatelessWidget {
 
           // Tipo de alimentación
           CustomTextField(
+            textCapitalization: TextCapitalization.sentences,
+            inputFormatters: const [InitialCapitalTextFormatter()],
             label: 'Tipo de alimentación',
             controller: feedingTypeController,
             maxLength: 80,
@@ -168,6 +175,8 @@ class AnimalInfoAdditionalTab extends StatelessWidget {
 
           // Tipo de parto
           CustomTextField(
+            textCapitalization: TextCapitalization.sentences,
+            inputFormatters: const [InitialCapitalTextFormatter()],
             label: 'Tipo de parto',
             controller: birthTypeController,
             maxLength: 80,
@@ -179,6 +188,8 @@ class AnimalInfoAdditionalTab extends StatelessWidget {
 
           // Condición al nacer
           CustomTextField(
+            textCapitalization: TextCapitalization.sentences,
+            inputFormatters: const [InitialCapitalTextFormatter()],
             label: 'Condición al nacer',
             controller: birthConditionController,
             maxLength: 80,
