@@ -347,7 +347,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       approximateAgeMaxMonths:
           (item['animal'] as Map?)?['approximateAgeMaxMonths'] as int?,
       profilePictureUrl: validAnimalImageUrl(
-        (item['animal'] as Map?)?['profilePictureUrl'] as String?,
+        details['profilePictureUrl'] as String?,
         allowInsecureHttp: false,
       ),
     );
@@ -406,7 +406,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
           item['code'] as String? ??
           'Animal registrado',
       relationship: relationship,
-      code: item['code'] as String?,
+      code: details['code'] as String?,
       isManual: manual,
       pending: pending || requestId != null,
       readOnly: readOnly || item['readOnly'] == true,
@@ -425,9 +425,26 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       isAlive: details['isAlive'] as bool?,
       photoRevision: details['photoRevision']?.toString(),
       profilePictureUrl: validAnimalImageUrl(
-        item['profilePictureUrl'] as String?,
+        details['profilePictureUrl'] as String?,
         allowInsecureHttp: false,
       ),
+    );
+  }
+
+  GenealogyParentProcess? _parentProcess(Object? value) {
+    if (value is! Map<String, dynamic>) return null;
+    return (
+      id: value['id'] as String,
+      status: value['status'] as String,
+      children: [
+        for (final child
+            in (value['children'] as List).cast<Map<String, dynamic>>())
+          (
+            childId: child['childId'] as String,
+            requestId: child['requestId'] as String,
+            status: child['status'] as String,
+          ),
+      ],
     );
   }
 
@@ -440,6 +457,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   }) {
     final id = item['id'] as String;
     final pending = item['pendingPartner'] as Map<String, dynamic>?;
+    final process = _parentProcess(pending?['process']);
+    final pendingRequestId = process?.id ?? pending?['requestId'] as String?;
     final partner = item['partner'] as Map<String, dynamic>?;
     final root = item['root'] as Map<String, dynamic>;
     final rootId = (root['id'] ?? root['animalId']) as String?;
@@ -448,6 +467,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       revision: item['revision'].toString(),
       allowsChildWrites: pending?['allowsChildWrites'] == true,
       pendingChildren: pendingChildren,
+      pendingParentProcess: process,
       root: _member(
         root,
         GenealogyRelationship.partner,
@@ -475,9 +495,9 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
                   pending,
               GenealogyRelationship.partner,
               branchId: id,
-              requestId: pending['requestId'] as String?,
+              requestId: pendingRequestId,
               pending: true,
-              readOnly: readOnly || pending['requestId'] == null,
+              readOnly: readOnly || pendingRequestId == null,
             ),
       partnershipEnded: item['partnershipEnded'] == true,
       confirmedPartnerRequestId: item['confirmedPartnerRequestId'] as String?,
@@ -869,7 +889,12 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       },
       intentId,
     );
-    if (includesChild) await request(created['id'] as String);
+    final process = _parentProcess(
+      (created['familyPartner'] as Map?)?['process'],
+    );
+    if (process != null || includesChild) {
+      await request(process?.id ?? created['id'] as String);
+    }
   }
 
   @override
@@ -1140,6 +1165,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       ),
       relationship: GenealogyRelationship.parse(item['relationship']),
       status: item['status'] as String,
+      parentProcess: _parentProcess(partner?['process']),
+      parentProcessId: partner?['processId'] as String?,
       incoming: item['direction'] == 'INCOMING',
       closureReason: item['closureReason'] as String?,
       createdAt: DateTime.tryParse(item['createdAt'] as String? ?? ''),

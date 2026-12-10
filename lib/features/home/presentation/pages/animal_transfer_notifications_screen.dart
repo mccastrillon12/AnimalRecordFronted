@@ -28,6 +28,7 @@ import 'package:animal_record/features/home/presentation/models/animal_model.dar
 import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
+import 'package:animal_record/features/home/presentation/utils/notification_date_label.dart';
 import 'package:animal_record/features/home/presentation/utils/transfer_partial_result_text.dart';
 import 'package:animal_record/features/home/presentation/widgets/genealogy_notification_row.dart';
 import 'package:flutter/foundation.dart';
@@ -176,6 +177,18 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
 
   Future<void> _open(NotificationItem item, List<String> unreadIds) async {
     if (_opening || !_sameAccount) return;
+    if (item.type == NotificationItem.genealogyLinkAdded) {
+      _opening = true;
+      try {
+        await _markRead(unreadIds);
+        if (mounted && _sameAccount && item.animalId != null) {
+          await _openGenealogy(item.animalId!);
+        }
+      } finally {
+        _opening = false;
+      }
+      return;
+    }
     if (item.isGenealogy) {
       await _markRead(unreadIds);
       return;
@@ -387,8 +400,26 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     try {
       updated = await genealogy.decide(request.id, accept: accept);
       if (!mounted || !_sameAccount) return;
+      final processId = updated.parentProcessId ?? request.parentProcessId;
+      GenealogyRequest? process;
+      if (processId != null) {
+        try {
+          process = await genealogy.request(processId);
+        } catch (_) {
+          // The individual decision is already saved. The next refresh can read the process again.
+        }
+        if (!mounted || !_sameAccount) return;
+        for (final child in process?.parentProcess?.children ?? const []) {
+          if (child.requestId != request.id) {
+            _cubit.updateGenealogyRequest(child.requestId, null);
+          }
+        }
+      }
       await _markRead(unreadIds);
-      if (accept && updated.status == 'ACCEPTED' && mounted && _sameAccount) {
+      final status = processId == null
+          ? updated.status
+          : process?.parentProcess?.status ?? process?.status;
+      if (accept && status == 'ACCEPTED' && mounted && _sameAccount) {
         await _openGenealogy(animalId ?? updated.targetAnimalId);
       }
     } catch (_) {
@@ -452,7 +483,9 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                   request: request,
                   code: code.isEmpty ? icon.data?.code ?? '' : code,
                   species: code.isEmpty ? icon.data?.species ?? '' : '',
-                  onRead: unreadIds.isEmpty
+                  onRead: item.type == NotificationItem.genealogyLinkAdded
+                      ? () => unawaited(_open(item, unreadIds))
+                      : unreadIds.isEmpty
                       ? null
                       : () => unawaited(_markRead(unreadIds)),
                   showActions: canDecide,
@@ -689,6 +722,12 @@ final _legacySender = RegExp(
   caseSensitive: false,
 );
 
+const _genealogyRecipientTypes = {
+  NotificationItem.genealogyReceived,
+  NotificationItem.genealogyResponseAccepted,
+  NotificationItem.genealogyResponseRejected,
+};
+
 int? _outcomeCount(NotificationItem item) => item.itemIds.isNotEmpty
     ? item.itemIds.toSet().length
     : int.tryParse(
@@ -698,17 +737,61 @@ int? _outcomeCount(NotificationItem item) => item.itemIds.isNotEmpty
 
 Iterable<({NotificationItem item, List<String> unreadIds})> _notificationRows(
   List<NotificationItem> items,
-) sync* {
+) {
+  final rows = _groupNotificationRows(items).indexed.toList();
+  rows.sort((a, b) {
+    final order = switch ((a.$2.item.createdAt, b.$2.item.createdAt)) {
+      (final left?, final right?) => right.compareTo(left),
+      (null, null) => 0,
+      (null, _) => 1,
+      (_, null) => -1,
+    };
+    return order == 0 ? a.$1.compareTo(b.$1) : order;
+  });
+  return rows.map((entry) => entry.$2);
+}
+
+Iterable<({NotificationItem item, List<String> unreadIds})>
+_groupNotificationRows(List<NotificationItem> items) sync* {
   final outcomesByTransfer = <String, List<NotificationItem>>{};
+  final genealogyByRequest = <String, List<NotificationItem>>{};
   for (final item in items) {
     if (item.transferId.isNotEmpty &&
         _recipientOutcomeTypes.contains(item.type)) {
       (outcomesByTransfer[item.transferId] ??= []).add(item);
     }
+    final requestId = item.genealogyRequestId;
+    if (requestId != null &&
+        requestId.isNotEmpty &&
+        _genealogyRecipientTypes.contains(item.type)) {
+      (genealogyByRequest[requestId] ??= []).add(item);
+    }
   }
 
+  final shownGenealogyRequests = <String>{};
   final shown = <String>{};
   for (final item in items) {
+    final requestId = item.genealogyRequestId;
+    final genealogy = _genealogyRecipientTypes.contains(item.type)
+        ? genealogyByRequest[requestId]
+        : null;
+    if (requestId != null && genealogy != null && genealogy.length > 1) {
+      final result = genealogy
+          .where((notice) => notice.type != NotificationItem.genealogyReceived)
+          .singleOrNull;
+      if (result != null) {
+        if (shownGenealogyRequests.add(requestId)) {
+          yield (
+            item: result,
+            unreadIds: [
+              for (final notice in genealogy)
+                if (notice.readAt == null) notice.id,
+            ],
+          );
+        }
+        continue;
+      }
+    }
     final outcomes = _recipientOutcomeTypes.contains(item.type)
         ? outcomesByTransfer[item.transferId]
         : null;
@@ -1001,7 +1084,7 @@ class _NotificationRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final unread = item.readAt == null;
-    final date = _formatDate(item.createdAt);
+    final date = formatNotificationDate(item.createdAt);
     final reminder =
         item.isVaccinationReminder ||
         item.isCalendarReminder ||
@@ -1109,24 +1192,5 @@ class _NotificationRow extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  static String? _formatDate(DateTime? value) {
-    if (value == null) return null;
-    final local = value.toLocal();
-    final now = DateTime.now();
-    final elapsed = now.difference(local);
-    final today =
-        (now.year, now.month, now.day) == (local.year, local.month, local.day);
-    if (today && !elapsed.isNegative) {
-      if (elapsed.inMinutes < 1) return 'Hoy, ahora.';
-      if (elapsed.inHours == 0) {
-        final minutes = elapsed.inMinutes;
-        return 'Hoy, hace $minutes ${minutes == 1 ? 'minuto' : 'minutos'}.';
-      }
-      final hours = elapsed.inHours;
-      return 'Hoy, hace $hours ${hours == 1 ? 'hora' : 'horas'}.';
-    }
-    return '${local.day.toString().padLeft(2, '0')}/${local.month.toString().padLeft(2, '0')}/${local.year}.';
   }
 }

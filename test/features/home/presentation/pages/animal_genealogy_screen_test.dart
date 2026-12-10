@@ -76,6 +76,7 @@ class _FamilyFixture {
         any(),
         any(),
         partner: any(named: 'partner'),
+        childAnimalId: any(named: 'childAnimalId'),
       ),
     ).thenAnswer((call) async {
       final input = call.positionalArguments[2] as GenealogyMemberInput;
@@ -933,6 +934,18 @@ void main() {
                         'requestId': 'partner-request',
                         'candidate': {'id': 'luna', 'name': 'Luna'},
                         'allowsChildWrites': true,
+                        'process': {
+                          'id': 'process',
+                          'status': 'PENDING',
+                          'children': [
+                            for (var index = 0; index < 5; index++)
+                              {
+                                'childId': 'child-$index',
+                                'requestId': 'approval-$index',
+                                'status': index == 0 ? 'READY' : 'PENDING',
+                              },
+                          ],
+                        },
                       },
                     },
                   ],
@@ -971,7 +984,9 @@ void main() {
       );
       final branch = branches.single;
       expect(branch.allowsChildWrites, isTrue);
-      expect(branch.pendingPartner?.id, 'partner-request');
+      expect(branch.pendingPartner?.id, 'process');
+      expect(branch.pendingParentProcess?.children, hasLength(5));
+      expect(branch.pendingParentProcess?.children.first.status, 'READY');
       expect(branch.children, isEmpty);
       expect(branch.pendingChildren.single.id, 'request');
       final projected = projectGenealogyBranches('root', [], branches, {});
@@ -1204,6 +1219,131 @@ void main() {
   Finder animalNode(String name) => find.byWidgetPredicate(
     (widget) => widget is Semantics && widget.properties.label == name,
   );
+
+  testWidgets('shares a two-child branch during separate parent approvals', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    const animals = {
+      'father': 'Papá',
+      'mother': 'Mamá',
+      'negro': 'Negro',
+      'milu': 'Milu',
+    };
+    GenealogyRelative member(
+      String id,
+      GenealogyRelationship relationship, {
+      List<String>? parentIds,
+      DateTime? birthDate,
+      bool pending = false,
+    }) => GenealogyRelative(
+      id: pending ? 'request-$id' : id,
+      relativeAnimalId: id,
+      name: animals[id]!,
+      relationship: relationship,
+      parentIds: parentIds,
+      birthDate: birthDate,
+      familyBranchId: 'family',
+      pending: pending,
+    );
+
+    List<Offset>? expectedPositions;
+    for (var approved = 0; approved <= 2; approved++) {
+      final children = [
+        for (final (index, id) in ['negro', 'milu'].indexed)
+          member(
+            id,
+            GenealogyRelationship.child,
+            parentIds: ['father', if (index < approved) 'mother'],
+            birthDate: index == 0
+                ? DateTime(2021, 12, 9)
+                : DateTime(2024, 11, 22),
+          ),
+      ];
+      final pending = [
+        for (final child in children.skip(approved))
+          member(
+            child.relativeAnimalId!,
+            GenealogyRelationship.child,
+            pending: true,
+          ),
+      ];
+      PersistentGenealogyBranch branch({required bool includeRequests}) =>
+          PersistentGenealogyBranch(
+            id: 'family',
+            revision: '$approved',
+            root: member('father', GenealogyRelationship.parent),
+            partner: member('mother', GenealogyRelationship.partner),
+            children: children,
+            pendingChildren: includeRequests ? pending : const [],
+          );
+
+      List<(Offset, Offset)>? expectedLines;
+      for (final viewer in animals.entries) {
+        when(
+          () => repository.tree(viewer.key),
+        ).thenAnswer((_) async => [if (viewer.key == 'father') ...pending]);
+        when(() => repository.familyBranches(viewer.key)).thenAnswer(
+          (_) async => [
+            branch(includeRequests: ['father', 'mother'].contains(viewer.key)),
+          ],
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await openTree(
+          tester,
+          repository,
+          animal: AnimalModel(
+            id: viewer.key,
+            name: viewer.value,
+            code: 'AR-F010',
+            family: 'Felino',
+            species: 'CAT',
+          ),
+        );
+
+        final origin = tester.getCenter(animalNode('Papá'));
+        final positions = [
+          for (final name in animals.values)
+            tester.getCenter(animalNode(name)) - origin,
+        ];
+        expectedPositions ??= positions;
+        expect(positions, expectedPositions);
+        expect(find.text('Prog. 2'), findsNothing);
+        expect(find.text('Confirmación pendiente'), findsNothing);
+        final active =
+            tester.widget(
+                  find.byWidgetPredicate(
+                    (widget) =>
+                        widget.runtimeType.toString() == '_GenealogyCircle' &&
+                        (widget as dynamic).root == true,
+                  ),
+                )
+                as dynamic;
+        expect(active.label, viewer.value);
+
+        final drawing = tester.widget<CustomPaint>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is CustomPaint &&
+                widget.painter?.runtimeType.toString() == '_GenealogyLines',
+          ),
+        );
+        final lines =
+            (drawing.painter as dynamic).lines as List<(Offset, Offset)>;
+        expectedLines ??= lines;
+        expect(lines, expectedLines);
+        final (father, mother) = lines.first;
+        final middle = (father + mother) / 2;
+        final childStems = lines
+            .where((line) => line.$1.dy == father.dy && line.$2.dy > father.dy)
+            .toList();
+        expect(childStems.map((line) => line.$1), [
+          for (var index = 0; index < 2; index++)
+            index < approved ? middle : father,
+        ]);
+      }
+    }
+  });
 
   testWidgets('keeps the remaining parent on the right after deletion', (
     tester,
@@ -1448,7 +1588,8 @@ void main() {
     await openTree(tester, repository);
     final closeIcon = find.byIcon(Icons.close);
     final genealogyClose = tester.getRect(closeIcon);
-    expect(find.byTooltip('Cerrar'), findsOneWidget);
+    expect(find.byTooltip('Cerrar'), findsNothing);
+    expect(tester.widget<Icon>(closeIcon).semanticLabel, 'Cerrar');
     expect(
       tester
           .widget<GenealogyPageLayout>(find.byType(GenealogyPageLayout))
@@ -1821,6 +1962,122 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
       },
     );
+  }
+
+  for (final fromChild in [false, true]) {
+    for (final pending in [false, true]) {
+      testWidgets(
+        'manual second parent shares siblings (child: $fromChild, pending: $pending)',
+        (tester) async {
+          final repository = _Repository();
+          const children = [
+            GenealogyRelative(
+              id: 'child',
+              relativeAnimalId: 'child',
+              name: 'Pelos',
+              relationship: GenealogyRelationship.child,
+              parentIds: ['root'],
+            ),
+            GenealogyRelative(
+              id: 'sibling',
+              relativeAnimalId: 'sibling',
+              name: 'Luna',
+              relationship: GenealogyRelationship.child,
+              parentIds: ['root'],
+            ),
+          ];
+          final viewer = fromChild ? 'child' : 'root';
+          var saved = false;
+          PersistentGenealogyBranch family() => PersistentGenealogyBranch(
+            id: 'family',
+            revision: saved ? '2' : '1',
+            root: const GenealogyRelative(
+              id: 'root',
+              relativeAnimalId: 'root',
+              name: 'Silvestre',
+              relationship: GenealogyRelationship.partner,
+            ),
+            children: children,
+          );
+          when(() => repository.tree(viewer)).thenAnswer((_) async => []);
+          when(
+            () => repository.familyBranches(viewer),
+          ).thenAnswer((_) async => [family()]);
+          registerFallbackValue(
+            const GenealogyMemberInput.registered('fallback'),
+          );
+          when(
+            () => repository.addBranchMember(
+              viewer,
+              'family',
+              any(),
+              any(),
+              partner: true,
+              childAnimalId: 'child',
+            ),
+          ).thenAnswer((call) async {
+            saved = true;
+            final member = call.positionalArguments[2] as GenealogyMemberInput;
+            expect(member.manual!.name, 'Athena');
+            final parent = GenealogyRelative(
+              id: 'manual-parent',
+              name: 'Athena',
+              isManual: true,
+              pending: pending,
+              treeAnimalId: viewer,
+              relationship: GenealogyRelationship.partner,
+            );
+            return PersistentGenealogyBranch(
+              id: 'family',
+              root: family().root,
+              children: children,
+              revision: '2',
+              partner: pending ? null : parent,
+              pendingPartner: pending ? parent : null,
+            );
+          });
+          await openTree(
+            tester,
+            repository,
+            animal: AnimalModel(
+              id: viewer,
+              name: fromChild ? 'Pelos' : 'Silvestre',
+              code: 'AR-F001',
+              family: 'Felino',
+            ),
+          );
+          await tester.tap(find.text(fromChild ? 'Prog. 2' : 'Pareja 1'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Agregar detalles'));
+          await tester.pumpAndSettle();
+          final form = tester.widget<GenealogyRelativeForm>(
+            find.byType(GenealogyRelativeForm),
+          );
+          final result = await form.saveManual!(
+            const ManualGenealogyRelative(
+              name: 'Athena',
+              relationship: GenealogyRelationship.partner,
+              sex: GenealogySex.female,
+              isAlive: true,
+            ),
+            'intent',
+          );
+          expect(result?.id, pending ? isNull : 'manual-parent');
+          expect(result?.animalId, pending ? isNull : viewer);
+          verify(
+            () => repository.addBranchMember(
+              viewer,
+              'family',
+              any(),
+              'intent',
+              partner: true,
+              childAnimalId: 'child',
+            ),
+          ).called(1);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
   }
 
   testWidgets(
@@ -2233,7 +2490,6 @@ void main() {
           familyBranchId: 'family',
         ),
       );
-
       await openTree(tester, repository);
       await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
       await tester.pumpAndSettle();
@@ -2370,9 +2626,15 @@ void main() {
       expect(find.text('Berlín\nConfirmación pendiente'), findsOneWidget);
       await tester.tap(find.byTooltip('Confirmación pendiente'));
       await tester.pumpAndSettle();
-      expect(find.text('Cancelar solicitud'), findsOneWidget);
-      expect(find.text('Ver detalles'), findsNothing);
-      expect(find.text('Eliminar'), findsNothing);
+      final sheetText = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(Text),
+      );
+      expect(tester.widgetList<Text>(sheetText).map((text) => text.data), [
+        'Berlín',
+        'Cancelar solicitud',
+        'Cerrar',
+      ]);
       verify(
         () => repository.requestFirstParent('root', candidate.id, any()),
       ).called(1);
@@ -2505,34 +2767,45 @@ void main() {
           sameOwner: false,
         );
         var pending = false;
-        when(() => repository.tree('root')).thenAnswer((_) async => []);
-        when(() => repository.familyBranches('root')).thenAnswer(
-          (_) async => [
-            PersistentGenealogyBranch(
-              id: 'family',
-              revision: '1',
-              root: silvestre,
-              pendingPartner: pending ? proposed : null,
-              children: [
-                const GenealogyRelative(
-                  id: 'root',
-                  relativeAnimalId: 'root',
-                  name: 'Thor',
-                  relationship: GenealogyRelationship.child,
-                  parentIds: ['silvestre'],
-                ),
-                if (shared)
-                  const GenealogyRelative(
-                    id: 'sibling',
-                    relativeAnimalId: 'sibling',
-                    name: 'Hermano',
+        var confirmed = false;
+        for (final viewer in ['root', 'silvestre', 'sibling', 'athena']) {
+          when(() => repository.tree(viewer)).thenAnswer((_) async => []);
+          when(() => repository.familyBranches(viewer)).thenAnswer(
+            (_) async => [
+              PersistentGenealogyBranch(
+                id: 'family',
+                revision: '1',
+                root: silvestre,
+                pendingPartner: pending && !confirmed ? proposed : null,
+                partner: confirmed
+                    ? const GenealogyRelative(
+                        id: 'athena',
+                        relativeAnimalId: 'athena',
+                        name: 'Athena',
+                        relationship: GenealogyRelationship.partner,
+                      )
+                    : null,
+                children: [
+                  GenealogyRelative(
+                    id: 'root',
+                    relativeAnimalId: 'root',
+                    name: 'Thor',
                     relationship: GenealogyRelationship.child,
-                    parentIds: ['silvestre'],
+                    parentIds: ['silvestre', if (confirmed) 'athena'],
                   ),
-              ],
-            ),
-          ],
-        );
+                  if (shared)
+                    const GenealogyRelative(
+                      id: 'sibling',
+                      relativeAnimalId: 'sibling',
+                      name: 'Hermano',
+                      relationship: GenealogyRelationship.child,
+                      parentIds: ['silvestre'],
+                    ),
+                ],
+              ),
+            ],
+          );
+        }
         when(
           () => repository.suggestAnimals('root', 'AR-A'),
         ).thenAnswer((_) async => [candidate]);
@@ -2547,6 +2820,15 @@ void main() {
         ).thenAnswer((_) async => pending = true);
 
         await openTree(tester, repository);
+        List<Offset> positions(String secondParent) {
+          final origin = tester.getCenter(animalNode('Silvestre'));
+          return [
+            for (final name in [secondParent, 'Thor', 'Hermano'])
+              tester.getCenter(animalNode(name)) - origin,
+          ];
+        }
+
+        final before = shared ? positions('Progenitor 2') : null;
         expect(find.text('Silvestre'), findsOneWidget);
         await tester.tap(find.text('Prog. 2'));
         await tester.pumpAndSettle();
@@ -2579,6 +2861,110 @@ void main() {
             childAnimalId: 'root',
           ),
         ).called(1);
+        if (shared) {
+          expect(positions('Athena'), before);
+          when(() => repository.request('second-request')).thenAnswer(
+            (_) async => const GenealogyRequest(
+              id: 'second-request',
+              sourceName: 'Silvestre',
+              targetName: 'Athena',
+              targetAnimalId: 'athena',
+              relationship: GenealogyRelationship.partner,
+              status: 'PENDING',
+              incoming: false,
+              initiatorAnimalId: 'root',
+              approvals: (
+                requiredCount: 2,
+                accepted: 1,
+                canDecide: false,
+                viewerDecision: null,
+              ),
+              familyPartner: (
+                children: [
+                  GenealogyRelative(
+                    id: 'root',
+                    name: 'Thor',
+                    relationship: GenealogyRelationship.child,
+                  ),
+                ],
+                inviteChildrenSeparately: false,
+                childRequestIds: [],
+              ),
+            ),
+          );
+          await tester.tap(find.byTooltip('Confirmación pendiente'));
+          await tester.pumpAndSettle();
+          final sheetText = find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(Text),
+          );
+          expect(tester.widgetList<Text>(sheetText).map((text) => text.data), [
+            'Athena',
+            'Cancelar solicitud',
+            'Cerrar',
+          ]);
+          await tester.tap(find.text('Cerrar'));
+          await tester.pumpAndSettle();
+          ({List<(Offset, Offset)> lines, List<(Offset, Offset)> pending})
+          edges() {
+            final painter =
+                tester
+                        .widget<CustomPaint>(
+                          find.byWidgetPredicate(
+                            (widget) =>
+                                widget is CustomPaint &&
+                                widget.painter?.runtimeType.toString() ==
+                                    '_GenealogyLines',
+                          ),
+                        )
+                        .painter
+                    as dynamic;
+            return (
+              lines: painter.lines as List<(Offset, Offset)>,
+              pending: painter.pendingLines as List<(Offset, Offset)>,
+            );
+          }
+
+          final proposedEdges = edges();
+          expect(proposedEdges.pending, hasLength(1));
+          expect(proposedEdges.lines.first.$2, proposedEdges.pending.single.$1);
+          for (final accepted in [false, true]) {
+            confirmed = accepted;
+            List<(Offset, Offset)>? confirmedLines;
+            for (final (id, name) in [
+              ('silvestre', 'Silvestre'),
+              ('sibling', 'Hermano'),
+              ('root', 'Thor'),
+              if (accepted) ('athena', 'Athena'),
+            ]) {
+              await tester.pumpWidget(const SizedBox.shrink());
+              await openTree(
+                tester,
+                repository,
+                animal: AnimalModel(
+                  id: id,
+                  name: name,
+                  code: 'AR-F010',
+                  family: 'Felino',
+                  species: 'CAT',
+                ),
+              );
+              expect(positions('Athena'), before);
+              final drawing = edges();
+              if (accepted) {
+                expect(drawing.pending, isEmpty);
+                confirmedLines ??= drawing.lines;
+                expect(drawing.lines, confirmedLines);
+                final (father, mother) = drawing.lines.first;
+                expect(drawing.lines[1].$1, (father + mother) / 2);
+                expect(drawing.lines[4].$1, father);
+              } else {
+                expect(drawing.lines, proposedEdges.lines);
+                expect(drawing.pending, proposedEdges.pending);
+              }
+            }
+          }
+        }
       },
     );
   }
@@ -2990,7 +3376,7 @@ void main() {
         ),
       );
       await openTree(tester, repository);
-      expect(find.byTooltip('Cerrar'), findsOneWidget);
+      expect(find.bySemanticsLabel('Cerrar'), findsOneWidget);
       final mainTitleTop = tester.getTopLeft(find.text('Genealogía')).dy;
 
       Finder circle(String name) => find.byWidgetPredicate(
@@ -3623,7 +4009,6 @@ void main() {
             'persistent-branch',
             'luna',
             any(),
-            inviteChildrenSeparately: true,
           ),
         ).thenAnswer((_) async {});
 
@@ -3654,14 +4039,13 @@ void main() {
         }
         await tester.pumpAndSettle();
 
-        if (searchById && !sameOwner) {
+        if (searchById) {
           verify(
             () => repository.requestBranchPartner(
               'root',
               'persistent-branch',
               'luna',
               any(),
-              inviteChildrenSeparately: true,
             ),
           ).called(1);
         } else {
@@ -3673,6 +4057,7 @@ void main() {
                       captureAny(),
                       any(),
                       partner: true,
+                      childAnimalId: 'registered-child',
                     ),
                   ).captured.single
                   as GenealogyMemberInput;
@@ -4339,6 +4724,125 @@ void main() {
     },
   );
 
+  testWidgets('shares sibling unions and in-law branches across profiles', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    GenealogyRelative member(String id, String name, [List<String>? parents]) =>
+        GenealogyRelative(
+          id: id,
+          relativeAnimalId: id,
+          name: name,
+          parentIds: parents,
+          relationship: parents == null
+              ? GenealogyRelationship.partner
+              : GenealogyRelationship.child,
+        );
+    final father = member('father', 'Papá');
+    final secondFather = member('second-father', 'Orion');
+    final luna = member('luna', 'Luna', ['father']);
+    final negro = member('negro', 'Negro', ['father']);
+    final sol = member('sol', 'Sol', ['second-father']);
+    final offspring = member('offspring', 'Nube', ['luna', 'negro']);
+    final branches = [
+      PersistentGenealogyBranch(
+        id: 'siblings',
+        root: father,
+        children: [luna, negro],
+        revision: '1',
+      ),
+      PersistentGenealogyBranch(
+        id: 'other-family',
+        root: secondFather,
+        children: [sol],
+        revision: '1',
+      ),
+      PersistentGenealogyBranch(
+        id: 'sibling-union',
+        root: luna,
+        partner: negro,
+        children: [offspring],
+        revision: '1',
+      ),
+      PersistentGenealogyBranch(
+        id: 'other-union',
+        root: luna,
+        partner: sol,
+        children: const [],
+        revision: '1',
+      ),
+    ];
+    List<Offset>? expectedPositions;
+    List<(Offset, Offset)>? expectedLines;
+    for (final (viewer, animal) in [luna, negro, sol].indexed) {
+      final id = animal.id;
+      when(() => repository.tree(id)).thenAnswer((_) async => []);
+      when(() => repository.familyBranches(id)).thenAnswer(
+        (_) async => viewer.isEven ? branches : branches.reversed.toList(),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await openTree(
+        tester,
+        repository,
+        animal: AnimalModel(
+          id: id,
+          name: animal.name,
+          code: 'AR-F010',
+          family: 'Felino',
+          species: 'CAT',
+        ),
+      );
+      final origin = tester.getCenter(animalNode('Papá'));
+      final positions = [
+        for (final member in [
+          father,
+          secondFather,
+          luna,
+          negro,
+          sol,
+          offspring,
+        ])
+          for (final element in animalNode(member.name).evaluate())
+            tester.getCenter(
+                  find.byElementPredicate((candidate) => candidate == element),
+                ) -
+                origin,
+      ];
+      expectedPositions ??= positions;
+      expect(positions, expectedPositions);
+      expect(animalNode('Negro'), findsNWidgets(2));
+      expect(animalNode('Sol'), findsNWidgets(2));
+      expect(find.byTooltip('Mismo animal'), findsNWidgets(2));
+      final paint = tester.widget<CustomPaint>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint &&
+              widget.painter?.runtimeType.toString() == '_GenealogyLines',
+        ),
+      );
+      final lines = (paint.painter as dynamic).lines as List<(Offset, Offset)>;
+      expectedLines ??= lines;
+      expect(lines, expectedLines);
+
+      if (id == 'luna') {
+        await tester.ensureVisible(animalNode('Negro').last);
+        await tester.tap(animalNode('Negro').last);
+        await tester.pumpAndSettle();
+        expect(find.byType(GenealogyRegisteredDetail), findsOneWidget);
+        expect(find.text('Parentescos'), findsNothing);
+        expect(find.text('Hermano/a · Pareja'), findsNothing);
+      }
+      if (id == 'sol') {
+        await tester.ensureVisible(animalNode('Papá'));
+        await tester.tap(animalNode('Papá'));
+        await tester.pumpAndSettle();
+        expect(find.byType(GenealogyRegisteredDetail), findsOneWidget);
+        expect(find.text('Parentescos'), findsNothing);
+        expect(find.text('Suegro/a'), findsNothing);
+      }
+    }
+  });
+
   for (final initiator in [null, 'mother', 'root']) {
     testWidgets('draws a parent and child union with initiator $initiator', (
       tester,
@@ -4348,14 +4852,29 @@ void main() {
         id: 'mother',
         relativeAnimalId: 'mother',
         name: 'Vaca',
+        code: 'AR-B001',
         relationship: GenealogyRelationship.mother,
       );
       const child = GenealogyRelative(
         id: 'root',
         relativeAnimalId: 'root',
         name: 'Thor',
+        code: 'AR-B002',
         relationship: GenealogyRelationship.child,
         parentIds: ['mother'],
+      );
+      const photo = 'https://photos.example.invalid/repeated-relative';
+      final repeatedMember = initiator == 'mother' ? child : mother;
+      when(
+        () => repository.findAnimal('sibling', repeatedMember.code!),
+      ).thenAnswer(
+        (_) async => GenealogyCandidate(
+          id: repeatedMember.relativeAnimalId!,
+          code: repeatedMember.code!,
+          name: repeatedMember.name,
+          sameOwner: false,
+          profilePictureUrl: photo,
+        ),
       );
       final branches = [
         const PersistentGenealogyBranch(
@@ -4443,6 +4962,81 @@ void main() {
         );
         if (initiator != 'mother') expect(duplicate.dy, position('Thor').dy);
         expect(position('Descendiente').dy, greaterThan(position('Thor').dy));
+        if (id == 'sibling') {
+          final appearances = find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics && widget.properties.label == duplicateName,
+          );
+          for (final appearance in [appearances.first, appearances.last]) {
+            expect(
+              find.descendant(
+                of: appearance,
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Image &&
+                      widget.image is NetworkImage &&
+                      (widget.image as NetworkImage).url == photo,
+                ),
+              ),
+              findsOneWidget,
+            );
+          }
+          verify(
+            () => repository.findAnimal('sibling', repeatedMember.code!),
+          ).called(inInclusiveRange(1, 2));
+          final reference = find.byTooltip('Mismo animal');
+          expect(reference, findsOneWidget);
+          await tester.ensureVisible(reference);
+          final mouse = await tester.createGesture(
+            kind: ui.PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: tester.getCenter(reference));
+          await tester.pump(const Duration(seconds: 1));
+          expect(find.text('Mismo animal'), findsNothing);
+          await mouse.removePointer();
+          final matchBorders = find.descendant(
+            of: appearances,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is DecoratedBox &&
+                  widget.position == DecorationPosition.foreground &&
+                  widget.decoration is ShapeDecoration &&
+                  (widget.decoration as ShapeDecoration).shape is CircleBorder,
+            ),
+          );
+          Iterable<int> borderAlpha() => tester
+              .widgetList<DecoratedBox>(matchBorders)
+              .map(
+                (widget) =>
+                    (((widget.decoration as ShapeDecoration).shape
+                                    as CircleBorder)
+                                .side
+                                .color
+                                .a *
+                            255)
+                        .round(),
+              );
+          expect(borderAlpha(), [0, 0]);
+          final badge = tester.getRect(reference);
+          final outsideCircle = Offset(badge.left + 4, badge.center.dy);
+          expect(
+            tester.getRect(appearances.last).contains(outsideCircle),
+            isFalse,
+          );
+          await tester.tapAt(outsideCircle);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(borderAlpha(), everyElement(inInclusiveRange(1, 254)));
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(borderAlpha(), [255, 255]);
+          await tester.pump(const Duration(seconds: 2));
+          expect(borderAlpha(), [255, 255]);
+          await tester.pump(const Duration(milliseconds: 180));
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(borderAlpha(), everyElement(inInclusiveRange(1, 254)));
+          await tester.pump(const Duration(milliseconds: 110));
+          expect(borderAlpha(), [0, 0]);
+        }
         if (name == duplicateName) {
           final selected = find.byWidgetPredicate(
             (widget) => widget is Semantics && widget.properties.label == name,
@@ -4466,6 +5060,44 @@ void main() {
           ),
           id == 'sibling' ? findsNothing : findsOneWidget,
         );
+        if (initiator == 'root' && id == 'root') {
+          when(
+            () => repository.removeBranchMember(
+              'root',
+              'birth',
+              'mother',
+              GenealogyRelationship.parent,
+              any(),
+            ),
+          ).thenAnswer((_) async {});
+          final parentOptions = find.byTooltip('Opciones de Vaca').first;
+          await tester.ensureVisible(parentOptions);
+          await tester.tap(parentOptions);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Eliminar'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Eliminar'));
+          await tester.pumpAndSettle();
+          verify(
+            () => repository.removeBranchMember(
+              'root',
+              'birth',
+              'mother',
+              GenealogyRelationship.parent,
+              any(),
+            ),
+          ).called(1);
+          verifyNever(
+            () => repository.removeBranchMember(
+              'root',
+              'union',
+              'mother',
+              GenealogyRelationship.partner,
+              any(),
+            ),
+          );
+          clearInteractions(repository);
+        }
         if (initiator != null && id == 'root') {
           when(
             () => repository.removeBranchMember(
@@ -4478,6 +5110,10 @@ void main() {
           ).thenAnswer((_) async {});
           final options = find.byTooltip('Opciones de $duplicateName').last;
           await tester.ensureVisible(options);
+          expect(
+            tester.state<TooltipState>(options).ensureTooltipVisible(),
+            isFalse,
+          );
           await tester.tap(options);
           await tester.pumpAndSettle();
           await tester.tap(find.text('Eliminar'));
@@ -4888,6 +5524,88 @@ void main() {
     );
   });
 
+  testWidgets('a child draft reserves room before the next family trunk', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    const father = GenealogyRelative(
+      id: 'father',
+      relativeAnimalId: 'father',
+      name: 'Padre',
+      relationship: GenealogyRelationship.father,
+    );
+    const mother = GenealogyRelative(
+      id: 'mother',
+      relativeAnimalId: 'mother',
+      name: 'Madre',
+      relationship: GenealogyRelationship.mother,
+    );
+    const other = GenealogyRelative(
+      id: 'other',
+      relativeAnimalId: 'other',
+      name: 'Otra pareja',
+      relationship: GenealogyRelationship.partner,
+    );
+    const family = PersistentGenealogyBranch(
+      id: 'family',
+      root: father,
+      partner: mother,
+      partnerInitiatorAnimalId: 'father',
+      revision: '1',
+      children: [
+        GenealogyRelative(
+          id: 'root',
+          relativeAnimalId: 'root',
+          name: 'Thor',
+          relationship: GenealogyRelationship.child,
+        ),
+      ],
+    );
+    const adjacent = PersistentGenealogyBranch(
+      id: 'adjacent',
+      root: father,
+      partner: other,
+      partnerInitiatorAnimalId: 'father',
+      children: [],
+      revision: '1',
+    );
+    when(
+      () => repository.tree('root'),
+    ).thenAnswer((_) async => [father, mother]);
+    when(
+      () => repository.familyBranches('root'),
+    ).thenAnswer((_) async => [family]);
+    when(() => repository.connected('root', 'father')).thenAnswer(
+      (_) async =>
+          (relatives: <GenealogyRelative>[], branches: [family, adjacent]),
+    );
+    await openTree(tester, repository);
+    Offset center(String name) => tester.getCenter(
+      find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.label == name,
+      ),
+    );
+    final originalWidth = center('Otra pareja').dx - center('Padre').dx;
+    await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cría'));
+    await tester.pumpAndSettle();
+    expect(
+      center('Otra pareja').dx - center('Padre').dx,
+      greaterThan(originalWidth),
+    );
+    // Keep labels clear of both trunks without doubling the family width.
+    expect(center('Thor').dx - center('Padre').dx, greaterThanOrEqualTo(56));
+    expect(
+      center('Otra pareja').dx - center('Pareja 1').dx,
+      greaterThanOrEqualTo(56),
+    );
+    expect(center('Otra pareja').dx - center('Padre').dx, lessThan(300));
+    expect(find.text('Cría 1'), findsOneWidget);
+    expect(find.text('Pareja 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('draws authorized relatives automatically in the same tree', (
     tester,
   ) async {
@@ -4945,6 +5663,9 @@ void main() {
                   isManual: true,
                   relationship: GenealogyRelationship.child,
                   parentIds: const ['mango'],
+                  treeAnimalId: 'mango',
+                  familyBranchId: 'mango-family',
+                  readOnly: true,
                 ),
             ],
           ),
@@ -5015,6 +5736,38 @@ void main() {
     expect(find.byTooltip('Agregar parentesco de Kiara'), findsNothing);
     expect(find.text('Ver árbol familiar'), findsNothing);
     expect(circle('Nieta inicial'), findsOneWidget);
+    when(
+      () => repository.manualDetails(
+        'root',
+        'Nieta inicial',
+        familyBranchId: 'mango-family',
+        connectedAnimalId: 'mango',
+        via: ['kiara'],
+      ),
+    ).thenAnswer(
+      (_) async => (
+        relative: const GenealogyRelative(
+          id: 'Nieta inicial',
+          name: 'Nieta inicial',
+          isManual: true,
+          relationship: GenealogyRelationship.child,
+          readOnly: true,
+          treeAnimalId: 'mango',
+          familyBranchId: 'mango-family',
+          tutorName: 'Tutora de Mango',
+          sex: 'FEMALE',
+        ),
+        photoValidity: null,
+      ),
+    );
+    await tester.ensureVisible(circle('Nieta inicial'));
+    await tester.tap(circle('Nieta inicial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tutora de Mango'), findsOneWidget);
+    expect(find.text('Hembra'), findsOneWidget);
+    expect(find.text('Guardar cambios'), findsNothing);
+    Navigator.of(tester.element(find.text('Tutora de Mango'))).pop();
+    await tester.pumpAndSettle();
     grandchildren = ['Nieta inicial', 'Nieto agregado'];
     final refresh = tester
         .widget<RefreshIndicator>(find.byType(RefreshIndicator))
@@ -5077,8 +5830,15 @@ void main() {
       );
       final dynamic painter = drawing.painter;
       final lines = painter.lines as List<(Offset, Offset)>;
+      final pendingLines = painter.pendingLines as List<(Offset, Offset)>;
       final couple = lines.first;
-      final middle = (couple.$1 + couple.$2) / 2;
+      expect(pendingLines, hasLength(state == 1 ? 1 : 0));
+      final end = pendingLines.isEmpty ? couple.$2 : pendingLines.single.$2;
+      final middle = (couple.$1 + end) / 2;
+      if (state == 1) {
+        expect(couple.$2, middle);
+        expect(pendingLines.single.$1, middle);
+      }
       final child = lines.skip(1).toList();
       expect(child.first.$1, middle);
       return child;
@@ -5274,6 +6034,43 @@ void main() {
       },
     );
   }
+
+  testWidgets('adding a child keeps the shared tree and opens both slots', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    final family = _FamilyFixture(repository)..id = 'family';
+    family.children.add(
+      const GenealogyRelative(
+        id: 'mango',
+        name: 'Mango',
+        relationship: GenealogyRelationship.child,
+        isManual: true,
+      ),
+    );
+    when(() => repository.tree('root')).thenAnswer((_) async => []);
+    when(
+      () => repository.familyBranches('root'),
+    ).thenAnswer((_) async => [family.branch]);
+    await openTree(tester, repository);
+    Offset center(String name) => tester.getCenter(
+      find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.label == name,
+      ),
+    );
+    final separation = center('Mango') - center('Thor');
+    await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cría'));
+    await tester.pumpAndSettle();
+    expect(center('Mango') - center('Thor'), separation);
+    expect(find.text('Pareja 2'), findsOneWidget);
+    expect(find.text('Cría 1'), findsOneWidget);
+    await tester.tap(find.text('Cría 1'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'Agregar detalles'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Buscar ID'), findsOneWidget);
+  });
 
   testWidgets('new partners stay below existing partners after reopening', (
     tester,

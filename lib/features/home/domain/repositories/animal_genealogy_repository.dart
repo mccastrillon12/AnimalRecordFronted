@@ -135,6 +135,8 @@ class GenealogyRequest {
   final GenealogyApprovals? approvals;
   final String? initiatorAnimalId;
   final String? familyBranchId;
+  final GenealogyParentProcess? parentProcess;
+  final String? parentProcessId;
 
   final bool initiatedByChild;
 
@@ -142,13 +144,19 @@ class GenealogyRequest {
     final partner = familyPartner;
     if (partner == null || partner.inviteChildrenSeparately) return null;
     final child = partner.children.singleOrNull;
-    return initiatorAnimalId != null || child?.isManual == true ? child : null;
+    return parentProcessId != null ||
+            initiatorAnimalId != null ||
+            child?.isManual == true
+        ? child
+        : null;
   }
 
   bool get canDecide =>
       incoming &&
       status == 'PENDING' &&
-      (approvals?.canDecide ?? (completionChild == null));
+      parentProcess == null &&
+      (approvals?.canDecide ??
+          (parentProcessId == null && completionChild == null));
   bool get awaitingOtherApproval =>
       status == 'PENDING' && approvals?.viewerDecision == 'ACCEPT';
 
@@ -187,6 +195,8 @@ class GenealogyRequest {
     this.approvals,
     this.initiatorAnimalId,
     this.familyBranchId,
+    this.parentProcess,
+    this.parentProcessId,
     this.initiatedByChild = false,
   });
 }
@@ -204,6 +214,12 @@ typedef GenealogyFamilyInvitation = ({
   List<String> childRequestIds,
 });
 
+typedef GenealogyParentProcess = ({
+  String id,
+  String status,
+  List<({String childId, String requestId, String status})> children,
+});
+
 typedef GenealogyChildInvitation = ({
   GenealogyRelative child,
   String? partnerRequestId,
@@ -215,6 +231,7 @@ class PersistentGenealogyBranch {
   final GenealogyRelative root;
   final GenealogyRelative? partner;
   final GenealogyRelative? pendingPartner;
+  final GenealogyParentProcess? pendingParentProcess;
   final bool allowsChildWrites;
   final List<GenealogyRelative> pendingChildren;
   final List<GenealogyRelative> children;
@@ -228,6 +245,7 @@ class PersistentGenealogyBranch {
     required this.root,
     this.partner,
     this.pendingPartner,
+    this.pendingParentProcess,
     this.allowsChildWrites = false,
     this.pendingChildren = const [],
     required this.children,
