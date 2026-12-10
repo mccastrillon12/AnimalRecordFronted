@@ -2116,12 +2116,50 @@ class _AnimalTreeState extends State<_AnimalTree> {
     return value;
   }
 
-  Future<_RegisteredPreview> _registeredPreview(GenealogyRelative relative) =>
-      _signedPicture(
-        _registeredPreviews,
-        relative.id,
-        () => _loadRegisteredPreview(relative),
+  String _previewKey(GenealogyRelative relative, bool connected) => connected
+      ? 'connected/${relative.relativeAnimalId ?? relative.id}'
+      : relative.id;
+
+  Future<_RegisteredPreview> _registeredPreview(
+    GenealogyRelative relative, {
+    bool connected = false,
+  }) => _signedPicture(
+    _registeredPreviews,
+    _previewKey(relative, connected),
+    () => _loadTreePreview(relative, connected: connected),
+  );
+
+  Future<_RegisteredPreview> _loadTreePreview(
+    GenealogyRelative relative, {
+    required bool connected,
+  }) async {
+    final preview = connected
+        ? await _registeredPreview(relative)
+        : await _loadRegisteredPreview(relative);
+    if (!connected ||
+        relative.pending ||
+        (preview.imageUrl != null && !_renewedPhotos.contains(relative.id))) {
+      return preview;
+    }
+    try {
+      final profile = await _connectedRegisteredDetails(relative);
+      return (
+        resolved: true,
+        animal: preview.animal,
+        imageUrl: profile.profilePictureUrl ?? preview.imageUrl,
+        sameOwner: preview.sameOwner,
+        sex: profile.sex ?? preview.sex,
+        birthDate: profile.birthDate ?? preview.birthDate,
+        deathDate: profile.deathDate ?? preview.deathDate,
+        isAlive: profile.isAlive ?? preview.isAlive,
+        ownerName: profile.tutorName ?? preview.ownerName,
       );
+    } catch (_) {
+      // A failed profile request must not hide a photo already available in
+      // the visible branch or prevent the rest of the tree from rendering.
+      return preview;
+    }
+  }
 
   Future<_RegisteredPreview> _loadRegisteredPreview(
     GenealogyRelative relative,
@@ -2361,7 +2399,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
     String? animalId,
     String? connectedAnimalId,
     bool connected = false,
-    bool loadConnectedPreview = false,
     bool highlighted = false,
   }) {
     final code = item?.code ?? '';
@@ -2385,11 +2422,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
         ),
       );
     }
-    if (!item.isManual &&
-        !_animal.isHistorical &&
-        (!connected || loadConnectedPreview)) {
+    if (!item.isManual && !_animal.isHistorical) {
       return FutureBuilder<_RegisteredPreview>(
-        future: _registeredPreview(item),
+        future: _registeredPreview(item, connected: connected),
         builder: (context, snapshot) {
           final preview = snapshot.data;
           final owned = preview?.animal;
@@ -2407,7 +2442,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
             url,
             size,
             fallback,
-            () => _registeredPreviews.remove(item.id),
+            () => _registeredPreviews.remove(_previewKey(item, connected)),
           );
         },
       );
@@ -2425,8 +2460,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
     }
     final photoKey =
         '${connectedAnimalId ?? item.treeAnimalId ?? animalId ?? _animal.id}/${item.familyBranchId}/${item.id}/${item.photoRevision}';
+    final renewPhoto = _renewedPhotos.contains(item.id);
     return FutureBuilder<String?>(
-      future: item.profilePictureUrl == null
+      future: item.profilePictureUrl == null || renewPhoto
           ? _signedPicture(
               _photos,
               photoKey,
@@ -2435,7 +2471,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
           : null,
       builder: (context, snapshot) => _networkPicture(
         item,
-        item.profilePictureUrl ?? snapshot.data,
+        snapshot.data ?? (renewPhoto ? null : item.profilePictureUrl),
         size,
         fallback,
         () => _photos.remove(photoKey),
@@ -2938,7 +2974,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
                         ? anchor?.relativeAnimalId
                         : null,
                     connected: connected,
-                    loadConnectedPreview: sharedPictureMember != null,
                     highlighted: highlighted,
                   ),
             root: isRoot || highlighted,

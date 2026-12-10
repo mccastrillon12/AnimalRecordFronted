@@ -5024,6 +5024,158 @@ void main() {
     },
   );
 
+  for (final photoSource in [
+    'lookup',
+    'connected',
+    'manual',
+    'expired-registered',
+  ]) {
+    testWidgets(
+      'loads the same relative photo in tree and detail from $photoSource',
+      (tester) async {
+        final repository = _Repository();
+        const photo = 'https://photos.example.invalid/current-nephew';
+        const expired = 'https://photos.example.invalid/expired-nephew';
+        const root = GenealogyRelative(
+          id: 'root',
+          relativeAnimalId: 'root',
+          name: 'Thor',
+          relationship: GenealogyRelationship.child,
+        );
+        const sibling = GenealogyRelative(
+          id: 'sibling',
+          relativeAnimalId: 'sibling',
+          name: 'Hermana',
+          relationship: GenealogyRelationship.child,
+        );
+        final manual = photoSource == 'manual';
+        final nephew = GenealogyRelative(
+          id: 'nephew',
+          relativeAnimalId: manual ? null : 'nephew',
+          name: 'Sobrino',
+          code: manual ? null : 'AR-F055',
+          isManual: manual,
+          treeAnimalId: 'sibling',
+          familyBranchId: 'sibling-family',
+          parentIds: const ['sibling'],
+          relationship: GenealogyRelationship.child,
+          profilePictureUrl: manual || photoSource == 'expired-registered'
+              ? expired
+              : null,
+          readOnly: true,
+        );
+        when(() => repository.tree('root')).thenAnswer((_) async => []);
+        when(() => repository.familyBranches('root')).thenAnswer(
+          (_) async => const [
+            PersistentGenealogyBranch(
+              id: 'birth',
+              revision: '1',
+              root: GenealogyRelative(
+                id: 'parent',
+                relativeAnimalId: 'parent',
+                name: 'Progenitor',
+                relationship: GenealogyRelationship.parent,
+              ),
+              children: [root, sibling],
+            ),
+          ],
+        );
+        when(() => repository.connected('root', 'sibling')).thenAnswer(
+          (_) async => (
+            relatives: <GenealogyRelative>[],
+            branches: [
+              PersistentGenealogyBranch(
+                id: 'sibling-family',
+                root: sibling,
+                children: [nephew],
+                revision: '1',
+              ),
+            ],
+          ),
+        );
+        when(() => repository.findAnimal('root', 'AR-F055')).thenAnswer(
+          (_) async => photoSource == 'lookup'
+              ? const GenealogyCandidate(
+                  id: 'nephew',
+                  name: 'Sobrino',
+                  code: 'AR-F055',
+                  sameOwner: false,
+                  profilePictureUrl: photo,
+                )
+              : null,
+        );
+        const profile = GenealogyRelative(
+          id: 'nephew',
+          relativeAnimalId: 'nephew',
+          name: 'Sobrino',
+          code: 'AR-F055',
+          relationship: GenealogyRelationship.child,
+          profilePictureUrl: photo,
+          readOnly: true,
+        );
+        when(
+          () => repository.connectedDetail('root', 'nephew', via: ['sibling']),
+        ).thenAnswer((_) async => profile);
+        when(
+          () => repository.manualDetails(
+            'root',
+            'nephew',
+            familyBranchId: 'sibling-family',
+            connectedAnimalId: 'sibling',
+            via: [],
+          ),
+        ).thenAnswer(
+          (_) async => (
+            relative: const GenealogyRelative(
+              id: 'nephew',
+              name: 'Sobrino',
+              isManual: true,
+              readOnly: true,
+              treeAnimalId: 'sibling',
+              familyBranchId: 'sibling-family',
+              relationship: GenealogyRelationship.child,
+              profilePictureUrl: photo,
+            ),
+            photoValidity: const Duration(seconds: 30),
+          ),
+        );
+        await openTree(tester, repository);
+        final circle = animalNode('Sobrino');
+        Finder imageAt(Finder parent, String url) => find.descendant(
+          of: parent,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Image &&
+                widget.image is NetworkImage &&
+                (widget.image as NetworkImage).url == url,
+          ),
+        );
+        if ((manual || photoSource == 'expired-registered') &&
+            imageAt(circle, expired).evaluate().isNotEmpty) {
+          final image = imageAt(circle, expired);
+          tester.widget<Image>(image).errorBuilder!(
+            tester.element(image),
+            Exception('Expired URL'),
+            StackTrace.current,
+          );
+          await tester.pump();
+          await tester.pumpAndSettle();
+        }
+        expect(imageAt(circle, photo), findsOneWidget);
+        await Scrollable.ensureVisible(tester.element(circle), alignment: .5);
+        await tester.pumpAndSettle();
+        await tester.tap(circle);
+        await tester.pumpAndSettle();
+        expect(
+          imageAt(find.byType(GenealogyRegisteredDetail), photo),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Atrás'));
+        await tester.pumpAndSettle();
+      },
+    );
+  }
+
   for (final responseMode in [
     'full',
     'summary',
@@ -5122,6 +5274,7 @@ void main() {
           ).thenAnswer((_) async => null);
         }
         await openTree(tester, repository);
+        clearInteractions(repository);
         final circle = animalNode('Sobrino');
         expect(circle, findsOneWidget);
         await Scrollable.ensureVisible(tester.element(circle), alignment: .5);
