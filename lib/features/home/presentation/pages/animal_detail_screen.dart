@@ -10,20 +10,26 @@ import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_borders.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
+import 'package:animal_record/core/network/api_client.dart';
 import 'package:animal_record/core/widgets/layout/top_menu_overlay.dart';
 import 'package:animal_record/core/widgets/display/menu_item_row.dart';
 import 'package:animal_record/core/utils/error_display.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
+import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/navigation/animal_transfer_navigation.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_card.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_action_button.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_creation_modal.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_photo_edit.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_empty_feature_screen.dart';
+import 'package:animal_record/features/home/presentation/pages/animal_share_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_genealogy_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_weight_screen.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_deworming_screen.dart';
 import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
+import 'package:animal_record/features/home/data/services/animal_share_service.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
@@ -430,31 +436,34 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
 
   Widget _buildActionButtons(AnimalModel currentAnimal) {
     final actions = [
-      _buildActionButton(
+      AnimalActionButton(
         iconPath: 'assets/icons/vuesax-bold-book-1.svg',
         label: 'Diario',
-        enabled: currentAnimal.isActive || currentAnimal.isHistorical,
-        onTap: () => _openModalPage(AnimalDiaryScreen(animal: currentAnimal)),
+        onTap: currentAnimal.isActive || currentAnimal.isHistorical
+            ? () => _openModalPage(AnimalDiaryScreen(animal: currentAnimal))
+            : null,
       ),
-      _buildActionButton(
+      AnimalActionButton(
         iconPath: 'assets/icons/vuesax-bold-send-sqaure-2.svg',
         label: 'Transferir',
-        enabled: currentAnimal.canTransfer,
-        onTap: () async {
-          if (_isOptionNavigationInProgress) return;
-          _isOptionNavigationInProgress = true;
-          try {
-            await openAnimalTransfer(context, animal: currentAnimal);
-          } finally {
-            _isOptionNavigationInProgress = false;
-          }
-        },
+        onTap: currentAnimal.canTransfer
+            ? () async {
+                if (_isOptionNavigationInProgress) return;
+                _isOptionNavigationInProgress = true;
+                try {
+                  await openAnimalTransfer(context, animal: currentAnimal);
+                } finally {
+                  _isOptionNavigationInProgress = false;
+                }
+              }
+            : null,
       ),
-      _buildActionButton(
+      AnimalActionButton(
         iconPath: 'assets/icons/vuesax-bold-scan-barcode.svg',
         label: 'Compartir',
-        enabled: currentAnimal.isActive,
-        onTap: () {},
+        onTap: currentAnimal.isActive && currentAnimal.canWrite
+            ? () => _openAnimalShare(currentAnimal)
+            : null,
       ),
     ];
     return Center(
@@ -468,75 +477,23 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
     );
   }
 
-  Widget _buildActionButton({
-    required String iconPath,
-    required String label,
-    required VoidCallback onTap,
-    bool enabled = true,
-  }) {
-    final bgColor = enabled
-        ? const Color(0xFF1A345C)
-        : Color.alphaBlend(
-            Colors.black.withValues(alpha: 0.6),
-            const Color(0xFF1A345C),
-          );
-
-    final textColor = enabled
-        ? AppColors.white.withValues(alpha: 0.85)
-        : Color.alphaBlend(
-            Colors.black.withValues(alpha: 0.6),
-            AppColors.white,
-          );
-
-    final iconColor = enabled
-        ? AppColors.white
-        : Color.alphaBlend(
-            Colors.black.withValues(alpha: 0.6),
-            AppColors.white,
-          );
-
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        height: 66,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: AppSpacing.iconSizeMedium,
-              height: AppSpacing.iconSizeMedium,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: bgColor,
-                borderRadius: AppBorders.medium(),
-              ),
-              child: SvgPicture.asset(
-                iconPath,
-                width: AppSpacing.iconSizeSmall,
-                height: AppSpacing.iconSizeSmall,
-                colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
-              ),
-            ),
-            const SizedBox(
-              height: AppSpacing.xxs,
-            ), // Reduced slightly to fit exactly in 66px with text
-            Expanded(
-              child: Text(
-                label,
-                style: AppTypography.body6.copyWith(
-                  color: textColor,
-                  height: 1.2,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+  Future<void> _openAnimalShare(AnimalModel animal) async {
+    if (_isOptionNavigationInProgress) return;
+    final session = context.read<AuthBloc?>()?.state;
+    _isOptionNavigationInProgress = true;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => AnimalShareScreen(
+            animal: animal,
+            service: AnimalShareService(di.sl<ApiClient>()),
+            owner: session is AuthSuccess ? session.user : null,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _isOptionNavigationInProgress = false;
+    }
   }
 
   // ── Options List ──────────────────────────────────────────────
