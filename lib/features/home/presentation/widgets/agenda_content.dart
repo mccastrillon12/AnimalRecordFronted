@@ -311,7 +311,17 @@ class _AgendaContentState extends State<AgendaContent> {
     final content = Stack(
       fit: StackFit.expand,
       children: [
-        _buildAgendaList(_groupByDay()),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+              child: Text('Agenda', style: AppTypography.heading2),
+            ),
+            const SizedBox(height: AppSpacing.l),
+            Expanded(child: _buildAgendaList(_groupByDay())),
+          ],
+        ),
         HomeFloatingAction(
           icon: Icons.add,
           buildAction: (button) => Tooltip(
@@ -355,11 +365,6 @@ class _AgendaContentState extends State<AgendaContent> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
-              child: Text('Agenda', style: AppTypography.heading2),
-            ),
-            const SizedBox(height: AppSpacing.l),
             AgendaCalendar(
               key: ValueKey(_calendarReset),
               today: _today,

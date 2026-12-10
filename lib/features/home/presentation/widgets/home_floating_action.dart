@@ -7,10 +7,12 @@ class HomeFloatingAction extends StatelessWidget {
     super.key,
     required this.buildAction,
     this.icon = Icons.more_vert_rounded,
+    this.color = AppColors.secondaryCoral,
   });
 
   final Widget Function(Widget button) buildAction;
   final IconData icon;
+  final Color color;
 
   static const scrollClearance = AppSpacing.iconSizeMedium + 2 * AppSpacing.l;
 
@@ -24,11 +26,11 @@ class HomeFloatingAction extends StatelessWidget {
           width: AppSpacing.iconSizeMedium,
           height: AppSpacing.iconSizeMedium,
           decoration: BoxDecoration(
-            color: AppColors.secondaryCoral,
+            color: color,
             borderRadius: BorderRadius.circular(6),
             boxShadow: [
               BoxShadow(
-                color: AppColors.secondaryCoral.withValues(alpha: 0.4),
+                color: color.withValues(alpha: 0.4),
                 offset: const Offset(0, 4),
                 blurRadius: 8,
               ),

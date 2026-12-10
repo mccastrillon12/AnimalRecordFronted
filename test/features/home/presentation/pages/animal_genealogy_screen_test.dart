@@ -225,6 +225,67 @@ void main() {
     });
   }
 
+  test(
+    'connected detail reads the profile from registered links when family branches returns 404',
+    () async {
+      final sections = <String>[];
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              expect(request.queryParameters['via'], 'sibling');
+              final section = request.queryParameters['section'] as String;
+              sections.add(section);
+              if (section == 'family-branches') {
+                handler.reject(
+                  DioException(
+                    requestOptions: request,
+                    type: DioExceptionType.badResponse,
+                    response: Response(
+                      requestOptions: request,
+                      statusCode: 404,
+                      data: {'message': 'Connected genealogy was not found'},
+                    ),
+                  ),
+                );
+              } else {
+                handler.resolve(
+                  Response(
+                    requestOptions: request,
+                    statusCode: 200,
+                    data: {
+                      'animal': {
+                        'id': 'nephew',
+                        'name': 'Sobrino',
+                        'sex': 'MALE',
+                        'ownerName': 'Tutora del sobrino',
+                      },
+                      'items': [],
+                    },
+                  ),
+                );
+              }
+            },
+          ),
+        );
+      final repository = AnimalGenealogyRepositoryImpl(
+        ApiClient(
+          dio: dio,
+          logger: Logger(level: Level.off),
+        ),
+        _Media(),
+      );
+      final detail = await repository.connectedDetail(
+        'root',
+        'nephew',
+        via: ['sibling'],
+      );
+      expect(sections, ['family-branches', 'registered-links']);
+      expect(detail.tutorName, 'Tutora del sobrino');
+      expect(detail.sex, 'MALE');
+    },
+  );
+
   for (final status in [403, 404]) {
     test('connected detail propagates access denial $status', () async {
       final dio = Dio()
@@ -1329,8 +1390,134 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  TransformationController genealogyZoom(WidgetTester tester) =>
+      tester
+              .widget<ValueListenableBuilder<Matrix4>>(
+                find.byKey(const Key('genealogy-zoom')),
+              )
+              .valueListenable
+          as TransformationController;
+
+  testWidgets(
+    'fits the genealogy with a fixed floating action and allows zooming out',
+    (tester) async {
+      final repository = _Repository();
+      when(() => repository.tree('root')).thenAnswer((_) async => []);
+      await openTree(tester, repository);
+      final controller = genealogyZoom(tester);
+      final button = find.byIcon(Icons.fit_screen_rounded);
+      final buttonPosition = tester.getCenter(button);
+      controller.value = Matrix4.diagonal3Values(2, 2, 1);
+      await tester.pump();
+      expect(tester.getCenter(button), buttonPosition);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(controller.value.getMaxScaleOnAxis(), lessThanOrEqualTo(1));
+      final viewport = tester.getRect(find.byType(RefreshIndicator));
+      final root = tester.getRect(find.byTooltip('Agregar parentesco de Thor'));
+      expect(viewport.contains(root.center), isTrue);
+    },
+  );
+
   Finder animalNode(String name) => find.byWidgetPredicate(
     (widget) => widget is Semantics && widget.properties.label == name,
+  );
+
+  testWidgets('pinching across the genealogy viewport zooms in and out', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    when(() => repository.tree('root')).thenAnswer((_) async => []);
+    await openTree(tester, repository);
+    await tester.tap(find.byIcon(Icons.fit_screen_rounded));
+    await tester.pumpAndSettle();
+    final controller = genealogyZoom(tester);
+    final initialScale = controller.value.getMaxScaleOnAxis();
+    final viewport = tester.getRect(find.byType(RefreshIndicator));
+    final center = viewport.center;
+    final first = await tester.createGesture(pointer: 1);
+    final second = await tester.createGesture(pointer: 2);
+    await first.down(center - const Offset(30, 0));
+    await second.down(center + const Offset(30, 0));
+    await tester.pump();
+    await first.moveTo(center - const Offset(80, 0));
+    await second.moveTo(center + const Offset(80, 0));
+    await tester.pump();
+    expect(controller.value.getMaxScaleOnAxis(), greaterThan(initialScale));
+    final enlargedScale = controller.value.getMaxScaleOnAxis();
+    await first.moveTo(center - const Offset(20, 0));
+    await second.moveTo(center + const Offset(20, 0));
+    await tester.pump();
+    expect(controller.value.getMaxScaleOnAxis(), lessThan(enlargedScale));
+    await first.up();
+    await second.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'zoom updates both scroll ranges and keeps all of the tree reachable',
+    (tester) async {
+      final repository = _Repository();
+      when(() => repository.tree('root')).thenAnswer(
+        (_) async => [
+          const GenealogyRelative(
+            id: 'partner-link',
+            relativeAnimalId: 'partner',
+            name: 'Pareja',
+            relationship: GenealogyRelationship.partner,
+          ),
+          for (var index = 0; index < 12; index++)
+            GenealogyRelative(
+              id: 'child-$index',
+              relativeAnimalId: 'child-$index',
+              name: 'Cría $index',
+              relationship: GenealogyRelationship.child,
+              familyPartnerId: 'partner',
+            ),
+        ],
+      );
+      await openTree(tester, repository);
+      ScrollController scroll(String key) => tester
+          .widget<SingleChildScrollView>(find.byKey(Key(key)))
+          .controller!;
+      final horizontal = scroll('genealogy-horizontal-scroll');
+      final vertical = scroll('genealogy-vertical-scroll');
+      final originalWidth = horizontal.position.maxScrollExtent;
+      final originalHeight = vertical.position.maxScrollExtent;
+      genealogyZoom(tester).value = Matrix4.diagonal3Values(3, 3, 3);
+      await tester.pumpAndSettle();
+      expect(horizontal.position.maxScrollExtent, greaterThan(originalWidth));
+      expect(vertical.position.maxScrollExtent, greaterThan(originalHeight));
+      final viewport = tester.getRect(find.byType(RefreshIndicator));
+      await tester.dragFrom(viewport.center, const Offset(-180, 0));
+      await tester.pumpAndSettle();
+      expect(horizontal.offset, greaterThan(0));
+      await tester.dragFrom(viewport.center, const Offset(0, -180));
+      await tester.pumpAndSettle();
+      expect(vertical.offset, greaterThan(0));
+      horizontal.jumpTo(horizontal.position.maxScrollExtent);
+      vertical.jumpTo(vertical.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final children =
+          [for (var index = 0; index < 12; index++) animalNode('Cría $index')]
+            ..sort(
+              (a, b) =>
+                  tester.getCenter(a).dx.compareTo(tester.getCenter(b).dx),
+            );
+      expect(tester.getRect(children.last).overlaps(viewport), isTrue);
+      await tester.tap(find.byIcon(Icons.fit_screen_rounded));
+      await tester.pumpAndSettle();
+      expect(horizontal.offset, 0);
+      expect(vertical.offset, 0);
+      genealogyZoom(tester).value = Matrix4.diagonal3Values(2, 2, 2);
+      await tester.pumpAndSettle();
+      await tester.dragFrom(viewport.center, const Offset(-180, 0));
+      await tester.pumpAndSettle();
+      expect(horizontal.offset, greaterThan(0));
+      await tester.dragFrom(viewport.center, const Offset(0, -180));
+      await tester.pumpAndSettle();
+      expect(vertical.offset, greaterThan(0));
+    },
   );
 
   testWidgets('shares a two-child branch during separate parent approvals', (
@@ -4836,6 +5023,140 @@ void main() {
       expect(find.textContaining('Esta rama conserva'), findsOneWidget);
     },
   );
+
+  for (final responseMode in [
+    'full',
+    'summary',
+    'missing',
+    'unavailable',
+    'denied',
+  ]) {
+    testWidgets(
+      'opens a nephew with complete profile data (response: $responseMode)',
+      (tester) async {
+        final repository = _Repository();
+        const root = GenealogyRelative(
+          id: 'root',
+          relativeAnimalId: 'root',
+          name: 'Thor',
+          relationship: GenealogyRelationship.child,
+        );
+        const sibling = GenealogyRelative(
+          id: 'sibling',
+          relativeAnimalId: 'sibling',
+          name: 'Hermana',
+          relationship: GenealogyRelationship.child,
+        );
+        const nephew = GenealogyRelative(
+          id: 'nephew',
+          relativeAnimalId: 'nephew',
+          name: 'Sobrino',
+          code: 'AR-F055',
+          relationship: GenealogyRelationship.child,
+          parentIds: ['sibling'],
+        );
+        const birth = PersistentGenealogyBranch(
+          id: 'birth',
+          root: GenealogyRelative(
+            id: 'parent',
+            relativeAnimalId: 'parent',
+            name: 'Progenitor',
+            relationship: GenealogyRelationship.parent,
+          ),
+          children: [root, sibling],
+          revision: '1',
+        );
+        const family = PersistentGenealogyBranch(
+          id: 'sibling-family',
+          root: sibling,
+          children: [nephew],
+          revision: '1',
+        );
+        when(() => repository.tree('root')).thenAnswer((_) async => []);
+        when(
+          () => repository.familyBranches('root'),
+        ).thenAnswer((_) async => [birth]);
+        when(() => repository.connected('root', 'sibling')).thenAnswer(
+          (_) async => (relatives: <GenealogyRelative>[], branches: [family]),
+        );
+        when(
+          () => repository.connected('root', 'nephew', via: ['sibling']),
+        ).thenThrow(const FormatException('Family unavailable'));
+        when(() => repository.findAnimal('root', 'AR-F055')).thenAnswer(
+          (_) async => const GenealogyCandidate(
+            id: 'nephew',
+            code: 'AR-F055',
+            name: 'Sobrino',
+            sameOwner: false,
+            ownerName: 'Tutora del sobrino',
+            sex: 'MALE',
+          ),
+        );
+        when(
+          () => repository.connectedDetail('root', 'nephew', via: ['sibling']),
+        ).thenAnswer(
+          (_) async => GenealogyRelative(
+            id: 'nephew',
+            relativeAnimalId: 'nephew',
+            name: 'Sobrino',
+            relationship: GenealogyRelationship.child,
+            tutorName: responseMode == 'summary' ? null : 'Tutora del sobrino',
+            sex: responseMode == 'summary' ? null : 'MALE',
+            readOnly: true,
+          ),
+        );
+        if (['missing', 'unavailable', 'denied'].contains(responseMode)) {
+          when(
+            () =>
+                repository.connectedDetail('root', 'nephew', via: ['sibling']),
+          ).thenThrow(
+            ApiException(
+              statusCode: responseMode == 'denied' ? 403 : 404,
+              message: 'Connected genealogy was not found',
+            ),
+          );
+        }
+        if (responseMode == 'unavailable') {
+          when(
+            () => repository.findAnimal('root', 'AR-F055'),
+          ).thenAnswer((_) async => null);
+        }
+        await openTree(tester, repository);
+        final circle = animalNode('Sobrino');
+        expect(circle, findsOneWidget);
+        await Scrollable.ensureVisible(tester.element(circle), alignment: .5);
+        await tester.pumpAndSettle();
+        await tester.tap(circle);
+        await tester.pumpAndSettle();
+        if (['unavailable', 'denied'].contains(responseMode)) {
+          expect(
+            find.text('No tienes acceso a la ficha de este familiar.'),
+            findsOneWidget,
+          );
+          expect(find.text('Tutora del sobrino'), findsNothing);
+          if (responseMode == 'denied') {
+            verifyNever(() => repository.findAnimal('root', 'AR-F055'));
+          }
+        } else {
+          expect(find.text('Tutora del sobrino'), findsOneWidget);
+          expect(find.text('Macho'), findsOneWidget);
+          expect(find.text('AR-F055'), findsOneWidget);
+          expect(
+            tester
+                .widget<GenealogyRegisteredDetail>(
+                  find.byType(GenealogyRegisteredDetail),
+                )
+                .animal
+                .readOnly,
+            isTrue,
+          );
+        }
+        verify(
+          () => repository.connectedDetail('root', 'nephew', via: ['sibling']),
+        ).called(1);
+      },
+    );
+  }
 
   testWidgets('shares sibling unions and in-law branches across profiles', (
     tester,

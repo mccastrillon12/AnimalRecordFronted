@@ -620,23 +620,36 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         {...via, rootId, relativeId}.length != via.length + 2) {
       throw ArgumentError.value(via, 'via');
     }
-    final response = await _api.get<Map<String, dynamic>>(
-      '${_base(rootId)}/connected/${Uri.encodeComponent(relativeId)}',
-      queryParameters: {
-        'section': 'family-branches',
-        if (via.isNotEmpty) 'via': via.join(','),
-      },
-    );
-    final animal = response.data?['animal'];
-    if (animal is! Map<String, dynamic> ||
-        (animal['id'] ?? animal['animalId']) != relativeId) {
-      throw const FormatException('Invalid connected animal');
+    ApiException? notFound;
+    for (final section in [
+      'family-branches',
+      'registered-links',
+      'manual-relatives',
+    ]) {
+      try {
+        final response = await _api.get<Map<String, dynamic>>(
+          '${_base(rootId)}/connected/${Uri.encodeComponent(relativeId)}',
+          queryParameters: {
+            'section': section,
+            if (via.isNotEmpty) 'via': via.join(','),
+          },
+        );
+        final animal = response.data?['animal'];
+        if (animal is! Map<String, dynamic> ||
+            (animal['id'] ?? animal['animalId']) != relativeId) {
+          throw const FormatException('Invalid connected animal');
+        }
+        return _member(
+          {...animal, 'id': relativeId},
+          GenealogyRelationship.sibling,
+          readOnly: true,
+        );
+      } on ApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+        notFound ??= error;
+      }
     }
-    return _member(
-      {...animal, 'id': relativeId},
-      GenealogyRelationship.sibling,
-      readOnly: true,
-    );
+    throw notFound!;
   }
 
   @override

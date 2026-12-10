@@ -20,6 +20,7 @@ import 'package:animal_record/features/home/presentation/utils/animal_family_lab
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_picture.dart';
 import 'package:animal_record/features/home/presentation/widgets/genealogy_page_layout.dart';
+import 'package:animal_record/features/home/presentation/widgets/home_floating_action.dart';
 import 'package:animal_record/features/home/presentation/widgets/genealogy_relative_form.dart';
 import 'package:animal_record/features/home/presentation/widgets/genealogy_registered_detail.dart';
 import 'package:flutter/material.dart';
@@ -38,6 +39,7 @@ enum _Branch {
 }
 
 typedef _RegisteredPreview = ({
+  bool resolved,
   String? sex,
   AnimalModel? animal,
   String? imageUrl,
@@ -116,6 +118,16 @@ class _AnimalTree extends StatefulWidget {
 }
 
 class _AnimalTreeState extends State<_AnimalTree> {
+  final _treeHorizontal = ScrollController();
+  final _treeVertical = ScrollController();
+  final _treeTransform = TransformationController();
+  final _treeCanvas = GlobalKey();
+  final _treeViewport = GlobalKey();
+  final _treePointers = <int, Offset>{};
+  double? _pinchDistance;
+  double _pinchScale = 1;
+  int _pinchGeneration = 0;
+  Offset _pinchAnchor = Offset.zero;
   final _expandedAncestors = <String>[];
   final _drafts = <_Branch>{};
   final _manualDrafts = <String, Set<_Branch>>{};
@@ -338,6 +350,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
   @override
   void dispose() {
     _familyHighlightTimer?.cancel();
+    _treeHorizontal.dispose();
+    _treeVertical.dispose();
+    _treeTransform.dispose();
     _highlightedFamilyMember.dispose();
     super.dispose();
   }
@@ -432,6 +447,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
               final route = (id, via.join(','));
               if (!via.contains(id) && attemptedPaths.add(route)) {
                 next[route] = via;
+                // A visible member can have an accessible profile even when
+                // loading its own family fails. Preserve its source route for
+                // the detail request, which still checks access on the server.
+                authorizedPaths.putIfAbsent(id, () => via);
               }
             }
           }
@@ -924,6 +943,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_newFamilySlot.currentContext case final slot?) {
+        _treeTransform.value = Matrix4.identity();
         Scrollable.ensureVisible(
           slot,
           alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -2032,15 +2052,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
     GenealogyRelative relative, {
     bool connected = false,
   }) {
-    final load = connected && !relative.isManual && !_animal.isHistorical
-        ? widget.repository.connectedDetail(
-            _animal.id,
-            relative.relativeAnimalId ?? relative.id,
-            via:
-                _connectedPhotoPaths[relative.relativeAnimalId ??
-                    relative.id] ??
-                const [],
-          )
+    Future<GenealogyRelative>? load;
+    Future<GenealogyRelative> readDetails() =>
+        connected && !relative.isManual && !_animal.isHistorical
+        ? _connectedRegisteredDetails(relative)
         : !relative.isManual && !_animal.isHistorical && !connected
         ? _registeredDetails(relative)
         : Future.value(relative);
@@ -2049,7 +2064,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (context) => FutureBuilder<GenealogyRelative>(
-          future: load,
+          future: load ??= readDetails(),
           builder: (context, snapshot) {
             if (connected &&
                 !relative.isManual &&
@@ -2151,6 +2166,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
         ? candidate?.deathDate
         : candidate?.deathDate ?? relative.deathDate;
     return (
+      resolved: candidate != null || owned != null,
       animal: owned,
       sex: [owned?.sex, candidate?.sex, relative.sex]
           .whereType<String>()
@@ -2181,8 +2197,67 @@ class _AnimalTreeState extends State<_AnimalTree> {
     );
   }
 
-  Future<GenealogyRelative> _registeredDetails(GenealogyRelative link) async {
-    final preview = await _registeredPreview(link);
+  Future<GenealogyRelative> _connectedRegisteredDetails(
+    GenealogyRelative relative,
+  ) async {
+    late GenealogyRelative profile;
+    try {
+      profile = await widget.repository.connectedDetail(
+        _animal.id,
+        relative.relativeAnimalId ?? relative.id,
+        via:
+            _connectedPhotoPaths[relative.relativeAnimalId ?? relative.id] ??
+            const [],
+      );
+    } on ApiException catch (error) {
+      if (error.statusCode != 404) rethrow;
+      // A missing connected genealogy does not imply that the registered
+      // animal's independently authorized profile is unavailable as well.
+      final preview = await _loadRegisteredPreview(relative);
+      if (!preview.resolved) rethrow;
+      return _detailsWithPreview(relative, preview, readOnly: true);
+    }
+    // Connected responses may contain only a summary. Keep the member's known
+    // fields and load the same permitted profile used for direct relatives.
+    return _registeredDetails(
+      GenealogyRelative(
+        id: profile.id,
+        relativeAnimalId: profile.relativeAnimalId ?? relative.relativeAnimalId,
+        name: profile.name,
+        relationship: relative.relationship,
+        code: profile.code ?? relative.code,
+        birthDate: profile.birthDate ?? relative.birthDate,
+        deathDate: profile.deathDate ?? relative.deathDate,
+        sex: profile.sex ?? relative.sex,
+        isAlive: profile.isAlive ?? relative.isAlive,
+        tutorName: profile.tutorName ?? relative.tutorName,
+        profilePictureUrl:
+            profile.profilePictureUrl ?? relative.profilePictureUrl,
+        approximateAgeMinMonths:
+            profile.approximateAgeMinMonths ?? relative.approximateAgeMinMonths,
+        approximateAgeMaxMonths:
+            profile.approximateAgeMaxMonths ?? relative.approximateAgeMaxMonths,
+        readOnly: true,
+      ),
+      refresh: true,
+    );
+  }
+
+  Future<GenealogyRelative> _registeredDetails(
+    GenealogyRelative link, {
+    bool refresh = false,
+  }) async {
+    final preview = refresh
+        ? await _loadRegisteredPreview(link)
+        : await _registeredPreview(link);
+    return _detailsWithPreview(link, preview);
+  }
+
+  GenealogyRelative _detailsWithPreview(
+    GenealogyRelative link,
+    _RegisteredPreview preview, {
+    bool readOnly = false,
+  }) {
     final owned = preview.animal;
     return GenealogyRelative(
       id: link.id,
@@ -2190,7 +2265,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       name: owned?.name ?? link.name,
       code: owned != null && owned.code.isNotEmpty ? owned.code : link.code,
       relationship: link.relationship,
-      readOnly: link.readOnly,
+      readOnly: link.readOnly || readOnly,
       birthDate: preview.birthDate,
       deathDate: preview.deathDate,
       approximateAgeMinMonths:
@@ -2390,6 +2465,94 @@ class _AnimalTreeState extends State<_AnimalTree> {
         return fallback;
       },
     );
+  }
+
+  Offset? _treePinchPosition() {
+    final canvas = _treeCanvas.currentContext?.findRenderObject() as RenderBox?;
+    if (canvas == null || _treePointers.length != 2) return null;
+    final points = _treePointers.values.toList();
+    return canvas.globalToLocal((points[0] + points[1]) / 2);
+  }
+
+  void _startTreePointer(PointerDownEvent event) {
+    _treePointers[event.pointer] = event.position;
+    if (_treePointers.length != 2) return;
+    final focal = _treePinchPosition();
+    if (focal == null) return;
+    final points = _treePointers.values.toList();
+    _pinchDistance = (points[0] - points[1]).distance;
+    _pinchScale = _treeTransform.value.getMaxScaleOnAxis();
+    _pinchAnchor = focal;
+    setState(() {});
+  }
+
+  void _moveTreePointer(PointerMoveEvent event) {
+    if (!_treePointers.containsKey(event.pointer)) return;
+    _treePointers[event.pointer] = event.position;
+    final initialDistance = _pinchDistance;
+    if (initialDistance == null || initialDistance == 0) return;
+    final focal = _treePinchPosition();
+    if (focal == null) return;
+    final points = _treePointers.values.toList();
+    final scale =
+        (_pinchScale * (points[0] - points[1]).distance / initialDistance)
+            .clamp(0.001, 3.0);
+    final viewport =
+        _treeViewport.currentContext?.findRenderObject() as RenderBox?;
+    final canvas = _treeCanvas.currentContext?.findRenderObject() as RenderBox?;
+    if (viewport == null || canvas == null) return;
+    final midpoint = viewport.globalToLocal((points[0] + points[1]) / 2);
+    final width = canvas.size.width;
+    final anchor = _pinchAnchor;
+    final generation = ++_pinchGeneration;
+    _treeTransform.value = Matrix4.diagonal3Values(scale, scale, scale);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _pinchGeneration) return;
+      final leftInset = ((viewport.size.width - width * scale) / 2).clamp(
+        0.0,
+        double.infinity,
+      );
+      void position(ScrollController controller, double offset) {
+        if (!controller.hasClients) return;
+        controller.jumpTo(
+          offset.clamp(0.0, controller.position.maxScrollExtent),
+        );
+      }
+
+      position(_treeHorizontal, anchor.dx * scale + leftInset - midpoint.dx);
+      position(_treeVertical, anchor.dy * scale + 4 - midpoint.dy);
+    });
+  }
+
+  void _endTreePointer(PointerEvent event) {
+    _treePointers.remove(event.pointer);
+    if (_treePointers.length < 2 && _pinchDistance != null) {
+      setState(() => _pinchDistance = null);
+    }
+  }
+
+  void _fitTree() {
+    final canvas = _treeCanvas.currentContext?.findRenderObject() as RenderBox?;
+    final viewport =
+        _treeViewport.currentContext?.findRenderObject() as RenderBox?;
+    if (canvas == null ||
+        viewport == null ||
+        !canvas.hasSize ||
+        !viewport.hasSize) {
+      return;
+    }
+    if (_treeHorizontal.hasClients) _treeHorizontal.jumpTo(0);
+    if (_treeVertical.hasClients) _treeVertical.jumpTo(0);
+    final height = (viewport.size.height - HomeFloatingAction.scrollClearance)
+        .clamp(1.0, double.infinity);
+    final widthScale = ((viewport.size.width - 48) / canvas.size.width).clamp(
+      0.001,
+      1.0,
+    );
+    final heightScale = (height / canvas.size.height).clamp(0.001, 1.0);
+    final scale = widthScale < heightScale ? widthScale : heightScale;
+    _pinchGeneration++;
+    _treeTransform.value = Matrix4.diagonal3Values(scale, scale, scale);
   }
 
   @override
@@ -3185,39 +3348,61 @@ class _AnimalTreeState extends State<_AnimalTree> {
         children: [
           const SizedBox(height: 4),
           SingleChildScrollView(
+            key: const Key('genealogy-horizontal-scroll'),
+            controller: _treeHorizontal,
+            physics: _pinchDistance != null
+                ? const NeverScrollableScrollPhysics()
+                : null,
             scrollDirection: Axis.horizontal,
             child: ConstrainedBox(
               constraints: BoxConstraints(minWidth: viewportWidth),
               child: Center(
-                child: SizedBox(
-                  width: rightEdge - leftEdge,
-                  height: bottom - topEdge,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned.fill(
-                        child: Transform.translate(
-                          offset: Offset(0, -topEdge),
-                          child: CustomPaint(
-                            painter: _GenealogyLines(
-                              lines,
-                              pendingLines,
-                              circleClearances,
-                              labelClearances,
-                              -leftEdge,
+                child: ValueListenableBuilder<Matrix4>(
+                  key: const Key('genealogy-zoom'),
+                  valueListenable: _treeTransform,
+                  builder: (context, transform, child) {
+                    final scale = transform.getMaxScaleOnAxis();
+                    return SizedBox(
+                      width: (rightEdge - leftEdge) * scale,
+                      height: (bottom - topEdge) * scale,
+                      child: FittedBox(
+                        fit: BoxFit.fill,
+                        alignment: Alignment.topLeft,
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: SizedBox(
+                    key: _treeCanvas,
+                    width: rightEdge - leftEdge,
+                    height: bottom - topEdge,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: Transform.translate(
+                            offset: Offset(0, -topEdge),
+                            child: CustomPaint(
+                              painter: _GenealogyLines(
+                                lines,
+                                pendingLines,
+                                circleClearances,
+                                labelClearances,
+                                -leftEdge,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      for (final node in nodes.followedBy(occurrenceButtons))
-                        Positioned(
-                          left: node.left! - leftEdge,
-                          top: node.top! - topEdge,
-                          width: node.width,
-                          height: node.height,
-                          child: node.child,
-                        ),
-                    ],
+                        for (final node in nodes.followedBy(occurrenceButtons))
+                          Positioned(
+                            left: node.left! - leftEdge,
+                            top: node.top! - topEdge,
+                            width: node.width,
+                            height: node.height,
+                            child: node.child,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -3236,11 +3421,44 @@ class _AnimalTreeState extends State<_AnimalTree> {
             ),
         ],
       );
-      return RefreshIndicator(
+      final scroll = RefreshIndicator(
         onRefresh: _reloadTree,
         child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
+          key: const Key('genealogy-vertical-scroll'),
+          controller: _treeVertical,
+          physics: _pinchDistance != null
+              ? const NeverScrollableScrollPhysics()
+              : const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(
+            bottom: HomeFloatingAction.scrollClearance,
+          ),
           child: content,
+        ),
+      );
+      return Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: _startTreePointer,
+        onPointerMove: _moveTreePointer,
+        onPointerUp: _endTreePointer,
+        onPointerCancel: _endTreePointer,
+        child: Stack(
+          key: _treeViewport,
+          fit: StackFit.expand,
+          children: [
+            scroll,
+            HomeFloatingAction(
+              icon: Icons.fit_screen_rounded,
+              color: AppColors.primaryFrances,
+              buildAction: (button) => Semantics(
+                label: 'Ver toda la genealogía',
+                button: true,
+                child: Tooltip(
+                  message: 'Ver todo',
+                  child: InkWell(onTap: _fitTree, child: button),
+                ),
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -3334,7 +3552,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
           onOpenSharedDetails: common != null && (!current || reference)
               ? () => details.isManual
                     ? _showManualDetails(details)
-                    : _showDetails(details)
+                    : _showDetails(
+                        details,
+                        connected: local == null && !current,
+                      )
               : null,
           onShowOccurrences: reference
               ? () => _highlightFamilyMember(id)
@@ -3641,6 +3862,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
         _focusedFamilyLayout = layoutId;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_sharedFamilyFocus.currentContext case final target?) {
+            _treeTransform.value = Matrix4.identity();
             Scrollable.ensureVisible(target, alignment: .5);
           }
         });
