@@ -395,7 +395,7 @@ class CertificateProfileInformation extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _InformationSection(
+          CertificateInformationSection(
             label: 'Paciente',
             name: animal.name,
             details: animalDetails,
@@ -404,7 +404,7 @@ class CertificateProfileInformation extends StatelessWidget {
             const SizedBox(height: AppSpacing.l),
             const Divider(height: 1, color: AppColors.greyDelineante),
             const SizedBox(height: AppSpacing.l),
-            _InformationSection(
+            CertificateInformationSection(
               label: 'Propietario',
               name: ownerName,
               details: ownerDetails,
@@ -416,12 +416,13 @@ class CertificateProfileInformation extends StatelessWidget {
   }
 }
 
-class _InformationSection extends StatelessWidget {
+class CertificateInformationSection extends StatelessWidget {
   final String label;
   final String name;
   final List<(String, String)> details;
 
-  const _InformationSection({
+  const CertificateInformationSection({
+    super.key,
     required this.label,
     required this.name,
     required this.details,

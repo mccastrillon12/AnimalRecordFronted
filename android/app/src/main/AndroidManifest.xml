@@ -70,12 +70,16 @@
                 <data android:mimeType="application/pdf" />
             </intent-filter>
 
-            <!-- App Links for Password Reset (HTTPS - best for verified) -->
+            <!-- Only account recovery links open the app. Public animal pages open in the browser. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="animalrecord.app" />
+                <data android:path="/reset-password" />
+                <data android:path="/reset-password/" />
+                <data android:path="/reset-pin" />
+                <data android:path="/reset-pin/" />
             </intent-filter>
 
             <!-- Custom Scheme (animalrecord:// - works without verification) -->

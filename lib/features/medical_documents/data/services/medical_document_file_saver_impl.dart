@@ -1,10 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:animal_record/core/utils/save_file_bytes.dart';
 import 'package:animal_record/features/medical_documents/domain/services/medical_document_file_saver.dart';
 import 'package:dio/dio.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 
 typedef MedicalDocumentSaveBytes =
     Future<String?> Function({
@@ -14,10 +13,6 @@ typedef MedicalDocumentSaveBytes =
     });
 
 class MedicalDocumentFileSaverImpl implements MedicalDocumentFileSaver {
-  static const _mobileDownloadChannel = MethodChannel(
-    'com.animalrecord/file_download',
-  );
-
   final Dio dio;
   final MedicalDocumentSaveBytes saveBytes;
 
@@ -62,24 +57,12 @@ class MedicalDocumentFileSaverImpl implements MedicalDocumentFileSaver {
     required String fileName,
     required String mimeType,
     required Uint8List bytes,
-  }) async {
-    if (Platform.isAndroid || Platform.isIOS) {
-      return _mobileDownloadChannel.invokeMethod<String>('saveFile', {
-        'fileName': fileName,
-        'mimeType': mimeType,
-        'bytes': bytes,
-      });
-    }
-
-    final extension = _fileExtension(fileName) ?? 'pdf';
-    return FilePicker.saveFile(
-      dialogTitle: 'Guardar archivo',
-      fileName: fileName,
-      type: FileType.custom,
-      allowedExtensions: [extension],
-      bytes: bytes,
-    );
-  }
+  }) => saveFileBytes(
+    fileName: fileName,
+    mimeType: mimeType,
+    extension: _fileExtension(fileName) ?? 'pdf',
+    bytes: bytes,
+  );
 
   String _safeFileName(String value) {
     var name = value.trim().replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1F]'), '_');
