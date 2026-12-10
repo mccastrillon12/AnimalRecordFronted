@@ -7,7 +7,6 @@ import 'package:animal_record/core/utils/animal_image_url.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 
 class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   final ApiClient _api;
@@ -629,15 +628,6 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       },
     );
     final animal = response.data?['animal'];
-    if (kDebugMode) {
-      debugPrint(
-        '[Genealogy.connectedDetail] GET ${response.requestOptions.path} '
-        'status=${response.statusCode} '
-        'ageFields=${animal is Map ? {
-                for (final key in ['unknownBirthDate', 'birthDate', 'approximateAgeMinMonths', 'approximateAgeMaxMonths']) key: animal.containsKey(key) ? animal[key] : '<ausente>',
-              } : '<animal ausente o inválido>'}',
-      );
-    }
     if (animal is! Map<String, dynamic> ||
         (animal['id'] ?? animal['animalId']) != relativeId) {
       throw const FormatException('Invalid connected animal');

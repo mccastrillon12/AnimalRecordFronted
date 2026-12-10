@@ -163,7 +163,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (error) {
       if (mounted) setState(() => _isSocialLoading = false);
-      sl<Logger>().e('Google Sign-In failed: $error');
+      sl<Logger>().e('Google Sign-In failed.');
       if (mounted) {
         ErrorDisplay.showError(
           context,
@@ -193,7 +193,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (error) {
       if (mounted) setState(() => _isSocialLoading = false);
-      sl<Logger>().e('Microsoft Sign-In failed: $error');
+      sl<Logger>().e('Microsoft Sign-In failed.');
       if (mounted) {
         String errorMessage = error.toString().replaceAll('Exception: ', '');
         ErrorDisplay.showError(
@@ -236,7 +236,7 @@ class _LoginScreenState extends State<LoginScreen> {
       }
     } catch (error) {
       if (mounted) setState(() => _isSocialLoading = false);
-      sl<Logger>().e('Apple Sign-In failed: $error');
+      sl<Logger>().e('Apple Sign-In failed.');
       if (mounted) {
         ErrorDisplay.showError(context, 'Error al iniciar sesión con Apple.');
       }

@@ -120,7 +120,6 @@ class AnimalRemoteDataSourceImpl implements AnimalRemoteDataSource {
     Map<String, dynamic> queryParams,
   ) async {
     debugPrint('🔍 [SearchAnimals] REQUEST → GET /animals/search');
-    debugPrint('🔍 [SearchAnimals] Query Params: $queryParams');
 
     final response = await apiClient.get(
       '/animals/search',
@@ -155,7 +154,7 @@ class AnimalRemoteDataSourceImpl implements AnimalRemoteDataSource {
         );
       } else {
         debugPrint(
-          '🔍 [SearchAnimals] ⚠️ Response is Map but no recognized list key found. Keys: ${responseData.keys.toList()}',
+          '🔍 [SearchAnimals] ⚠️ Response is Map but no recognized list key found.',
         );
       }
     } else {

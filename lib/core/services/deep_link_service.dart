@@ -46,17 +46,16 @@ class DeepLinkService {
       final initialLink =
           await _appLinks.getInitialLink() ?? await _appLinks.getLatestLink();
       if (initialLink != null) {
-        debugPrint('[DeepLink] Cold-start link captured: $initialLink');
         _pendingUri = initialLink;
       }
     } catch (e) {
-      debugPrint('[DeepLink] Error reading initial link: $e');
+      debugPrint('[DeepLink] Error reading initial link.');
     }
 
     // Warm-start / foreground: process links while the app is running.
     _linkSubscription = _appLinks.uriLinkStream.listen(
       (uri) => _handleUri(uri, navigatorKey),
-      onError: (err) => debugPrint('[DeepLink] Stream error: $err'),
+      onError: (_) => debugPrint('[DeepLink] Stream error.'),
     );
   }
 
@@ -66,11 +65,12 @@ class DeepLinkService {
 
   /// Call this from SplashScreen (or wherever the navigator first stabilises)
   /// to process the cold-start link immediately with zero delays.
-  Future<bool> consumePendingLink(GlobalKey<NavigatorState> navigatorKey) async {
+  Future<bool> consumePendingLink(
+    GlobalKey<NavigatorState> navigatorKey,
+  ) async {
     if (_pendingUri == null) return false;
     final uri = _pendingUri!;
     _pendingUri = null;
-    debugPrint('[DeepLink] Consuming pending cold-start link: $uri');
     return await _processLink(uri, navigatorKey);
   }
 
@@ -78,8 +78,10 @@ class DeepLinkService {
   // Internal
   // ─────────────────────────────────────────────────────────────────────────
 
-  Future<void> _handleUri(Uri uri, GlobalKey<NavigatorState> navigatorKey) async {
-    debugPrint('[DeepLink] Warm-start link received: $uri');
+  Future<void> _handleUri(
+    Uri uri,
+    GlobalKey<NavigatorState> navigatorKey,
+  ) async {
     if (navigatorKey.currentState == null) {
       // Navigator not ready yet (very unlikely on warm-start); store as pending.
       _pendingUri = uri;
@@ -90,7 +92,10 @@ class DeepLinkService {
 
   /// Navigates to the appropriate screen for [uri].
   /// Returns true if the link was handled.
-  Future<bool> _processLink(Uri uri, GlobalKey<NavigatorState> navigatorKey) async {
+  Future<bool> _processLink(
+    Uri uri,
+    GlobalKey<NavigatorState> navigatorKey,
+  ) async {
     final path = uri.path.endsWith('/')
         ? uri.path.substring(0, uri.path.length - 1)
         : uri.path;
@@ -109,9 +114,7 @@ class DeepLinkService {
         }
 
         if (identifier != null) {
-          debugPrint('[DeepLink] Validating ${isPinReset ? "PIN" : "password"} token for $identifier');
-          
-          final result = isPinReset 
+          final result = isPinReset
               ? await _validatePinTokenUseCase?.call(identifier, token)
               : await _validatePasswordTokenUseCase?.call(identifier, token);
 
@@ -119,27 +122,29 @@ class DeepLinkService {
             debugPrint('[DeepLink] UseCase not initialized');
             return false;
           }
-          
-          final bool isValid = result.fold(
-            (failure) {
-              debugPrint('[DeepLink] Validation failed: ${failure.message}');
-              return false;
-            },
-            (isValid) => isValid,
-          );
+
+          final bool isValid = result.fold((failure) {
+            debugPrint('[DeepLink] Validation failed.');
+            return false;
+          }, (isValid) => isValid);
 
           if (!isValid) {
-            debugPrint('[DeepLink] Token is invalid or expired. Redirecting to expired screen.');
+            debugPrint(
+              '[DeepLink] Token is invalid or expired. Redirecting to expired screen.',
+            );
             navigatorKey.currentState?.pushNamedAndRemoveUntil(
               AppRoutes.linkExpired,
-              (route) => route.settings.name == AppRoutes.login || route.isFirst,
+              (route) =>
+                  route.settings.name == AppRoutes.login || route.isFirst,
               arguments: {'isPinFlow': isPinReset},
             );
             return true;
           }
         }
 
-        final routeName = isPinReset ? AppRoutes.resetPin : AppRoutes.resetPassword;
+        final routeName = isPinReset
+            ? AppRoutes.resetPin
+            : AppRoutes.resetPassword;
         debugPrint('[DeepLink] Token valid. Navigating to $routeName');
 
         navigatorKey.currentState?.pushNamedAndRemoveUntil(
@@ -151,7 +156,7 @@ class DeepLinkService {
       }
     }
 
-    debugPrint('[DeepLink] Link not handled: $uri');
+    debugPrint('[DeepLink] Link not handled.');
     return false;
   }
 

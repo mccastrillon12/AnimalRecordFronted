@@ -183,7 +183,7 @@ Future<void> _onSocialRegisterSubmitted(
           (f) async {
             // Si falla el update, procedemos con el usuario original pero logueamos el error
             bloc.logger.error(
-              'Error actualizando nombre post-registro social: ${f.message}',
+              'Error actualizando nombre post-registro social.',
             );
             await _saveUserToCacheImpl(bloc, user);
             await _emitAuthSuccessWithBiometricsImpl(bloc, user, emit);
@@ -195,7 +195,7 @@ Future<void> _onSocialRegisterSubmitted(
         );
         return;
       } catch (e) {
-        bloc.logger.error('Error inesperado actualizando nombre: $e');
+        bloc.logger.error('Error inesperado actualizando nombre.');
       }
     }
 

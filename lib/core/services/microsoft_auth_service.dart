@@ -28,7 +28,7 @@ class MicrosoftAuthService {
       );
       logger.i("Microsoft Auth Service Initialized");
     } catch (e) {
-      logger.e("Failed to initialize Microsoft Auth Service: $e");
+      logger.e("Failed to initialize Microsoft Auth Service.");
     }
   }
 
@@ -52,13 +52,13 @@ class MicrosoftAuthService {
       logger.i("Microsoft Sign In canceled by user.");
       return null;
     } on MsalException catch (e) {
-      logger.e("MSAL Exception: ${e.message}");
+      logger.e("Microsoft Sign In failed: MSAL exception.");
       throw Exception("Error de Microsoft: ${e.message}");
     } on PlatformException catch (e) {
-      logger.e("Platform Exception during MSAL Sign In: ${e.message}");
+      logger.e("Platform exception during Microsoft Sign In.");
       throw Exception("Error de Plataforma: ${e.message}");
     } catch (e) {
-      logger.e("Unexpected error during Microsoft Sign In: $e");
+      logger.e("Unexpected error during Microsoft Sign In.");
       throw Exception("Error inesperado al iniciar sesión con Microsoft");
     }
   }
@@ -73,7 +73,7 @@ class MicrosoftAuthService {
         logger.i("Microsoft Sign Out Successful");
       }
     } catch (e) {
-      logger.e("Error during Microsoft Sign Out: $e");
+      logger.e("Error during Microsoft Sign Out.");
     }
   }
 }

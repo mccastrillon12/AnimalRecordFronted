@@ -21,14 +21,16 @@ void main() {
       microsoftAuthService: microsoftAuthService,
       logger: logger,
     );
-    when(() => googleSignIn.signOut()).thenThrow(Exception('Google error'));
+    const privateError = 'Google error with private credential';
+    when(() => googleSignIn.signOut()).thenThrow(Exception(privateError));
     when(() => microsoftAuthService.signOut()).thenAnswer((_) async {});
 
     await service.signOut();
 
     verify(
-      () => logger.warning(any(that: contains('Google error'))),
+      () => logger.warning('Error al desconectar GoogleSignIn.'),
     ).called(1);
+    verifyNever(() => logger.warning(any(that: contains(privateError))));
     verify(() => microsoftAuthService.signOut()).called(1);
   });
 }

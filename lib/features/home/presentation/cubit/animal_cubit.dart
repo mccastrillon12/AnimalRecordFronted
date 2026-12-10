@@ -1,5 +1,4 @@
 import 'package:animal_record/features/home/domain/usecases/animal_history_usecases.dart';
-import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/core/errors/failure.dart';
@@ -99,8 +98,6 @@ class AnimalCubit extends Cubit<AnimalState> {
     if (_currentOwnerId != null && !queryParams.containsKey('ownerId')) {
       queryParams['ownerId'] = _currentOwnerId;
     }
-
-    debugPrint('🔍 searchAnimals queryParams: $queryParams');
 
     final result = await searchAnimalsUseCase(queryParams);
 

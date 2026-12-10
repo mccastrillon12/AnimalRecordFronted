@@ -24,7 +24,7 @@ class AppleAuthService {
       logger.i("Apple Sign In Successful. Token received.");
       return credential;
     } catch (e) {
-      logger.e("Error during Apple Sign In: $e");
+      logger.e("Error during Apple Sign In.");
       return null;
     }
   }

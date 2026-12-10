@@ -480,7 +480,7 @@ class AuthRepositoryImpl implements AuthRepository {
           decoded['userId']?.toString() ??
           '';
     } catch (e) {
-      _repoLogger.w('Failed to decode JWT for userId extraction', error: e);
+      _repoLogger.w('Failed to decode JWT for userId extraction');
       return '';
     }
   }

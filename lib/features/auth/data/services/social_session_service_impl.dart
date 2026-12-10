@@ -19,7 +19,7 @@ class SocialSessionServiceImpl implements SocialSessionService {
     try {
       await googleSignIn.signOut();
     } catch (e) {
-      logger.warning('Error al desconectar GoogleSignIn: $e');
+      logger.warning('Error al desconectar GoogleSignIn.');
     }
 
     try {

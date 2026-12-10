@@ -78,7 +78,6 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
 
     return BlocListener<AuthBloc, AuthState>(
       listener: (context, state) async {
-        debugPrint("📌 PinSetupScreen Listener: $state");
         if (state is AuthError) {
           setState(() {
             _errorMessage = state.message;
