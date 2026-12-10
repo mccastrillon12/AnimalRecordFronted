@@ -367,7 +367,7 @@ class _AnimalShareScreenState extends State<AnimalShareScreen> {
             Expanded(
               child: Builder(
                 builder: (context) => AnimalActionButton(
-                  icon: Icons.send_rounded,
+                  iconPath: 'assets/icons/send-2.svg',
                   label: 'Compartir',
                   onTap: () => _share(context),
                 ),
@@ -375,7 +375,7 @@ class _AnimalShareScreenState extends State<AnimalShareScreen> {
             ),
             Expanded(
               child: AnimalActionButton(
-                icon: Icons.link_rounded,
+                iconPath: 'assets/icons/link-circle.svg',
                 label: 'Copiar enlace',
                 onTap: _copyLink,
               ),

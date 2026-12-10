@@ -7,6 +7,7 @@ import 'package:animal_record/core/utils/animal_image_url.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   final ApiClient _api;
@@ -336,7 +337,10 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       familyPartner: _familyPartner(item),
       familyPartnerId: item['familyPartnerId'] as String?,
       familyBranchId: item['familyBranchId'] as String?,
-      readOnly: readOnly,
+      readOnly:
+          readOnly || item['readOnly'] == true || details['readOnly'] == true,
+      tutorName: details['ownerName'] as String?,
+      sex: details['sex'] as String?,
       birthDate: _registeredBirthDate(details),
       deathDate: StringFormatters.parseCivilDate(
         details['deathDate'] as String?,
@@ -347,7 +351,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       approximateAgeMaxMonths:
           (item['animal'] as Map?)?['approximateAgeMaxMonths'] as int?,
       profilePictureUrl: validAnimalImageUrl(
-        (item['animal'] as Map?)?['profilePictureUrl'] as String?,
+        details['profilePictureUrl'] as String?,
         allowInsecureHttp: false,
       ),
     );
@@ -360,6 +364,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         name: (item['target'] as Map)['name'] as String,
         code: (item['target'] as Map)['code'] as String?,
         birthDate: _registeredBirthDate(item['target'] as Map),
+        sex: (item['target'] as Map)['sex'] as String?,
         profilePictureUrl: validAnimalImageUrl(
           (item['target'] as Map)['profilePictureUrl'] as String?,
           allowInsecureHttp: false,
@@ -406,10 +411,11 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
           item['code'] as String? ??
           'Animal registrado',
       relationship: relationship,
-      code: item['code'] as String?,
+      code: details['code'] as String?,
       isManual: manual,
       pending: pending || requestId != null,
-      readOnly: readOnly || item['readOnly'] == true,
+      readOnly:
+          readOnly || item['readOnly'] == true || details['readOnly'] == true,
       treeAnimalId:
           item['treeAnimalId'] as String? ??
           (manual ? manualTreeAnimalId : null),
@@ -423,11 +429,33 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       ),
       sex: details['sex'] as String?,
       isAlive: details['isAlive'] as bool?,
+      approximateAgeMinMonths: details['approximateAgeMinMonths'] as int?,
+      approximateAgeMaxMonths: details['approximateAgeMaxMonths'] as int?,
+      tutorName: manual
+          ? details['tutorName'] as String?
+          : details['ownerName'] as String?,
       photoRevision: details['photoRevision']?.toString(),
       profilePictureUrl: validAnimalImageUrl(
-        item['profilePictureUrl'] as String?,
+        details['profilePictureUrl'] as String?,
         allowInsecureHttp: false,
       ),
+    );
+  }
+
+  GenealogyParentProcess? _parentProcess(Object? value) {
+    if (value is! Map<String, dynamic>) return null;
+    return (
+      id: value['id'] as String,
+      status: value['status'] as String,
+      children: [
+        for (final child
+            in (value['children'] as List).cast<Map<String, dynamic>>())
+          (
+            childId: child['childId'] as String,
+            requestId: child['requestId'] as String,
+            status: child['status'] as String,
+          ),
+      ],
     );
   }
 
@@ -440,6 +468,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   }) {
     final id = item['id'] as String;
     final pending = item['pendingPartner'] as Map<String, dynamic>?;
+    final process = _parentProcess(pending?['process']);
+    final pendingRequestId = process?.id ?? pending?['requestId'] as String?;
     final partner = item['partner'] as Map<String, dynamic>?;
     final root = item['root'] as Map<String, dynamic>;
     final rootId = (root['id'] ?? root['animalId']) as String?;
@@ -448,6 +478,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       revision: item['revision'].toString(),
       allowsChildWrites: pending?['allowsChildWrites'] == true,
       pendingChildren: pendingChildren,
+      pendingParentProcess: process,
       root: _member(
         root,
         GenealogyRelationship.partner,
@@ -475,9 +506,9 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
                   pending,
               GenealogyRelationship.partner,
               branchId: id,
-              requestId: pending['requestId'] as String?,
+              requestId: pendingRequestId,
               pending: true,
-              readOnly: readOnly || pending['requestId'] == null,
+              readOnly: readOnly || pendingRequestId == null,
             ),
       partnershipEnded: item['partnershipEnded'] == true,
       confirmedPartnerRequestId: item['confirmedPartnerRequestId'] as String?,
@@ -578,6 +609,44 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       );
     }
     return children.values.toList();
+  }
+
+  @override
+  Future<GenealogyRelative> connectedDetail(
+    String rootId,
+    String relativeId, {
+    List<String> via = const [],
+  }) async {
+    if (via.length > 3 ||
+        {...via, rootId, relativeId}.length != via.length + 2) {
+      throw ArgumentError.value(via, 'via');
+    }
+    final response = await _api.get<Map<String, dynamic>>(
+      '${_base(rootId)}/connected/${Uri.encodeComponent(relativeId)}',
+      queryParameters: {
+        'section': 'family-branches',
+        if (via.isNotEmpty) 'via': via.join(','),
+      },
+    );
+    final animal = response.data?['animal'];
+    if (kDebugMode) {
+      debugPrint(
+        '[Genealogy.connectedDetail] GET ${response.requestOptions.path} '
+        'status=${response.statusCode} '
+        'ageFields=${animal is Map ? {
+                for (final key in ['unknownBirthDate', 'birthDate', 'approximateAgeMinMonths', 'approximateAgeMaxMonths']) key: animal.containsKey(key) ? animal[key] : '<ausente>',
+              } : '<animal ausente o inválido>'}',
+      );
+    }
+    if (animal is! Map<String, dynamic> ||
+        (animal['id'] ?? animal['animalId']) != relativeId) {
+      throw const FormatException('Invalid connected animal');
+    }
+    return _member(
+      {...animal, 'id': relativeId},
+      GenealogyRelationship.sibling,
+      readOnly: true,
+    );
   }
 
   @override
@@ -685,6 +754,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
 
   GenealogyCandidate _candidate(Map<String, dynamic> item) =>
       GenealogyCandidate(
+        sex: item['sex'] as String?,
         id: item['id'] as String,
         name: item['name'] as String,
         code: item['code'] as String,
@@ -869,7 +939,12 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       },
       intentId,
     );
-    if (includesChild) await request(created['id'] as String);
+    final process = _parentProcess(
+      (created['familyPartner'] as Map?)?['process'],
+    );
+    if (process != null || includesChild) {
+      await request(process?.id ?? created['id'] as String);
+    }
   }
 
   @override
@@ -1140,6 +1215,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       ),
       relationship: GenealogyRelationship.parse(item['relationship']),
       status: item['status'] as String,
+      parentProcess: _parentProcess(partner?['process']),
+      parentProcessId: partner?['processId'] as String?,
       incoming: item['direction'] == 'INCOMING',
       closureReason: item['closureReason'] as String?,
       createdAt: DateTime.tryParse(item['createdAt'] as String? ?? ''),

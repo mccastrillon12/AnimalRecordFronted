@@ -258,7 +258,10 @@ class NotificationItem extends Equatable {
   static const transferReceived = 'ANIMAL_TRANSFER_RECEIVED';
   static const genealogyReceived = 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
   static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
+  static const genealogyResponseAccepted = 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED';
+  static const genealogyResponseRejected = 'ANIMAL_GENEALOGY_RESPONSE_REJECTED';
   static const genealogyLinkRemoved = 'ANIMAL_GENEALOGY_LINK_REMOVED';
+  static const genealogyLinkAdded = 'ANIMAL_GENEALOGY_LINK_ADDED';
   static const dewormingReminderType = 'ANIMAL_DEWORMING_REMINDER';
   static const vaccinationReminderType = 'ANIMAL_VACCINATION_REMINDER';
   static const calendarReminderType = calendarEventReminderType;
@@ -276,6 +279,8 @@ class NotificationItem extends Equatable {
   final String transferId;
   final String? genealogyRequestId;
   final String? genealogyRemovalActorName;
+  final String? genealogyAdditionActorName;
+  final String? genealogyAdditionFamilyBranchId;
   final String? animalId;
   final String title;
   final String text;
@@ -309,6 +314,8 @@ class NotificationItem extends Equatable {
     required this.transferId,
     this.genealogyRequestId,
     this.genealogyRemovalActorName,
+    this.genealogyAdditionActorName,
+    this.genealogyAdditionFamilyBranchId,
     this.animalId,
     required this.title,
     required this.text,
@@ -328,6 +335,8 @@ class NotificationItem extends Equatable {
     transferId: transferId,
     genealogyRequestId: genealogyRequestId,
     genealogyRemovalActorName: genealogyRemovalActorName,
+    genealogyAdditionActorName: genealogyAdditionActorName,
+    genealogyAdditionFamilyBranchId: genealogyAdditionFamilyBranchId,
     animalId: animalId,
     title: title,
     text: text,
@@ -348,6 +357,8 @@ class NotificationItem extends Equatable {
     transferId,
     genealogyRequestId,
     genealogyRemovalActorName,
+    genealogyAdditionActorName,
+    genealogyAdditionFamilyBranchId,
     animalId,
     title,
     text,

@@ -3,6 +3,8 @@ import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
+import 'package:animal_record/features/home/presentation/utils/genealogy_request_text.dart';
+import 'package:animal_record/features/home/presentation/utils/notification_date_label.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
 import 'package:flutter/material.dart';
 
@@ -37,9 +39,10 @@ class GenealogyNotificationRow extends StatelessWidget {
   }
 
   bool? _outcome(GenealogyRequest? details) => switch (item.type) {
-    'ANIMAL_GENEALOGY_ACCEPTED' || 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED' => true,
+    NotificationItem.genealogyAccepted ||
+    NotificationItem.genealogyResponseAccepted => true,
     'ANIMAL_GENEALOGY_REJECTED' ||
-    'ANIMAL_GENEALOGY_RESPONSE_REJECTED' => false,
+    NotificationItem.genealogyResponseRejected => false,
     NotificationItem.genealogyReceived => switch (details?.status) {
       'ACCEPTED' => true,
       'REJECTED' => false,
@@ -57,29 +60,15 @@ class GenealogyNotificationRow extends StatelessWidget {
     };
   }
 
-  String _linkAction(GenealogyRequest details) {
-    final from = details.sourceName;
-    final to = details.targetName;
-    final child = details.familyChild?.child;
-    if (details.initiatedByChild) {
-      return 'vincular a $to como progenitor de $from';
-    }
-    return switch (details.relationship) {
-      GenealogyRelationship.partner when details.completionChild != null =>
-        'vincular a $from y $to como pareja y a ${details.completionChild!.name} como su cría',
-      GenealogyRelationship.partner => 'vincular a $from y $to como pareja',
-      GenealogyRelationship.child
-          when child != null &&
-              child.relativeAnimalId != details.targetAnimalId =>
-        'vincular a ${child.name} como cría de $from y $to',
-      GenealogyRelationship.child => 'vincular a $to como cría de $from',
-      GenealogyRelationship.sibling =>
-        'vincular a $to como cría de los mismos progenitores de $from',
-      _ => 'vincular a $to como progenitor de $from',
-    };
-  }
-
   TextSpan _message(GenealogyRequest? details, bool? outcome, bool? decision) {
+    if (item.type == NotificationItem.genealogyLinkAdded) {
+      final actor = item.genealogyAdditionActorName?.trim();
+      final name = actor == null || actor.isEmpty ? 'Un tutor' : actor;
+      return _emphasis(
+        item.title.trim().isEmpty ? 'Vínculo agregado' : item.title,
+        '\n${item.text.trim().isEmpty ? '$name agregó un vínculo de genealogía.' : item.text}',
+      );
+    }
     if (item.type == NotificationItem.genealogyLinkRemoved) {
       final actor = item.genealogyRemovalActorName?.trim();
       final name = actor == null || actor.isEmpty ? 'Un tutor' : actor;
@@ -91,16 +80,17 @@ class GenealogyNotificationRow extends StatelessWidget {
     if (details == null ||
         (item.type != NotificationItem.genealogyReceived && outcome == null)) {
       final title = switch (item.type) {
-        'ANIMAL_GENEALOGY_ACCEPTED' ||
-        'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED' => 'Parentesco confirmado',
-        'ANIMAL_GENEALOGY_REJECTED' || 'ANIMAL_GENEALOGY_RESPONSE_REJECTED' =>
+        NotificationItem.genealogyAccepted ||
+        NotificationItem.genealogyResponseAccepted => 'Parentesco confirmado',
+        'ANIMAL_GENEALOGY_REJECTED' ||
+        NotificationItem.genealogyResponseRejected =>
           'Solicitud de parentesco rechazada',
         'ANIMAL_GENEALOGY_EXPIRED' => 'Solicitud de parentesco vencida',
         _ => 'Solicitud de parentesco',
       };
       return TextSpan(text: title, style: AppTypography.body4Bold);
     }
-    final action = _linkAction(details);
+    final action = genealogyLinkAction(details);
     if (decision != null) {
       if (details.incoming) {
         return _emphasis(
@@ -145,20 +135,23 @@ class GenealogyNotificationRow extends StatelessWidget {
     final details = request;
     final outcome = _outcome(details);
     final decision = details == null ? null : _viewerDecision(details, outcome);
-    final date = item.createdAt?.toLocal();
-    final subtitle = date == null
-        ? 'Genealogía'
-        : 'Genealogía · ${MaterialLocalizations.of(context).formatShortMonthDay(date)}';
-    final status = item.type != NotificationItem.genealogyReceived
-        ? null
-        : switch (details?.status) {
-            'PENDING' when details?.awaitingOtherApproval == true =>
-              'Pendiente de la otra aprobación',
-            'REJECTED' when decision == true => 'Solicitud rechazada',
-            'CANCELLED' => 'Solicitud cancelada',
-            'EXPIRED' => 'Solicitud vencida',
-            _ => null,
-          };
+    final date = formatNotificationDate(item.createdAt);
+    final subtitle = date == null ? 'Genealogía' : 'Genealogía - $date';
+    final status = switch (item.type) {
+      NotificationItem.genealogyResponseRejected when decision == true =>
+        'Solicitud rechazada',
+      NotificationItem.genealogyReceived => switch (details?.status) {
+        'READY' when details?.parentProcessId != null =>
+          'Pendiente de las demás aprobaciones',
+        'PENDING' when details?.awaitingOtherApproval == true =>
+          'Pendiente de la otra aprobación',
+        'REJECTED' when decision == true => 'Solicitud rechazada',
+        'CANCELLED' => 'Solicitud cancelada',
+        'EXPIRED' => 'Solicitud vencida',
+        _ => null,
+      },
+      _ => null,
+    };
     final buttonShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(6),
     );
@@ -184,7 +177,7 @@ class GenealogyNotificationRow extends StatelessWidget {
                     iconSize: 24,
                   ),
                 ),
-                if (item.readAt == null)
+                if (onRead != null)
                   const Positioned(
                     top: 2,
                     right: 1,

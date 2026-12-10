@@ -1,3 +1,4 @@
+import 'package:animal_record/core/utils/initial_capital_text_formatter.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_picture.dart';
 import 'package:animal_record/features/home/presentation/utils/animal_picture.dart';
 import 'dart:io';
@@ -375,6 +376,8 @@ class AnimalInfoBasicTab extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.m),
             CustomTextField(
+              textCapitalization: TextCapitalization.sentences,
+              inputFormatters: const [InitialCapitalTextFormatter()],
               label: 'Número de identificación',
               controller: identificationNumberController,
               maxLength: 15,
@@ -457,10 +460,11 @@ class AnimalInfoBasicTab extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.m),
             CustomTextField(
+              textCapitalization: TextCapitalization.sentences,
+              inputFormatters: const [InitialCapitalTextFormatter()],
               label: 'Nombre del lugar (Opcional)',
               controller: adoptionPlaceNameController,
               maxLength: 50,
-              textCapitalization: TextCapitalization.sentences,
               strictValidation: true,
               allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
               enabled: !readOnly,
@@ -549,9 +553,11 @@ class AnimalInfoBasicTab extends StatelessWidget {
         TextField(
           controller: controller,
           enabled: enabled,
+          textCapitalization: TextCapitalization.sentences,
           maxLines: 4,
           maxLength: 150,
           inputFormatters: [
+            const InitialCapitalTextFormatter(),
             FilteringTextInputFormatter.allow(RegExp(r'[a-zA-ZÀ-ÿ0-9\s.,´]')),
           ],
           style: AppTypography.body4.copyWith(color: AppColors.greyNegroV2),
