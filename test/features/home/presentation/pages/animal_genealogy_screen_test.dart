@@ -1,3 +1,4 @@
+import '../../../../helpers/tooltip_finder.dart';
 import 'dart:async' show Completer;
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -1414,7 +1415,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.value.getMaxScaleOnAxis(), lessThanOrEqualTo(1));
       final viewport = tester.getRect(find.byType(RefreshIndicator));
-      final root = tester.getRect(find.byTooltip('Agregar parentesco de Thor'));
+      final root = tester.getRect(configuredTooltip('Agregar parentesco de Thor'));
       expect(viewport.contains(root.center), isTrue);
     },
   );
@@ -1710,7 +1711,7 @@ void main() {
       tester.getCenter(find.text('Toro 2')).dx,
       lessThan(tester.getCenter(cow).dx),
     );
-    await tester.tap(find.byTooltip('Opciones de Toro 2'));
+    await tester.tap(configuredTooltip('Opciones de Toro 2'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Eliminar'));
     await tester.pumpAndSettle();
@@ -1888,7 +1889,7 @@ void main() {
     await openTree(tester, repository);
     final closeIcon = find.byIcon(Icons.close);
     final genealogyClose = tester.getRect(closeIcon);
-    expect(find.byTooltip('Cerrar'), findsNothing);
+    expect(configuredTooltip('Cerrar'), findsNothing);
     expect(tester.widget<Icon>(closeIcon).semanticLabel, 'Cerrar');
     expect(
       tester
@@ -1931,7 +1932,7 @@ void main() {
     expect(find.text('Thor - AR-F001', findRichText: true), findsOneWidget);
     expect(find.text('Thor'), findsNothing);
     expect(find.textContaining('Oct 10, 2017'), findsNothing);
-    expect(find.byTooltip('Agregar parentesco de Thor'), findsOneWidget);
+    expect(configuredTooltip('Agregar parentesco de Thor'), findsOneWidget);
     final message = find.text(
       'Toca el "+" de Thor para empezar a llenar su árbol generacional',
     );
@@ -2791,7 +2792,7 @@ void main() {
         ),
       );
       await openTree(tester, repository);
-      await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+      await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Progenitores'));
       await tester.pumpAndSettle();
@@ -2849,7 +2850,7 @@ void main() {
       expect(prefix.center.dy, closeTo(searchCenter, 1));
       expect(input.center.dy, closeTo(searchCenter, 1));
       expect(
-        tester.getCenter(find.byTooltip('Limpiar búsqueda')).dy,
+        tester.getCenter(configuredTooltip('Limpiar búsqueda')).dy,
         closeTo(searchCenter, 1),
       );
       final resultImage = find.descendant(
@@ -2924,7 +2925,7 @@ void main() {
       await tester.tap(find.text('Enviar solicitud'));
       await tester.pumpAndSettle();
       expect(find.text('Berlín\nConfirmación pendiente'), findsOneWidget);
-      await tester.tap(find.byTooltip('Confirmación pendiente'));
+      await tester.tap(configuredTooltip('Confirmación pendiente'));
       await tester.pumpAndSettle();
       final sheetText = find.descendant(
         of: find.byType(BottomSheet),
@@ -2996,7 +2997,7 @@ void main() {
       ).thenAnswer((_) async {});
 
       await openTree(tester, repository);
-      await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+      await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cría'));
       await tester.pumpAndSettle();
@@ -3192,7 +3193,7 @@ void main() {
               ),
             ),
           );
-          await tester.tap(find.byTooltip('Confirmación pendiente'));
+          await tester.tap(configuredTooltip('Confirmación pendiente'));
           await tester.pumpAndSettle();
           final sheetText = find.descendant(
             of: find.byType(BottomSheet),
@@ -3355,7 +3356,7 @@ void main() {
         _Media(),
       );
       await openTree(tester, repository);
-      await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+      await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pareja'));
       await tester.pumpAndSettle();
@@ -3371,7 +3372,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Pareja 1'), findsOneWidget);
       expect(find.text('Atrás'), findsOneWidget);
-      expect(find.byTooltip('Cerrar'), findsNothing);
+      expect(configuredTooltip('Cerrar'), findsNothing);
       final photoPreview = find.byType(AnimalPhotoEditPreview);
       final photo = tester.widget<AnimalPicture>(
         find.descendant(of: photoPreview, matching: find.byType(AnimalPicture)),
@@ -3604,7 +3605,7 @@ void main() {
       expect(find.textContaining('Agosto 4, 2020 ('), findsOneWidget);
       expect(find.text('Está vivo'), findsOneWidget);
       expect(find.text('Fecha de fallecimiento'), findsNothing);
-      expect(find.byTooltip('Cerrar'), findsNothing);
+      expect(configuredTooltip('Cerrar'), findsNothing);
       expect(tester.widget<AnimalPicture>(picture).animal.imageUrl, photo);
       expect(
         requests,
@@ -3714,10 +3715,10 @@ void main() {
         tester.widget<EditableText>(find.byType(EditableText)).controller.text,
         'Madera',
       );
-      expect(find.byTooltip('Cerrar'), findsNothing);
+      expect(configuredTooltip('Cerrar'), findsNothing);
       await tester.tap(find.text('Atrás'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Agregar parentesco de Madera'));
+      await tester.tap(configuredTooltip('Agregar parentesco de Madera'));
       await tester.pumpAndSettle();
       expect(find.text('Pareja'), findsOneWidget);
       expect(find.text('Cría'), findsNothing);
@@ -3734,7 +3735,7 @@ void main() {
       expect(find.text('Agregar progenitores'), findsNothing);
       await tester.tap(find.text('Ver detalles'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Cerrar'), findsNothing);
+      expect(configuredTooltip('Cerrar'), findsNothing);
       expect(tester.getTopLeft(find.text('Berlín')).dy, mainTitleTop);
       expect(find.text('AR-F012'), findsOneWidget);
       expect(find.text('Lorena Villa'), findsOneWidget);
@@ -3790,7 +3791,7 @@ void main() {
       when(() => repository.tree('root')).thenAnswer((_) async => [child]);
       await openTree(tester, repository);
       expect(find.text('Pareja 1'), findsOneWidget);
-      await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+      await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
       await tester.pumpAndSettle();
       expect(
         tester
@@ -3858,7 +3859,7 @@ void main() {
       await tester.tap(find.widgetWithText(ElevatedButton, 'Eliminar'));
       await tester.pumpAndSettle();
       expect(find.text('Pareja 1'), findsNothing);
-      expect(find.byTooltip('Agregar cría de Pareja 1'), findsNothing);
+      expect(configuredTooltip('Agregar cría de Pareja 1'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
       await openTree(tester, repository);
       expect(find.text('Pareja 1'), findsNothing);
@@ -3873,7 +3874,7 @@ void main() {
       final relatives = family.children;
       when(() => repository.tree('root')).thenAnswer((_) async => []);
       await openTree(tester, repository);
-      await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+      await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cría'));
       await tester.pumpAndSettle();
@@ -3899,7 +3900,7 @@ void main() {
       expect(find.text('Nube'), findsOneWidget);
       expect(find.textContaining('meses aprox.'), findsNothing);
       expect(find.text('Pareja 1'), findsOneWidget);
-      await tester.tap(find.byTooltip('Agregar parentesco de Nube'));
+      await tester.tap(configuredTooltip('Agregar parentesco de Nube'));
       await tester.pumpAndSettle();
       expect(find.text('Cría'), findsNothing);
       final parents = find.widgetWithText(ListTile, 'Progenitores');
@@ -3912,7 +3913,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await openTree(tester, repository);
-      await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+      await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Agregar detalles'));
       await tester.pumpAndSettle();
@@ -4013,7 +4014,7 @@ void main() {
       await openTree(tester, repository);
       expect(find.text('Prog. 1'), findsNothing);
       expect(find.text('Prog. 2'), findsNothing);
-      final rootActions = find.byTooltip('Agregar parentesco de Thor');
+      final rootActions = configuredTooltip('Agregar parentesco de Thor');
       await tester.tap(rootActions);
       await tester.pumpAndSettle();
       expect(find.byType(ListTile), findsNWidgets(3));
@@ -4044,7 +4045,7 @@ void main() {
       final family = _FamilyFixture(repository);
       when(() => repository.tree('root')).thenAnswer((_) async => []);
       await openTree(tester, repository);
-      await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+      await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cría'));
       await tester.pumpAndSettle();
@@ -4071,7 +4072,7 @@ void main() {
       expect(find.text('Luna'), findsOneWidget);
       expect(find.text('Mango'), findsOneWidget);
       expect(find.text('Pareja 2'), findsNothing);
-      expect(find.byTooltip('Agregar cría de Pareja 2'), findsNothing);
+      expect(configuredTooltip('Agregar cría de Pareja 2'), findsNothing);
     },
   );
 
@@ -4104,9 +4105,9 @@ void main() {
         ownerId: 'other-owner',
       ),
     );
-    expect(find.byTooltip('Agregar parentesco de Thor'), findsNothing);
-    expect(find.byTooltip('Agregar parentesco de Mango'), findsNothing);
-    expect(find.byTooltip('Agregar cría de Pareja 1'), findsNothing);
+    expect(configuredTooltip('Agregar parentesco de Thor'), findsNothing);
+    expect(configuredTooltip('Agregar parentesco de Mango'), findsNothing);
+    expect(configuredTooltip('Agregar cría de Pareja 1'), findsNothing);
   });
 
   testWidgets(
@@ -4178,7 +4179,7 @@ void main() {
         (widget) => widget is Semantics && widget.properties.label == name,
       );
       Offset center(String name) => tester.getCenter(node(name));
-      Rect action(String label) => tester.getRect(find.byTooltip(label));
+      Rect action(String label) => tester.getRect(configuredTooltip(label));
       void checkExistingFamily() {
         expect(
           center('Sol').dx,
@@ -4190,7 +4191,7 @@ void main() {
 
       checkExistingFamily();
 
-      await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+      await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pareja'));
       await tester.pumpAndSettle();
@@ -4212,7 +4213,7 @@ void main() {
       expect(center('Sol').dy, lessThan(center('Luna').dy));
       expect(family.partner?.name, 'Luna');
 
-      final newJunction = find.byTooltip('Agregar cría de Pareja 3');
+      final newJunction = configuredTooltip('Agregar cría de Pareja 3');
       await tester.ensureVisible(newJunction);
       await tester.tap(newJunction);
       await tester.pumpAndSettle();
@@ -4234,7 +4235,7 @@ void main() {
       );
       expect(center('Mango').dy, greaterThan(center('Luna').dy));
 
-      final firstJunction = find.byTooltip('Agregar cría de Pareja 1');
+      final firstJunction = configuredTooltip('Agregar cría de Pareja 1');
       await tester.ensureVisible(firstJunction);
       await tester.tap(firstJunction);
       await tester.pumpAndSettle();
@@ -4408,8 +4409,8 @@ void main() {
         expect(find.text('Luna'), filled ? findsOneWidget : findsNothing);
         expect(find.text('Pareja 2'), findsOneWidget);
         expect(find.text('Pareja 3'), findsNothing);
-        expect(find.byTooltip('Agregar cría de Pareja 1'), findsOneWidget);
-        expect(find.byTooltip('Agregar cría de Pareja 2'), findsOneWidget);
+        expect(configuredTooltip('Agregar cría de Pareja 1'), findsOneWidget);
+        expect(configuredTooltip('Agregar cría de Pareja 2'), findsOneWidget);
         final lilo = tester.getCenter(find.text('Lilo'));
         final mango = tester.getCenter(find.text('Mango'));
         final mia = tester.getCenter(find.text('Mía'));
@@ -4501,7 +4502,7 @@ void main() {
         expect(find.text('Mango'), findsOneWidget);
         expect(find.text('Pareja 2'), findsNothing);
         final junction = tester.getCenter(
-          find.byTooltip('Agregar cría de Pareja 1'),
+          configuredTooltip('Agregar cría de Pareja 1'),
         );
         final node = find.byWidgetPredicate(
           (widget) => widget is Semantics && widget.properties.label == 'Mango',
@@ -4605,7 +4606,7 @@ void main() {
     }
 
     await openTree(tester, repository);
-    await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+    await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Buscar ID'));
     await tester.pumpAndSettle();
@@ -4637,7 +4638,7 @@ void main() {
       ),
     );
     expect(family.children, isEmpty);
-    await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+    await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Buscar ID'));
     await tester.pumpAndSettle();
@@ -4651,7 +4652,7 @@ void main() {
     expect(family.branch.id, 'persistent-branch');
     expect(family.children.single.relativeAnimalId, ownedChild.id);
     expect(find.text('Pino'), findsOneWidget);
-    expect(find.byTooltip('Agregar cría de Pareja 2'), findsNothing);
+    expect(configuredTooltip('Agregar cría de Pareja 2'), findsNothing);
     verifyNever(
       () => repository.link(
         'root',
@@ -4661,23 +4662,23 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+    await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
     await tester.pumpAndSettle();
     await saveDetails('Brisa');
     expect(
       family.children.map((child) => child.name),
       containsAll(['Pino', 'Brisa']),
     );
-    expect(find.byTooltip('Agregar cría de Pareja 1'), findsOneWidget);
+    expect(configuredTooltip('Agregar cría de Pareja 1'), findsOneWidget);
 
-    final brisa = find.byTooltip('Agregar parentesco de Brisa');
+    final brisa = configuredTooltip('Agregar parentesco de Brisa');
     await tester.ensureVisible(brisa);
     await tester.tap(brisa);
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ListTile, 'Cría'), findsNothing);
     await tester.tap(find.text('Pareja'));
     await tester.pumpAndSettle();
-    final manualJunction = find.byTooltip('Agregar cría de Pareja 1 de Brisa');
+    final manualJunction = configuredTooltip('Agregar cría de Pareja 1 de Brisa');
     expect(manualJunction, findsNothing);
     final partnerSlot = find.text('Pareja 1');
     await tester.ensureVisible(partnerSlot);
@@ -4686,7 +4687,7 @@ void main() {
     await saveDetails('Nube');
     expect(find.text('Nube'), findsOneWidget);
     expect(manualJunction, findsNothing);
-    expect(find.byTooltip('Agregar cría de Pareja 1'), findsOneWidget);
+    expect(configuredTooltip('Agregar cría de Pareja 1'), findsOneWidget);
   });
 
   testWidgets('a legacy manual partner cannot create a detached link by code', (
@@ -4714,7 +4715,7 @@ void main() {
     ).thenAnswer((_) async => [candidate]);
 
     await openTree(tester, repository);
-    await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+    await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Buscar ID'));
     await tester.pumpAndSettle();
@@ -4787,7 +4788,7 @@ void main() {
       });
 
       await openTree(tester, repository);
-      await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+      await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Buscar ID'));
       await tester.pumpAndSettle();
@@ -4807,7 +4808,7 @@ void main() {
           branchId: 'persistent-branch',
         ),
       ).called(1);
-      await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+      await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Buscar ID'));
       await tester.pumpAndSettle();
@@ -4883,7 +4884,7 @@ void main() {
     );
     Navigator.of(tester.element(find.byType(ListTile).first)).pop();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+    await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Buscar ID'));
     await tester.pumpAndSettle();
@@ -4959,7 +4960,7 @@ void main() {
       ).thenAnswer((_) async => removed = true);
 
       await openTree(tester, repository);
-      await tester.tap(find.byTooltip('Opciones de Luna'));
+      await tester.tap(configuredTooltip('Opciones de Luna'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Eliminar'));
       await tester.pumpAndSettle();
@@ -4993,7 +4994,7 @@ void main() {
       expect(find.text('Luna'), findsNothing);
       expect(find.text('Pareja 1'), findsOneWidget);
       expect(find.textContaining('Pareja anterior'), findsNothing);
-      final addChild = find.byTooltip('Agregar cría de Pareja 1');
+      final addChild = configuredTooltip('Agregar cría de Pareja 1');
       expect(addChild, findsOneWidget);
       await tester.tap(addChild);
       await tester.pumpAndSettle();
@@ -5399,7 +5400,7 @@ void main() {
       expect(positions, expectedPositions);
       expect(animalNode('Negro'), findsNWidgets(2));
       expect(animalNode('Sol'), findsNWidgets(2));
-      expect(find.byTooltip('Mismo animal'), findsNWidgets(2));
+      expect(configuredTooltip('Mismo animal'), findsNWidgets(2));
       final paint = tester.widget<CustomPaint>(
         find.byWidgetPredicate(
           (widget) =>
@@ -5585,7 +5586,7 @@ void main() {
           verify(
             () => repository.findAnimal('sibling', repeatedMember.code!),
           ).called(inInclusiveRange(1, 2));
-          final reference = find.byTooltip('Mismo animal');
+          final reference = configuredTooltip('Mismo animal');
           expect(reference, findsOneWidget);
           await tester.ensureVisible(reference);
           final mouse = await tester.createGesture(
@@ -5654,7 +5655,7 @@ void main() {
           expect(outlines, findsNWidgets(2));
         }
         expect(
-          find.byTooltip(
+          configuredTooltip(
             initiator == 'mother'
                 ? 'Agregar cría de Vaca y Thor'
                 : 'Agregar cría de Thor y Vaca',
@@ -5671,7 +5672,7 @@ void main() {
               any(),
             ),
           ).thenAnswer((_) async {});
-          final parentOptions = find.byTooltip('Opciones de Vaca').first;
+          final parentOptions = configuredTooltip('Opciones de Vaca').first;
           await tester.ensureVisible(parentOptions);
           await tester.tap(parentOptions);
           await tester.pumpAndSettle();
@@ -5709,7 +5710,7 @@ void main() {
               any(),
             ),
           ).thenAnswer((_) async {});
-          final options = find.byTooltip('Opciones de $duplicateName').last;
+          final options = configuredTooltip('Opciones de $duplicateName').last;
           await tester.ensureVisible(options);
           expect(
             tester.state<TooltipState>(options).ensureTooltipVisible(),
@@ -6002,7 +6003,7 @@ void main() {
     }
     final before =
         tester.getCenter(circle('Milu')) - tester.getCenter(circle('Thor'));
-    await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+    await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pareja'));
     await tester.pumpAndSettle();
@@ -6110,7 +6111,7 @@ void main() {
     final originalParent = relativePosition('Padre');
     final originalPartner = relativePosition('Otra pareja');
     final originalChild = relativePosition('Otra cría');
-    await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+    await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pareja'));
     await tester.pumpAndSettle();
@@ -6187,7 +6188,7 @@ void main() {
       ),
     );
     final originalWidth = center('Otra pareja').dx - center('Padre').dx;
-    await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+    await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cría'));
     await tester.pumpAndSettle();
@@ -6334,7 +6335,7 @@ void main() {
       ),
       isTrue,
     );
-    expect(find.byTooltip('Agregar parentesco de Kiara'), findsNothing);
+    expect(configuredTooltip('Agregar parentesco de Kiara'), findsNothing);
     expect(find.text('Ver árbol familiar'), findsNothing);
     expect(circle('Nieta inicial'), findsOneWidget);
     when(
@@ -6498,7 +6499,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       reserved = true;
       await openTree(tester, repository);
-      await tester.tap(find.byTooltip('Agregar cría de Pareja 1'));
+      await tester.tap(configuredTooltip('Agregar cría de Pareja 1'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Agregar detalles'));
       await tester.pumpAndSettle();
@@ -6569,12 +6570,12 @@ void main() {
     final repository = _Repository();
     when(() => repository.tree('root')).thenAnswer((_) async => []);
     await openTree(tester, repository);
-    await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+    await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Progenitores'));
     await tester.pumpAndSettle();
     expect(
-      find.byTooltip('Agregar cría de los progenitores de Thor'),
+      configuredTooltip('Agregar cría de los progenitores de Thor'),
       findsNothing,
     );
   });
@@ -6615,7 +6616,7 @@ void main() {
           ),
         );
         await openTree(tester, repository);
-        final junction = find.byTooltip(
+        final junction = configuredTooltip(
           'Agregar cría de los progenitores de Thor',
         );
         if (!owned || pending) {
@@ -6660,7 +6661,7 @@ void main() {
       ),
     );
     final separation = center('Mango') - center('Thor');
-    await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+    await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cría'));
     await tester.pumpAndSettle();
@@ -6773,8 +6774,8 @@ void main() {
       expect(partner1.dx - root.dx, 148);
       expect(child.dy, greaterThan(partner1.dy));
       expect(child.dy, lessThan(partner2.dy));
-      expect(find.byTooltip('Agregar cría de Pareja 1'), findsOneWidget);
-      expect(find.byTooltip('Agregar cría de Pareja 2'), findsOneWidget);
+      expect(configuredTooltip('Agregar cría de Pareja 1'), findsOneWidget);
+      expect(configuredTooltip('Agregar cría de Pareja 2'), findsOneWidget);
 
       final boundary = tester.renderObject<RenderRepaintBoundary>(
         find.byKey(const Key('genealogy-preview')),
@@ -6810,7 +6811,7 @@ void main() {
         }
       });
 
-      await tester.tap(find.byTooltip('Agregar parentesco de Thor'));
+      await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pareja'));
       await tester.pumpAndSettle();
@@ -6927,7 +6928,7 @@ void main() {
       when(() => repository.tree('pepito')).thenAnswer((_) async => []);
       await openTree(tester, repository, animal: antonio);
       for (var index = 1; index <= 5; index++) {
-        final root = find.byTooltip('Agregar parentesco de Antonio');
+        final root = configuredTooltip('Agregar parentesco de Antonio');
         await tester.ensureVisible(root);
         await tester.tap(root);
         await tester.pumpAndSettle();
@@ -6935,7 +6936,7 @@ void main() {
         await tester.pumpAndSettle();
       }
       for (var index = 1; index <= 5; index++) {
-        final button = find.byTooltip('Agregar cría de Pareja $index');
+        final button = configuredTooltip('Agregar cría de Pareja $index');
         await tester.ensureVisible(button);
         await tester.tap(button);
         await tester.pumpAndSettle();
@@ -6948,7 +6949,7 @@ void main() {
       await openTree(tester, repository, animal: pepito);
       expect(find.textContaining('de Pepito para empezar'), findsOneWidget);
       expect(find.text('Pareja 1'), findsNothing);
-      expect(find.byTooltip('Agregar parentesco de Antonio'), findsNothing);
+      expect(configuredTooltip('Agregar parentesco de Antonio'), findsNothing);
       verify(() => repository.tree('pepito')).called(1);
     },
   );

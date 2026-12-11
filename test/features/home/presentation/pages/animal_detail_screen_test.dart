@@ -1,3 +1,4 @@
+import '../../../../helpers/tooltip_finder.dart';
 import 'dart:async';
 
 import 'package:animal_record/core/constants/app_routes.dart';
@@ -68,7 +69,7 @@ void main() {
     await tester.tap(item);
     await tester.pumpAndSettle();
     expect(
-      find.byTooltip('Agregar parentesco de ${_animal.name}'),
+      configuredTooltip('Agregar parentesco de ${_animal.name}'),
       findsOneWidget,
     );
     verify(() => genealogy.tree(_animal.id)).called(1);
