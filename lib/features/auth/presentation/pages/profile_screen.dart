@@ -14,6 +14,7 @@ import 'package:animal_record/features/auth/presentation/widgets/biometric_disab
 import 'package:animal_record/features/auth/presentation/widgets/biometric_enable_dialog.dart';
 import 'package:animal_record/features/auth/presentation/pages/biometric_activation_screen.dart';
 import 'package:animal_record/features/auth/presentation/pages/help_center_screen.dart';
+import 'package:animal_record/features/auth/presentation/pages/notification_preferences_screen.dart';
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/core/widgets/layout/app_header.dart';
 
@@ -384,7 +385,10 @@ class ProfileScreen extends StatelessWidget {
             _buildOptionTile(
               icon: 'assets/icons/notification.svg',
               label: 'Notificaciones',
-              onTap: () {},
+              onTap: () => NotificationPreferencesScreen.open(
+                context,
+                state is AuthSuccess ? state.user.id : null,
+              ),
             ),
             _buildOptionTile(
               icon: 'assets/icons/Language.svg',

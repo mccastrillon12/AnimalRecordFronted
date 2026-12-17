@@ -7,6 +7,7 @@ import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_event.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
+import 'package:animal_record/features/auth/presentation/pages/notification_preferences_screen.dart';
 import 'package:animal_record/core/injection_container.dart';
 import 'package:animal_record/core/services/token_storage.dart';
 import 'package:animal_record/core/utils/error_display.dart';
@@ -43,6 +44,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _activeSection;
   bool _agendaVisited = false;
   bool _isPresentingPendingSharedUpload = false;
+  bool _restoringNotifications = false;
   final _homeRefreshKey = GlobalKey<RefreshIndicatorState>();
   final _myAnimalsRefreshKey = GlobalKey<RefreshIndicatorState>();
 
@@ -50,10 +52,25 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _activeSection = widget.initialSection;
+    _restoringNotifications = NotificationPreferencesScreen.hasPendingReturn;
     _agendaVisited = _activeSection == homeAgendaSection;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<SharedFilesCubit>().grantAccess();
+      if (!mounted) return;
+      final sharedFiles = context.read<SharedFilesCubit>();
+      sharedFiles.grantAccess();
+      final state = context.read<AuthBloc>().state;
+      NotificationPreferencesScreen.restoreAfterSettings(
+        context,
+        state is AuthSuccess &&
+                !sharedFiles.hasPendingFiles &&
+                _activeSection == null
+            ? state.user.id
+            : null,
+      );
+      if (_restoringNotifications) {
+        setState(() => _restoringNotifications = false);
+      }
       context.read<AuthBloc>().add(FetchUserRequested());
       _presentPendingSharedUpload();
       _checkBiometricActivation();
@@ -158,6 +175,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_restoringNotifications) return NotificationPreferencesScreen.loading;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,

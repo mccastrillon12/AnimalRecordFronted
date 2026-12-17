@@ -53,6 +53,25 @@ import QuickLook
   }
 
   private func configureChannels(messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(name: "com.animalrecord/push_alerts", binaryMessenger: messenger)
+      .setMethodCallHandler { call, result in
+        guard call.method == "openSettings" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let path: String
+        if #available(iOS 16.0, *) {
+          path = UIApplication.openNotificationSettingsURLString
+        } else {
+          path = UIApplication.openSettingsURLString
+        }
+        guard let url = URL(string: path) else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+      }
+
     sharedFilesChannel = FlutterMethodChannel(
       name: sharedFilesChannelName,
       binaryMessenger: messenger

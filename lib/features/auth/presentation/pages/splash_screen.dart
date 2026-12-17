@@ -1,6 +1,7 @@
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/features/auth/presentation/pages/biometric_lock_screen.dart';
+import 'package:animal_record/features/auth/presentation/pages/notification_preferences_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -22,6 +23,8 @@ class SplashScreen extends StatefulWidget {
 
 class _SplashScreenState extends State<SplashScreen> {
   bool _hasNavigated = false;
+  final _restoringNotifications =
+      NotificationPreferencesScreen.hasPendingReturn;
 
   @override
   void initState() {
@@ -105,21 +108,25 @@ class _SplashScreenState extends State<SplashScreen> {
           }
         }
       },
-      child: Scaffold(
-        body: Container(
-          width: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: AppColors.backgroundDegradeFull,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Image.asset('assets/Logo/Logotipo_blanco.png', height: 80),
-              const SizedBox(height: AppSpacing.m),
-            ],
-          ),
-        ),
-      ),
+      child: _restoringNotifications
+          ? NotificationPreferencesScreen.loading
+          : _splash(),
     );
   }
+
+  Widget _splash() => Scaffold(
+    body: Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        gradient: AppColors.backgroundDegradeFull,
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Image.asset('assets/Logo/Logotipo_blanco.png', height: 80),
+          const SizedBox(height: AppSpacing.m),
+        ],
+      ),
+    ),
+  );
 }

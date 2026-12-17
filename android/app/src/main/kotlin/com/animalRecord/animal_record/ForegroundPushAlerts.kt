@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -32,6 +33,19 @@ internal class ForegroundPushAlerts(private val activity: MainActivity, messenge
     init {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "openSettings" -> {
+                    val opened = runCatching {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            activity.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
+                        } else {
+                            activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:${activity.packageName}")))
+                        }
+                    }
+                    activity.openedNotificationSettings = opened.isSuccess
+                    result.success(opened.isSuccess)
+                }
                 "show" -> {
                     show(call.argument<Map<String, String>>("data").orEmpty(),
                         call.argument<String>("title").orEmpty(),
