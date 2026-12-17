@@ -36,7 +36,7 @@ import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/locations/presentation/cubit/locations_cubit.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 import 'package:animal_record/features/catalogs/presentation/cubit/catalogs_cubit.dart';
-import 'package:animal_record/core/services/deep_link_service.dart';
+import 'package:animal_record/core/services/deep_link_service.dart'; 
 import 'package:animal_record/features/auth/presentation/pages/reset_password_screen.dart';
 import 'package:animal_record/features/auth/presentation/pages/link_expired_screen.dart';
 import 'package:animal_record/features/auth/presentation/pages/forgot_password_screen.dart';
@@ -94,6 +94,26 @@ Future<void> main() async {
   });
 }
 
+class DismissKeyboardOnTapOutside extends StatelessWidget {
+  const DismissKeyboardOnTapOutside({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Actions(
+    actions: {
+      EditableTextTapOutsideIntent:
+          CallbackAction<EditableTextTapOutsideIntent>(
+            onInvoke: (intent) {
+              intent.focusNode.unfocus();
+              return null;
+            },
+          ),
+    },
+    child: child,
+  );
+}
+
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
@@ -121,9 +141,11 @@ class MyApp extends StatelessWidget {
         title: 'AnimalRecord',
         theme: AppTheme.lightTheme,
         navigatorKey: navigatorKey,
-        builder: (context, child) => SharedFilesNavigationCoordinator(
-          navigatorKey: navigatorKey,
-          child: child ?? const SizedBox.shrink(),
+        builder: (context, child) => DismissKeyboardOnTapOutside(
+          child: SharedFilesNavigationCoordinator(
+            navigatorKey: navigatorKey,
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
         initialRoute: AppRoutes.splash,
         onGenerateRoute: (settings) {

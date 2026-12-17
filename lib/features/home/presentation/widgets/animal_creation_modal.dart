@@ -1443,11 +1443,15 @@ class _AnimalInfoStep extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.all(24),
           child: Center(
-            child: SizedBox(
-              width: 128,
-              height: 39,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 128, minHeight: 39),
               child: CustomButton(
                 text: 'Continuar',
+                expandWidth: false,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
                 onPressed: isValid ? onContinue : null,
               ),
             ),

@@ -39,6 +39,7 @@ class MyAnimalsContent extends StatefulWidget {
 }
 
 class _MyAnimalsContentState extends State<MyAnimalsContent> {
+  static final _modeKey = Object();
   AnimalCardMode _viewMode = AnimalCardMode.grid;
   String _searchQuery = '';
   final Set<String> _collapsedFamilies = {};
@@ -61,12 +62,24 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
     super.dispose();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mode = PageStorage.maybeOf(
+      context,
+    )?.readState(context, identifier: _modeKey);
+    if (mode is AnimalCardMode) _viewMode = mode;
+  }
+
   void _toggleViewMode() {
     setState(() {
       _viewMode = _viewMode == AnimalCardMode.list
           ? AnimalCardMode.grid
           : AnimalCardMode.list;
     });
+    PageStorage.maybeOf(
+      context,
+    )?.writeState(context, _viewMode, identifier: _modeKey);
   }
 
   @override

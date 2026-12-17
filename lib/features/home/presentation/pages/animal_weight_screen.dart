@@ -490,6 +490,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                 ),
               ],
             ),
+      showBottomActionWhenUnobstructed: _showForm,
       bottomPadding: const EdgeInsets.fromLTRB(22, AppSpacing.m, 22, 0),
       bottomChild:
           !widget.animal.canWrite ||

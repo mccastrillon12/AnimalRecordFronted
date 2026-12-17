@@ -17,7 +17,17 @@ class NavigationMenu extends StatefulWidget {
 }
 
 class _NavigationMenuState extends State<NavigationMenu> {
+  static final _expandedKey = Object();
   bool _isExpanded = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final expanded = PageStorage.maybeOf(
+      context,
+    )?.readState(context, identifier: _expandedKey);
+    if (expanded is bool) _isExpanded = expanded;
+  }
 
   /// Maps nav index to section identifier.
   /// null = Inicio (home default).
@@ -154,6 +164,9 @@ class _NavigationMenuState extends State<NavigationMenu> {
             setState(() {
               _isExpanded = !_isExpanded;
             });
+            PageStorage.maybeOf(
+              context,
+            )?.writeState(context, _isExpanded, identifier: _expandedKey);
           },
           child: SvgPicture.asset(
             _isExpanded ? 'assets/icons/Up.svg' : 'assets/icons/Down.svg',

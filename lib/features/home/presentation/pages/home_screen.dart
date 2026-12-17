@@ -80,6 +80,8 @@ class _HomeScreenState extends State<HomeScreen> {
     } else if (uploaded == true) {
       setState(() => _activeSection = homeMyAnimalsSection);
       _showUploadSuccessOnTop();
+    } else if (uploaded == SharedFileUploadCancellation.userCancelled) {
+      setState(() => _activeSection = homeMyAnimalsSection);
     } else if (uploaded == false) {
       setState(() => _activeSection = homeMyAnimalsSection);
       WidgetsBinding.instance.addPostFrameCallback((_) {

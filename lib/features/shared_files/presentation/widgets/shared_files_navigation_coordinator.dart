@@ -63,13 +63,14 @@ class _SharedFilesNavigationCoordinatorState
       } else {
         _showSuccessAfterNavigation();
       }
-    } else if (uploaded == false) {
+    } else if (uploaded == false ||
+        uploaded == SharedFileUploadCancellation.userCancelled) {
       navigator.pushNamedAndRemoveUntil(
         AppRoutes.home,
         (_) => false,
         arguments: const {homeInitialSectionArgument: homeMyAnimalsSection},
       );
-      _showErrorAfterNavigation();
+      if (uploaded == false) _showErrorAfterNavigation();
     }
   }
 

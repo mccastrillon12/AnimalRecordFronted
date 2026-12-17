@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:animal_record/main.dart' show DismissKeyboardOnTapOutside;
+import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
+import 'package:animal_record/features/home/presentation/widgets/navigation_menu.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_multi_search_dropdown.dart';
+import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
@@ -24,11 +28,26 @@ import 'package:animal_record/features/shared_files/presentation/cubit/shared_fi
 import 'package:animal_record/features/shared_files/presentation/cubit/shared_files_state.dart';
 import 'package:animal_record/features/shared_files/presentation/pages/shared_file_upload_screen.dart';
 import 'package:animal_record/features/shared_files/presentation/shared_file_upload_feedback.dart';
+import 'package:animal_record/features/shared_files/presentation/shared_file_upload_result.dart';
 import 'package:animal_record/features/shared_files/domain/entities/shared_file_entity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+class _MockUser extends Mock implements UserEntity {}
+
+void _authenticatedUpload(
+  _MockAuthBloc authBloc,
+  _MockAnimalCubit animalCubit,
+) {
+  final user = _MockUser();
+  when(() => user.id).thenReturn('owner');
+  when(() => authBloc.state).thenReturn(AuthSuccess(user));
+  when(
+    () => animalCubit.loadAnimals('owner', forceRefresh: true),
+  ).thenAnswer((_) async {});
+}
 
 class _MockAnimalCubit extends Mock implements AnimalCubit {}
 
@@ -40,6 +59,103 @@ class _MockMedicalDocumentFlowCubit extends Mock
     implements MedicalDocumentFlowCubit {}
 
 void main() {
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets(
+      'dismiss numeric and text keyboards outside fields on $platform',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(platform: platform),
+            builder: (_, child) => DismissKeyboardOnTapOutside(child: child!),
+            home: const Scaffold(
+              body: Column(
+                children: [
+                  CustomTextField(
+                    label: 'Peso',
+                    keyboardType: TextInputType.number,
+                  ),
+                  TextField(),
+                ],
+              ),
+            ),
+          ),
+        );
+        for (final field in find.byType(EditableText).evaluate().toList()) {
+          final editable = field.widget as EditableText;
+          await tester.tap(find.byWidget(editable));
+          await tester.pumpAndSettle();
+          expect(editable.focusNode.hasFocus, isTrue);
+          await tester.tapAt(const Offset(50, 500));
+          await tester.pumpAndSettle();
+          expect(editable.focusNode.hasFocus, isFalse);
+          expect(tester.testTextInput.isVisible, isFalse);
+        }
+      },
+    );
+  }
+
+  testWidgets('restores minimized menu across dashboard header changes', (
+    tester,
+  ) async {
+    Widget dashboard(bool vaccines) => MaterialApp(
+      home: Scaffold(
+        body: vaccines
+            ? const Align(
+                alignment: Alignment.topCenter,
+                child: NavigationMenu(activeSection: 'vaccination_cards'),
+              )
+            : const Column(children: [NavigationMenu()]),
+      ),
+    );
+    await tester.pumpWidget(dashboard(true));
+    final menu = find.byType(NavigationMenu);
+    await tester.tap(find.descendant(of:menu,matching:find.byType(GestureDetector)).last);
+    await tester.pumpAndSettle();
+    expect(find.text('Mapa'), findsNothing);
+    await tester.pumpWidget(dashboard(false));
+    await tester.pumpAndSettle();
+    expect(find.text('Mapa'), findsNothing);
+    await tester.tap(find.descendant(of:menu,matching:find.byType(GestureDetector)).last);
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(dashboard(true));
+    expect(find.text('Mapa'), findsOneWidget);
+  });
+
+  testWidgets('keeps both card modes after leaving Mis animales', (
+    tester,
+  ) async {
+    final cubit = _MockAnimalCubit();
+    when(() => cubit.state).thenReturn(const AnimalsLoaded([_animal]));
+    when(() => cubit.stream).thenAnswer((_) => const Stream.empty());
+    when(() => cubit.animals).thenReturn(const [_animal]);
+    Future<void> show(bool animals) async {
+      await tester.pumpWidget(
+        BlocProvider<AnimalCubit>.value(
+          value: cubit,
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(.8)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: animals ? const MyAnimalsContent() : const SizedBox(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await show(true);
+    for (final mode in [AnimalCardMode.compactList, AnimalCardMode.grid]) {
+      await tester.tap(find.byType(AnimalListControlButton).first);
+      await show(false);
+      await show(true);
+      expect(tester.widget<AnimalCard>(find.byType(AnimalCard)).mode, mode);
+    }
+  });
   for (final isHome in [true, false]) {
     testWidgets(
       'actualiza al deslizar desde el encabezado (${isHome ? 'Inicio' : 'Mis animales'})',
@@ -283,7 +399,7 @@ void main() {
     },
   );
 
-  testWidgets('reports a cancelled upload without leaving My animals', (
+  testWidgets('cancels an upload silently without leaving My animals', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(800, 1200));
@@ -294,6 +410,7 @@ void main() {
     when(() => animalCubit.stream).thenAnswer((_) => const Stream.empty());
     when(() => animalCubit.animals).thenReturn(const [_animal]);
     var cancellationReported = false;
+    Object result = SharedFileUploadCancellation.userCancelled;
 
     await tester.pumpWidget(
       BlocProvider<AnimalCubit>.value(
@@ -305,7 +422,7 @@ void main() {
                 settings: settings,
                 builder: (context) => Scaffold(
                   body: TextButton(
-                    onPressed: () => Navigator.pop(context, false),
+                    onPressed: () => Navigator.pop(context, result),
                     child: const Text('Cancelar carga'),
                   ),
                 ),
@@ -331,6 +448,13 @@ void main() {
     await tester.tap(find.text('Cancelar carga'));
     await tester.pumpAndSettle();
 
+    expect(cancellationReported, isFalse);
+    expect(find.text(sharedFileUploadErrorMessage), findsNothing);
+    result = false;
+    actionsMenu.onSelected?.call('subir_documento');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancelar carga'));
+    await tester.pumpAndSettle();
     expect(cancellationReported, isTrue);
     expect(find.byKey(const Key('my-animals-actions-menu')), findsOneWidget);
   });
@@ -348,7 +472,7 @@ void main() {
     when(() => animalCubit.state).thenReturn(const AnimalsLoaded([_animal]));
     when(() => animalCubit.stream).thenAnswer((_) => const Stream.empty());
     when(() => animalCubit.animals).thenReturn(const [_animal]);
-    when(() => authBloc.state).thenReturn(AuthInitial());
+    _authenticatedUpload(authBloc, animalCubit);
     when(() => authBloc.stream).thenAnswer((_) => const Stream.empty());
     when(() => sharedFilesCubit.state).thenReturn(SharedFilesInitial());
     when(() => sharedFilesCubit.stream).thenAnswer((_) => const Stream.empty());
@@ -485,7 +609,7 @@ void main() {
       when(() => animalCubit.state).thenReturn(const AnimalsLoaded([_animal]));
       when(() => animalCubit.stream).thenAnswer((_) => const Stream.empty());
       when(() => animalCubit.animals).thenReturn(const [_animal]);
-      when(() => authBloc.state).thenReturn(AuthInitial());
+      _authenticatedUpload(authBloc, animalCubit);
       when(() => authBloc.stream).thenAnswer((_) => const Stream.empty());
       when(() => sharedFilesCubit.state).thenReturn(SharedFilesInitial());
       when(
