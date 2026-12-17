@@ -1,4 +1,5 @@
 # Miscellaneous
+.tooling/
 *.class
 *.lock
 !pubspec.lock

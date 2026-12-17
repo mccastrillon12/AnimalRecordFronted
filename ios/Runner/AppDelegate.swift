@@ -7,7 +7,15 @@ import UserNotifications
 import QuickLook
 
 @main
-@objc class AppDelegate: FlutterAppDelegate, UIDocumentPickerDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
+  // Scene windows replace UIApplicationDelegate.window under UIScene.
+  private var presentationRootViewController: UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let scene = scenes.first { $0.activationState == .foregroundActive }
+      ?? scenes.first { $0.activationState == .foregroundInactive }
+    return scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
+      ?? scene?.windows.first?.rootViewController
+  }
   private let sharedFilesChannelName = "com.animalrecord/shared_files"
   private let fileDownloadChannelName = "com.animalrecord/file_download"
   private let sharedAppGroup = "group.com.animalRecord.animalRecord.shared"
@@ -25,8 +33,6 @@ import QuickLook
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
-
     let didFinishLaunching = super.application(
       application,
       didFinishLaunchingWithOptions: launchOptions
@@ -36,79 +42,86 @@ import QuickLook
       self?.openDownloadPreview(named: fileName)
     }
 
-    if let controller = window?.rootViewController as? FlutterViewController {
-      sharedFilesChannel = FlutterMethodChannel(
-        name: sharedFilesChannelName,
-        binaryMessenger: controller.binaryMessenger
-      )
-      sharedFilesChannel?.setMethodCallHandler { [weak self] call, result in
-        guard call.method == "getInitialSharedFiles" else {
-          result(FlutterMethodNotImplemented)
-          return
-        }
-        // Dart installs its incoming-method handler before requesting the
-        // initial files. From this point live deliveries are safe; before it,
-        // keep files persisted so a cold launch cannot lose the intent.
-        self?.flutterIsReadyForSharedFiles = true
-        result(self?.consumeAllSharedFiles() ?? [])
+    return didFinishLaunching
+  }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    configureChannels(messenger: engineBridge.applicationRegistrar.messenger())
+    // Plugins can install their notification delegate during registration.
+    downloadAlerts.install()
+  }
+
+  private func configureChannels(messenger: FlutterBinaryMessenger) {
+    sharedFilesChannel = FlutterMethodChannel(
+      name: sharedFilesChannelName,
+      binaryMessenger: messenger
+    )
+    sharedFilesChannel?.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "getInitialSharedFiles" else {
+        result(FlutterMethodNotImplemented)
+        return
       }
-
-      fileDownloadChannel = FlutterMethodChannel(
-        name: fileDownloadChannelName,
-        binaryMessenger: controller.binaryMessenger
-      )
-      fileDownloadChannel?.setMethodCallHandler { [weak self] call, result in
-        if call.method == "notifyDownloadComplete" {
-          if let arguments = call.arguments as? [String: Any],
-             let title = arguments["title"] as? String, !title.isEmpty,
-             let fileName = arguments["fileName"] as? String {
-            self?.downloadAlerts.show(
-              title: title, fileName: fileName,
-              previewName: arguments["savedFile"] as? String
-            )
-          }
-          result(nil)
-          return
-        }
-        guard call.method == "saveFile" else {
-          result(FlutterMethodNotImplemented)
-          return
-        }
-        guard let arguments = call.arguments as? [String: Any],
-              let fileName = arguments["fileName"] as? String,
-              !fileName.isEmpty,
-              let mimeType = arguments["mimeType"] as? String,
-              !mimeType.isEmpty,
-              let typedData = arguments["bytes"] as? FlutterStandardTypedData,
-              !typedData.data.isEmpty
-        else {
-          result(FlutterError(
-            code: "INVALID_DOWNLOAD",
-            message: "No hay un archivo válido para descargar.",
-            details: nil
-          ))
-          return
-        }
-
-        if mimeType.hasPrefix("image/") {
-          self?.savePhotoToLibrary(
-            named: fileName,
-            data: typedData.data,
-            result: result
-          )
-          return
-        }
-
-        self?.presentDocumentExporter(
-          named: fileName,
-          data: typedData.data,
-          keepPreview: arguments["keepPreview"] as? Bool == true,
-          result: result
-        )
-      }
+      // Dart installs its incoming-method handler before requesting the
+      // initial files. From this point live deliveries are safe; before it,
+      // keep files persisted so a cold launch cannot lose the intent.
+      self?.flutterIsReadyForSharedFiles = true
+      result(self?.consumeAllSharedFiles() ?? [])
     }
 
-    return didFinishLaunching
+    fileDownloadChannel = FlutterMethodChannel(
+      name: fileDownloadChannelName,
+      binaryMessenger: messenger
+    )
+    fileDownloadChannel?.setMethodCallHandler { [weak self] call, result in
+      if call.method == "notifyDownloadComplete" {
+        if let arguments = call.arguments as? [String: Any],
+           let title = arguments["title"] as? String, !title.isEmpty,
+           let fileName = arguments["fileName"] as? String {
+          self?.downloadAlerts.show(
+            title: title, fileName: fileName,
+            previewName: arguments["savedFile"] as? String
+          )
+        }
+        result(nil)
+        return
+      }
+      guard call.method == "saveFile" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let arguments = call.arguments as? [String: Any],
+            let fileName = arguments["fileName"] as? String,
+            !fileName.isEmpty,
+            let mimeType = arguments["mimeType"] as? String,
+            !mimeType.isEmpty,
+            let typedData = arguments["bytes"] as? FlutterStandardTypedData,
+            !typedData.data.isEmpty
+      else {
+        result(FlutterError(
+          code: "INVALID_DOWNLOAD",
+          message: "No hay un archivo válido para descargar.",
+          details: nil
+        ))
+        return
+      }
+
+      if mimeType.hasPrefix("image/") {
+        self?.savePhotoToLibrary(
+          named: fileName,
+          data: typedData.data,
+          result: result
+        )
+        return
+      }
+
+      self?.presentDocumentExporter(
+        named: fileName,
+        data: typedData.data,
+        keepPreview: arguments["keepPreview"] as? Bool == true,
+        result: result
+      )
+    }
   }
 
   private func savePhotoToLibrary(
@@ -195,7 +208,7 @@ import QuickLook
       )
       try data.write(to: sourceURL, options: .atomic)
 
-      guard let presenter = topViewController(from: window?.rootViewController) else {
+      guard let presenter = topViewController(from: presentationRootViewController) else {
         try? FileManager.default.removeItem(at: sourceURL)
         result(FlutterError(
           code: "DOWNLOAD_UNAVAILABLE",
@@ -256,7 +269,7 @@ import QuickLook
   private func openDownloadPreview(named fileName: String) {
     guard (fileName as NSString).lastPathComponent == fileName,
           fileName.lowercased().hasSuffix(".xlsx"),
-          let presenter = topViewController(from: window?.rootViewController) else { return }
+          let presenter = topViewController(from: presentationRootViewController) else { return }
     let file = downloadPreviewDirectory.appendingPathComponent(fileName)
     guard FileManager.default.fileExists(atPath: file.path) else {
       let alert = UIAlertController(title: "Archivo guardado en Archivos",
@@ -307,6 +320,14 @@ import QuickLook
       open url: URL,
       options: [UIApplication.OpenURLOptionsKey : Any] = [:]
   ) -> Bool {
+      if handleIncomingURL(url, sourceApplication: options[.sourceApplication] as? String) {
+          return true
+      }
+      return super.application(app, open: url, options: options)
+  }
+
+  // Shared by legacy app callbacks and scene callbacks, including cold launch.
+  func handleIncomingURL(_ url: URL, sourceApplication: String?) -> Bool {
       if url.scheme == "animalrecord-share" {
           deliverSharedFiles()
           return true
@@ -314,10 +335,10 @@ import QuickLook
       if url.isFileURL {
           return receiveDocument(at: url)
       }
-      return MSALPublicClientApplication.handleMSALResponse(url, sourceApplication: options[UIApplication.OpenURLOptionsKey.sourceApplication] as? String) || super.application(app, open: url, options: options)
+      return MSALPublicClientApplication.handleMSALResponse(url, sourceApplication: sourceApplication)
   }
 
-  private func deliverSharedFiles() {
+  func deliverSharedFiles() {
       guard flutterIsReadyForSharedFiles,
             let sharedFilesChannel
       else { return }
