@@ -15,10 +15,11 @@ class AnimalStatusTag extends StatelessWidget {
     required this.background,
     this.showShadow = true,
   });
-  factory AnimalStatusTag.pending() => const AnimalStatusTag(
+  factory AnimalStatusTag.pending({bool showShadow = true}) => AnimalStatusTag(
     label: 'Pendiente',
+    showShadow: showShadow,
     color: AppColors.greyTextos,
-    background: Color(0xFFE8E9EC),
+    background: const Color(0xFFE8E9EC),
   );
   factory AnimalStatusTag.transferred({bool showShadow = true}) =>
       AnimalStatusTag(

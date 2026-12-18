@@ -205,6 +205,7 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
           } catch (_) {}
         }
 
+        final isPending = currentAnimal.transferStatus == 'PENDING';
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: const SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,
@@ -278,6 +279,7 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
 
                                 // Activity and transfer status stay independent.
                                 if (!currentAnimal.isActive ||
+                                    isPending ||
                                     currentAnimal.transferStatus ==
                                         'TRANSFERRED')
                                   Padding(
@@ -291,6 +293,10 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
                                       children: [
                                         if (!currentAnimal.isActive)
                                           AnimalStatusTag.inactive(
+                                            showShadow: false,
+                                          ),
+                                        if (isPending)
+                                          AnimalStatusTag.pending(
                                             showShadow: false,
                                           ),
                                         if (currentAnimal.transferStatus ==

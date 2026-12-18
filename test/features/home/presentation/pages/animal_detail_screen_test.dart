@@ -40,6 +40,35 @@ class _MockGenealogyRepository extends Mock
 }
 
 void main() {
+  testWidgets('pending header follows updates from the animal list', (
+    tester,
+  ) async {
+    final cubit = _MockAnimalCubit();
+    final changes = StreamController<AnimalState>.broadcast();
+    addTearDown(changes.close);
+    when(() => cubit.state).thenReturn(AnimalInitial());
+    when(() => cubit.stream).thenAnswer((_) => changes.stream);
+    await tester.pumpWidget(
+      BlocProvider<AnimalCubit>.value(
+        value: cubit,
+        child: const MaterialApp(
+          home: AnimalDetailScreen(
+            animal: AnimalModel(
+              id: 'animal-1',
+              name: 'Umi',
+              code: 'AR-F025',
+              family: 'Felino',
+              transferStatus: 'PENDING',
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Pendiente'), findsOneWidget);
+    changes.add(const AnimalsLoaded([_animalEntity]));
+    await tester.pumpAndSettle();
+    expect(find.text('Pendiente'), findsNothing);
+  });
   testWidgets('opens genealogy from the last option in the animal profile', (
     tester,
   ) async {
