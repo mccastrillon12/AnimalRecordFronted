@@ -18,6 +18,8 @@ import 'package:animal_record/features/home/presentation/models/animal_model.dar
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_weight_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:animal_record/core/widgets/feedback/side_tooltip.dart';
 import 'package:flutter/services.dart';
 
 /// Weight tracking and record management.
@@ -226,6 +228,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
   }
 
   void _openForm([AnimalWeightRecord? record]) {
+    if (record != null && !record.canModify) return;
     _editing = record;
     _unit = 'KG';
     _date = record?.date ?? _bogotaToday();
@@ -293,6 +296,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
   }
 
   Future<void> _remove(AnimalWeightRecord record) async {
+    if (!record.canModify) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -627,14 +631,36 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                   '${_displayWeight(record.weightKg)} ${_preferences.unitLabel}',
                   style: AppTypography.body5,
                 ),
-              if (_showAll && widget.animal.canWrite)
+              if (_showAll && (widget.animal.canWrite || !record.canModify))
                 Padding(
                   padding: const EdgeInsets.only(left: 22),
-                  child: RecordActionsMenu(
-                    key: ValueKey(record.id),
-                    onEdit: () => _openForm(record),
-                    onDelete: () => _remove(record),
-                  ),
+                  child: record.canModify
+                      ? RecordActionsMenu(
+                          key: ValueKey(record.id),
+                          onEdit: () => _openForm(record),
+                          onDelete: () => _remove(record),
+                        )
+                      : SideTooltip(
+                          key: ValueKey(record.id),
+                          anchorOnRight: true,
+                          message: switch (record.origin) {
+                            WeightRecordOrigin.clinicalHistory =>
+                              'Peso registrado desde Historia clínica.',
+                            WeightRecordOrigin.deworming =>
+                              'Peso registrado desde Desparasitación.',
+                            _ => 'Origen del registro de peso no disponible.',
+                          },
+                          child: SizedBox.square(
+                            dimension: 28,
+                            child: Center(
+                              child: SvgPicture.asset(
+                                'assets/icons/weight.svg',
+                                width: 20,
+                                height: 20,
+                              ),
+                            ),
+                          ),
+                        ),
                 ),
             ],
           ),
