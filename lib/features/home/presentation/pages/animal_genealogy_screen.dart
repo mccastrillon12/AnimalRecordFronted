@@ -1,3 +1,4 @@
+import '../../domain/services/genealogy_tree_labels.dart';
 import 'package:animal_record/features/home/presentation/utils/genealogy_species_feedback.dart';
 import 'dart:ui' show ClipOp, PathOperation;
 import 'dart:async' show Timer, unawaited;
@@ -141,6 +142,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
   String? _focusedFamilyLayout;
   String? _newSlotAnchor;
   _Branch? _newSlotBranch;
+  final _manualSexes =
+      <String, ({DateTime expiresAt, Future<String?> value})>{};
+  final _manualPreviews =
+      <String, ({DateTime expiresAt, Future<GenealogyRelative> value})>{};
   final _photos = <String, ({DateTime expiresAt, Future<String?> value})>{};
   final _registeredPreviews =
       <String, ({DateTime expiresAt, Future<_RegisteredPreview> value})>{};
@@ -366,6 +371,8 @@ class _AnimalTreeState extends State<_AnimalTree> {
   }
 
   void _refresh() => setState(() {
+    _manualSexes.clear();
+    _manualPreviews.clear();
     _photos.clear();
     _registeredPreviews.clear();
     _ownedParents = const {};
@@ -1948,9 +1955,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  String _birthDate(DateTime date) =>
-      MaterialLocalizations.of(context).formatShortDate(date);
-
   Future<void> _showManualDetails(
     GenealogyRelative relative, {
     String? connectedAnimalId,
@@ -2404,6 +2408,36 @@ class _AnimalTreeState extends State<_AnimalTree> {
     }
   }
 
+  Future<GenealogyRelative> _manualPreview(
+    GenealogyRelative item,
+    String? source,
+  ) => _signedPicture(
+    _manualPreviews,
+    '${item.familyBranchId}/${item.id}/$source',
+    () async {
+      final details = await widget.repository.manualDetails(
+        _animal.id,
+        item.id,
+        familyBranchId: item.familyBranchId,
+        connectedAnimalId: source,
+        via: _connectedPhotoPaths[source] ?? const [],
+      );
+      return details.relative;
+    },
+  );
+
+  Future<String?> _manualSex(GenealogyRelative item, String? origin) async {
+    for (final source in {if (origin != _animal.id) origin, null}) {
+      try {
+        final relative = await _manualPreview(item, source);
+        if (relative.sex != null) return relative.sex;
+      } catch (_) {
+        // A shared branch may grant access directly from the current tree.
+      }
+    }
+    return null;
+  }
+
   Future<String?> _photo(
     GenealogyRelative item,
     String? animalId,
@@ -2417,14 +2451,8 @@ class _AnimalTreeState extends State<_AnimalTree> {
       final origin = connectedAnimalId ?? item.treeAnimalId;
       for (final source in {if (origin != _animal.id) origin, null}) {
         try {
-          final details = await widget.repository.manualDetails(
-            _animal.id,
-            item.id,
-            familyBranchId: item.familyBranchId,
-            connectedAnimalId: source,
-            via: _connectedPhotoPaths[source] ?? const [],
-          );
-          if (details.relative.profilePictureUrl case final url?) return url;
+          final relative = await _manualPreview(item, source);
+          if (relative.profilePictureUrl case final url?) return url;
         } catch (_) {
           // The branch can also grant access directly from the active tree.
         }
@@ -2754,6 +2782,13 @@ class _AnimalTreeState extends State<_AnimalTree> {
         for (final branch in family.branches) branch.id: branch,
       for (final branch in _savedBranches) branch.id: branch,
     };
+    final roles = genealogyTreeLabels(
+      _animal.id,
+      tree,
+      relatedFamilies,
+      branchesById.values,
+      childParents,
+    );
     final pendingJointChildren = {
       for (final branch in branchesById.values)
         if (branch.pendingParentProcess case final process?
@@ -2943,25 +2978,31 @@ class _AnimalTreeState extends State<_AnimalTree> {
     }) {
       final isPlaceholder = !isRoot && item == null;
       final diameter = isRoot && !shared ? 68.0 : 60.0;
-      String? captionFor(_RegisteredPreview? preview) {
-        final profile = preview?.animal;
-        final date = profile?.unknownBirthDate == true
-            ? null
-            : DateTime.tryParse(profile?.birthdate ?? '') ??
-                  preview?.birthDate ??
-                  item?.birthDate;
-        if (item?.pending == true) {
-          return date == null
-              ? 'Confirmación pendiente'
-              : '(${_birthDate(date)})\nConfirmación pendiente';
-        }
-        if (date != null) return '(${_birthDate(date)})';
-        return null;
+      final memberId = isRoot
+          ? _animal.id
+          : item == null
+          ? null
+          : genealogyMemberId(item);
+      final principal = memberId == _animal.id;
+      final role = roles[memberId]?.join(' · ') ?? 'Familiar';
+      String sexFor(_RegisteredPreview? preview, String? manualSex) {
+        final sex =
+            (principal
+                    ? _animal.sex
+                    : preview?.sex ??
+                          preview?.animal?.sex ??
+                          item?.sex ??
+                          manualSex)
+                ?.toLowerCase();
+        return switch (sex) {
+          'male' || 'macho' => 'Macho',
+          'female' || 'hembra' => 'Hembra',
+          _ => 'Sexo sin registrar',
+        };
       }
 
-      final caption = captionFor(null);
       final loadProfile =
-          item != null && !item.isManual && !_animal.isHistorical && !connected;
+          item != null && !item.isManual && !_animal.isHistorical;
       final action = branchPartnerAction != null
           ? () => _openRelative(label, branchPartnerAction)
           : item == null || (projectedParent && !item.isManual)
@@ -2983,19 +3024,15 @@ class _AnimalTreeState extends State<_AnimalTree> {
               relationship == GenealogyRelationship.partner &&
                   _newSlotBranch == _Branch.partner);
       circleClearances.add(clearance.inflate(1));
-      final extraCaptionLine =
-          caption?.contains('\n') == true ||
-          (item?.pending == true && loadProfile);
-      if (item != null) {
+      final roleLines = principal ? 0 : (role.length / 18).ceil().clamp(1, 12);
+      final labelHeight =
+          14.0 +
+          (roleLines + 1 + (!principal && item?.pending == true ? 1 : 0)) * 12;
+      if (!isPlaceholder) {
         labelClearances.add(
           Rect.fromLTRB(
             position.dx - labelHalfWidth,
-            clearance.top -
-                (extraCaptionLine
-                    ? 43
-                    : caption == null && !loadProfile
-                    ? 20
-                    : 32),
+            clearance.top - labelHeight - 3,
             position.dx + labelHalfWidth,
             clearance.top + 1,
           ),
@@ -3109,36 +3146,64 @@ class _AnimalTreeState extends State<_AnimalTree> {
           ),
         );
       }
-      if (item != null) {
-        locations[item.id] = (item, position);
-        Widget labelFor(_RegisteredPreview? preview) {
-          final name = preview?.animal?.name ?? item.name;
-          final text = captionFor(preview);
-          return Text(
-            text == null ? name : '$name\n$text',
-            textAlign: TextAlign.center,
-            maxLines: extraCaptionLine ? 3 : 2,
-            overflow: TextOverflow.ellipsis,
-            style: AppTypography.body6.copyWith(
-              fontSize: 9,
-              height: 1.25,
-              color: AppColors.textSecondary,
-            ),
+      if (!isPlaceholder) {
+        if (item != null) locations[item.id] = (item, position);
+        Widget labelFor(_RegisteredPreview? preview, [String? manualSex]) {
+          final name = principal ? _name : preview?.animal?.name ?? item!.name;
+          final lines = [
+            name,
+            if (principal)
+              sexFor(preview, manualSex)
+            else
+              '$role\n${sexFor(preview, manualSex)}',
+            if (!principal && item?.pending == true) 'Confirmación pendiente',
+          ];
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (index, line) in lines.indexed)
+                Text(
+                  line,
+                  textAlign: TextAlign.center,
+                  maxLines: index == 1 ? roleLines + 1 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.body6.copyWith(
+                    fontSize: 9,
+                    height: 1.25,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+            ],
           );
         }
 
         nodes.add(
           Positioned(
-            top: position.dy - diameter / 2 - (extraCaptionLine ? 44 : 33),
+            top: position.dy - diameter / 2 - (labelHeight + 3),
             left: position.dx - labelHalfWidth,
             width: 98,
-            height: extraCaptionLine ? 41 : 30,
+            height: labelHeight,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: loadProfile
                   ? FutureBuilder<_RegisteredPreview>(
-                      future: _registeredPreview(item),
+                      future: _registeredPreview(item, connected: connected),
                       builder: (_, snapshot) => labelFor(snapshot.data),
+                    )
+                  : item != null &&
+                        item.isManual &&
+                        item.sex == null &&
+                        !_animal.isHistorical
+                  ? FutureBuilder<String?>(
+                      future: _signedPicture(
+                        _manualSexes,
+                        '${item.familyBranchId}/${item.id}/${anchor?.relativeAnimalId}',
+                        () => _manualSex(
+                          item,
+                          anchor?.relativeAnimalId ?? item.treeAnimalId,
+                        ),
+                      ),
+                      builder: (_, snapshot) => labelFor(null, snapshot.data),
                     )
                   : labelFor(null),
             ),

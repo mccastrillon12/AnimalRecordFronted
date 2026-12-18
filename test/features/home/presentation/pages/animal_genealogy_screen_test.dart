@@ -1959,15 +1959,12 @@ void main() {
       ),
     );
     await openTree(tester, repository);
-    final child = find.bySemanticsLabel('Cría');
+    final child = find.bySemanticsLabel('Cría').first;
     verify(
       () => repository.manualDetails('root', 'child', familyBranchId: 'shared'),
     ).called(1);
     final locale = MaterialLocalizations.of(tester.element(child));
-    expect(
-      find.text('Cría\n(${locale.formatShortDate(birth)})'),
-      findsOneWidget,
-    );
+    expect(find.text(locale.formatShortDate(birth)), findsNothing);
     await tester.tap(child);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ver detalles'));
@@ -2042,7 +2039,7 @@ void main() {
       ),
     );
     expect(find.text('Thor - AR-F001', findRichText: true), findsOneWidget);
-    expect(find.text('Thor'), findsNothing);
+    expect(find.text('Thor'), findsOneWidget);
     expect(find.textContaining('Oct 10, 2017'), findsNothing);
     expect(configuredTooltip('Agregar parentesco de Thor'), findsOneWidget);
     final message = find.text(
@@ -2337,7 +2334,15 @@ void main() {
         expect(find.text('Mango'), findsOneWidget);
         if (!direct) {
           expect(
-            find.text('$parentName\nConfirmación pendiente'),
+            find.descendant(
+              of: find
+                  .ancestor(
+                    of: find.text('$parentName'),
+                    matching: find.byType(Column),
+                  )
+                  .first,
+              matching: find.text('Confirmación pendiente'),
+            ),
             findsOneWidget,
           );
           final receiver = Dio(
@@ -2378,7 +2383,18 @@ void main() {
         await tester.pumpAndSettle();
         await refresh;
         expect(find.text(parentName), findsOneWidget);
-        expect(find.text('$parentName\nConfirmación pendiente'), findsNothing);
+        expect(
+          find.descendant(
+            of: find
+                .ancestor(
+                  of: find.text('$parentName'),
+                  matching: find.byType(Column),
+                )
+                .first,
+            matching: find.text('Confirmación pendiente'),
+          ),
+          findsNothing,
+        );
         expect(find.text('Pareja 1'), findsNothing);
         expect(readLinks, contains(ownsChild ? childLinks : parentLinks));
         if (!ownsChild) expect(readLinks, isNot(contains(childLinks)));
@@ -3484,7 +3500,15 @@ void main() {
       );
       await tester.tap(find.text('Enviar solicitud'));
       await tester.pumpAndSettle();
-      expect(find.text('Berlín\nConfirmación pendiente'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find
+              .ancestor(of: find.text('Berlín'), matching: find.byType(Column))
+              .first,
+          matching: find.text('Confirmación pendiente'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(configuredTooltip('Confirmación pendiente'));
       await tester.pumpAndSettle();
       final sheetText = find.descendant(
@@ -3715,7 +3739,18 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Silvestre'), findsOneWidget);
-        expect(find.text('Athena\nConfirmación pendiente'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find
+                .ancestor(
+                  of: find.text('Athena'),
+                  matching: find.byType(Column),
+                )
+                .first,
+            matching: find.text('Confirmación pendiente'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Prog. 2'), findsNothing);
         verify(
           () => repository.requestBranchPartner(
@@ -4073,9 +4108,9 @@ void main() {
       expect(detailReads, 2);
       expect(relatives.single['id'], 'relative');
       final date = MaterialLocalizations.of(
-        tester.element(find.bySemanticsLabel('Madera mayor')),
+        tester.element(find.bySemanticsLabel('Madera mayor').first),
       ).formatShortDate(updatedBirth);
-      expect(find.text('Madera mayor\n($date)'), findsOneWidget);
+      expect(find.textContaining(date), findsNothing);
     },
   );
 
@@ -4153,7 +4188,7 @@ void main() {
             widget is AnimalPicture && widget.animal.id == 'owned-animal',
       );
       expect(tester.widget<AnimalPicture>(picture).animal.imageUrl, photo);
-      expect(find.text('Luna\n(Aug 4, 2020)'), findsOneWidget);
+      expect(find.textContaining('Aug 4, 2020'), findsNothing);
       await tester.tap(
         find.byWidgetPredicate(
           (widget) => widget is Semantics && widget.properties.label == 'Luna',
@@ -4256,8 +4291,8 @@ void main() {
       final date = MaterialLocalizations.of(
         tester.element(circle('Thor')),
       ).formatShortDate(DateTime(2017, 10, 10));
-      expect(find.text('Madera\n($date)'), findsOneWidget);
-      expect(find.text('Berlín\n($date)'), findsOneWidget);
+      expect(find.textContaining(date), findsNothing);
+      expect(find.textContaining('Progenitor\n'), findsNWidgets(2));
       expect(father.dy, mother.dy);
       expect(father.dy, lessThan(root.dy));
       expect((father.dx + mother.dx) / 2, root.dx);
@@ -4265,7 +4300,7 @@ void main() {
       expect(partner.dx, greaterThan(root.dx));
       expect(child.dy, greaterThan(root.dy));
       expect(child.dx, (root.dx + partner.dx) / 2);
-      expect(find.text('Madera\n(Oct 10, 2017)'), findsOneWidget);
+      expect(find.textContaining('Oct 10, 2017'), findsNothing);
 
       await tester.tap(circle('Madera'));
       await tester.pumpAndSettle();
@@ -7177,7 +7212,15 @@ void main() {
         ],
       );
       await openTree(tester, repository);
-      expect(find.text('Mango\nConfirmación pendiente'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find
+              .ancestor(of: find.text('Mango'), matching: find.byType(Column))
+              .first,
+          matching: find.text('Confirmación pendiente'),
+        ),
+        findsOneWidget,
+      );
       final drawing = tester.widget<CustomPaint>(
         find.byWidgetPredicate(
           (widget) =>
