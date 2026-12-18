@@ -296,6 +296,7 @@ class ManualGenealogyRelative {
   final String? anchorId;
   final GenealogySex? sex;
   final DateTime? birthDate;
+  final (int, int)? approximateAge;
   final DateTime? deathDate;
   final bool isAlive;
   final String? familyPartnerId;
@@ -306,6 +307,7 @@ class ManualGenealogyRelative {
     this.anchorId,
     required this.sex,
     this.birthDate,
+    this.approximateAge,
     this.deathDate,
     required this.isAlive,
     this.familyPartnerId,

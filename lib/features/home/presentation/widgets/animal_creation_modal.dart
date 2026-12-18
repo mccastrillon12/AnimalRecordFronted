@@ -365,20 +365,10 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
     );
   }
 
-  static const _approxAgeRanges = <String, (int, int)>{
-    '0-6 meses': (0, 6),
-    '7-11 meses': (7, 11),
-    '1-3 años': (12, 36),
-    '4-6 años': (48, 72),
-    '7-10 años': (84, 120),
-    '11-15 años': (132, 180),
-    '16-20 años': (192, 240),
-    '21-25 años': (252, 300),
-    '+25 años': (300, 1200),
-  };
-
-  int? _getApproxMin() => _approxAgeRanges[_selectedApproximateAge]?.$1;
-  int? _getApproxMax() => _approxAgeRanges[_selectedApproximateAge]?.$2;
+  int? _getApproxMin() =>
+      AnimalModel.approximateAgeRanges[_selectedApproximateAge]?.$1;
+  int? _getApproxMax() =>
+      AnimalModel.approximateAgeRanges[_selectedApproximateAge]?.$2;
 
   Future<void> _saveAnimal({bool addAnother = false}) async {
     final params = await _buildParams();
@@ -1131,17 +1121,8 @@ class _AnimalInfoStep extends StatelessWidget {
                             hint: 'Seleccionar',
                             value: selectedApproximateAge,
                             isInline: true,
-                            items: const [
-                              '0-6 meses',
-                              '7-11 meses',
-                              '1-3 años',
-                              '4-6 años',
-                              '7-10 años',
-                              '11-15 años',
-                              '16-20 años',
-                              '21-25 años',
-                              '+25 años',
-                            ],
+                            items: AnimalModel.approximateAgeRanges.keys
+                                .toList(),
                             itemAsString: (v) => v,
                             onChanged: onApproximateAgeChanged,
                             preserveOrder: true,

@@ -8,12 +8,14 @@ import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
+import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/core/widgets/buttons/custom_checkbox.dart';
 import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
+import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
@@ -107,6 +109,8 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   Timer? _debounce;
   int _searchVersion = 0;
   DateTime? _birthDate;
+  bool _unknownExactDate = false;
+  (int, int)? _approximateAge;
   DateTime? _deathDate;
   bool _isAlive = true;
   bool _saving = false;
@@ -134,6 +138,10 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     if (_original case final relative?) {
       _input.text = relative.name;
       _birthDate = relative.birthDate;
+      if (_birthDate == null) {
+        _approximateAge = _storedAge(relative);
+        _unknownExactDate = _approximateAge != null;
+      }
       _deathDate = relative.deathDate;
       _isAlive = relative.isAlive ?? true;
       _sex = _manualSex(relative.sex);
@@ -346,16 +354,29 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           _candidateBlockReason(candidate) == null &&
           !_loadingCandidateDetails;
     }
-    final birth = _birthDate;
     final validDates = _birthDateError == null && _deathDateError == null;
+    final validAge = _unknownExactDate
+        ? _approximateAge != null
+        : _birthDate != null;
     if (_original case final relative?) {
       return !relative.readOnly &&
           relative.treeAnimalId != null &&
           _input.text.trim().isNotEmpty &&
           validDates &&
+          (validAge ||
+              (!_unknownExactDate &&
+                  relative.birthDate == null &&
+                  _storedAge(relative) == null)) &&
           (_photoPath != null || _manualChanges(relative).isNotEmpty);
     }
-    return _input.text.trim().isNotEmpty && birth != null && validDates;
+    return _input.text.trim().isNotEmpty && validAge && validDates;
+  }
+
+  (int, int)? _storedAge(GenealogyRelative relative) {
+    final min = relative.approximateAgeMinMonths;
+    final max = relative.approximateAgeMaxMonths;
+    if (min == null && max == null) return null;
+    return (min ?? max!, max ?? min!);
   }
 
   Map<String, Object?> _manualChanges(GenealogyRelative original) {
@@ -366,7 +387,16 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     final death = civilDate(_deathDate);
     return {
       if (name != original.name.trim()) 'name': name,
-      if (birth != civilDate(original.birthDate)) 'birthDate': birth,
+      if (_unknownExactDate) ...{
+        if (_approximateAge case (final min, final max)
+            when original.birthDate != null ||
+                _approximateAge != _storedAge(original)) ...{
+          'unknownBirthDate': true,
+          'approximateAgeMinMonths': min,
+          'approximateAgeMaxMonths': max,
+        },
+      } else if (birth != null && birth != civilDate(original.birthDate))
+        'birthDate': birth,
       if (_sex != _manualSex(original.sex)) 'sex': _sex?.name.toUpperCase(),
       if (_isAlive != (original.isAlive ?? true)) 'isAlive': _isAlive,
       if (!_isAlive && death != civilDate(original.deathDate))
@@ -581,6 +611,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             anchorId: widget.anchorId,
             sex: _sex,
             birthDate: _birthDate,
+            approximateAge: _approximateAge,
             deathDate: _isAlive ? null : _deathDate,
             isAlive: _isAlive,
             familyPartnerId: widget.familyPartnerId,
@@ -887,6 +918,21 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         : (selected ? _selectedDetails : null);
     final death = details?.deathDate;
     final birth = details?.birthDate;
+    final ageMin =
+        details?.approximateAgeMinMonths ?? candidate.approximateAgeMinMonths;
+    final ageMax =
+        details?.approximateAgeMaxMonths ?? candidate.approximateAgeMaxMonths;
+    final estimatedAge = (details ?? candidate).unknownBirthDate
+        ? switch ((ageMin, ageMax)) {
+            (final int min, final int max) => AnimalModel.approximateAgeLabel(
+              min,
+              max,
+            ).replaceAll('-', '–'),
+            (final int min, null) => 'Desde $min meses',
+            (null, final int max) => 'Hasta $max meses',
+            (null, null) => null,
+          }
+        : null;
     final ageAtDeath = death != null && birth != null
         ? StringFormatters.ageInYears(birth, death)
         : null;
@@ -932,6 +978,8 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           children: [
             Text(candidate.code, style: candidateStyle),
             if (email != null) Text(email, style: tutorStyle),
+            if (estimatedAge != null)
+              Text('Edad aproximada · $estimatedAge', style: tutorStyle),
             if (details?.isAlive == false ||
                 (death != null && details?.isAlive != true)) ...[
               Text('Fallecido', style: tutorStyle),
@@ -1128,14 +1176,55 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         label: 'Fecha de nacimiento',
         value: _birthDate,
         showAge: true,
-        enabled: editable,
-        valueStyle: AppTypography.inputValue(enabled: editable),
+        enabled: editable && !_unknownExactDate,
+        valueStyle: AppTypography.inputValue(
+          enabled: editable && !_unknownExactDate,
+        ),
         onChanged: (date) => setState(() {
           _birthDate = date;
           _intentId = _uuid.v4();
         }),
       ),
       if (_birthDateError case final message?) _dateError(message),
+      if (editable || _unknownExactDate) ...[
+        const SizedBox(height: AppSpacing.m),
+        LabeledToggle(
+          label: 'No sé la fecha exacta',
+          value: _unknownExactDate,
+          onChanged: !editable
+              ? null
+              : (value) => setState(() {
+                  _unknownExactDate = value;
+                  if (value) {
+                    _birthDate = null;
+                  } else {
+                    _approximateAge = null;
+                  }
+                  _intentId = _uuid.v4();
+                }),
+        ),
+        if (_unknownExactDate) ...[
+          const SizedBox(height: AppSpacing.m),
+          AppDropdown<(int, int)>(
+            label: 'Edad aproximada',
+            hint: 'Seleccionar',
+            value: _approximateAge,
+            enabled: editable,
+            isInline: true,
+            items: {
+              ...AnimalModel.approximateAgeRanges.values,
+              if (_approximateAge case final age?) age,
+            }.toList(),
+            itemAsString: (age) =>
+                AnimalModel.approximateAgeLabel(age.$1, age.$2),
+            onChanged: (age) => setState(() {
+              _approximateAge = age;
+              _intentId = _uuid.v4();
+            }),
+            preserveOrder: true,
+          ),
+        ],
+      ],
       const SizedBox(height: AppSpacing.m),
       Text('Sexo', style: AppTypography.body6),
       const SizedBox(height: AppSpacing.xs),

@@ -10,6 +10,7 @@ import 'package:animal_record/core/services/media_file_service.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
+import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
 import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
@@ -2728,6 +2729,7 @@ void main() {
         name: 'Nube',
         relationship: GenealogyRelationship.child,
         sex: GenealogySex.male,
+        approximateAge: (0, 6),
         isAlive: true,
       );
       final singleParentChildId = await repository.createManual(
@@ -2767,6 +2769,9 @@ void main() {
           'name': 'Nube',
           'relationship': 'CHILD',
           'sex': 'MALE',
+          'unknownBirthDate': true,
+          'approximateAgeMinMonths': 0,
+          'approximateAgeMaxMonths': 6,
           'isAlive': true,
         },
         {
@@ -3029,7 +3034,8 @@ void main() {
       await tester.enterText(find.byType(EditableText), 'F');
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Edad aproximada'), findsNothing);
+      expect(find.text('Edad aproximada · 0–6 meses'), findsOneWidget);
+      expect(find.text('Edad aproximada · Desde 6 meses'), findsOneWidget);
       expect(find.textContaining('Fecha de nacimiento'), findsNothing);
       await tester.tap(find.text('Luna'));
       await tester.pumpAndSettle();
@@ -4713,7 +4719,8 @@ void main() {
       final rootActions = configuredTooltip('Agregar parentesco de Thor');
       await tester.tap(rootActions);
       await tester.pumpAndSettle();
-      expect(find.byType(ListTile), findsNWidgets(3));
+      expect(find.byType(ListTile), findsNWidgets(4));
+      expect(find.widgetWithText(ListTile, 'Hermano'), findsOneWidget);
       expect(
         tester
             .widget<ListTile>(find.widgetWithText(ListTile, 'Progenitores'))
@@ -5070,6 +5077,143 @@ void main() {
       },
     );
   }
+
+  for (final searchById in [false, true]) {
+    testWidgets('opens the independent sibling form (search: $searchById)', (
+      tester,
+    ) async {
+      final repository = _Repository();
+      when(() => repository.tree('root')).thenAnswer((_) async => []);
+      await openTree(tester, repository);
+
+      await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hermano'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text(searchById ? 'Buscar ID' : 'Agregar detalles'),
+      );
+      await tester.pumpAndSettle();
+
+      final form = tester.widget<GenealogyRelativeForm>(
+        find.byType(GenealogyRelativeForm),
+      );
+      expect(form.relationship, GenealogyRelationship.sibling);
+      expect(form.searchById, searchById);
+      expect(form.linkUnavailable, isFalse);
+      expect(form.anchorId, isNull);
+      expect(form.parents, isEmpty);
+    });
+  }
+
+  for (final startsWithRange in [false, true]) {
+    testWidgets(
+      'edits the birth date mode (starts with range: $startsWithRange)',
+      (tester) async {
+        final repository = _Repository();
+        Map<String, Object?>? changes;
+        when(
+          () => repository.updateManual('root', 'sibling', any()),
+        ).thenAnswer((call) async {
+          changes = call.positionalArguments[2] as Map<String, Object?>;
+        });
+        final date = DateTime(2024, 5, 12);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GenealogyRelativeForm(
+              animal: _animal,
+              repository: repository,
+              relationship: GenealogyRelationship.sibling,
+              title: 'Hermano',
+              searchById: false,
+              editing: GenealogyRelative(
+                id: 'sibling',
+                treeAnimalId: 'root',
+                name: 'Pelos',
+                relationship: GenealogyRelationship.sibling,
+                isManual: true,
+                birthDate: startsWithRange ? null : date,
+                approximateAgeMinMonths: startsWithRange ? 5 : null,
+                approximateAgeMaxMonths: startsWithRange ? 5 : null,
+              ),
+            ),
+          ),
+        );
+        final toggle = find.text('No sé la fecha exacta');
+        final ranges = find.byType(AppDropdown<(int, int)>);
+        if (startsWithRange) {
+          expect(tester.widget<AppDropdown<(int, int)>>(ranges).value, (5, 5));
+        }
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        if (startsWithRange) {
+          expect(ranges, findsNothing);
+          tester
+              .widget<CustomDateField>(find.byType(CustomDateField).first)
+              .onChanged!(date);
+        } else {
+          final dropdown = tester.widget<AppDropdown<(int, int)>>(ranges);
+          expect(dropdown.value, isNull);
+          expect(
+            dropdown.items,
+            AnimalModel.approximateAgeRanges.values.toList(),
+          );
+          dropdown.onChanged!((0, 6));
+        }
+        await tester.pumpAndSettle();
+        final save = find.text('Guardar cambios');
+        await tester.ensureVisible(save);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(
+          changes,
+          startsWithRange
+              ? {'birthDate': '2024-05-12'}
+              : {
+                  'unknownBirthDate': true,
+                  'approximateAgeMinMonths': 0,
+                  'approximateAgeMaxMonths': 6,
+                },
+        );
+      },
+    );
+  }
+
+  testWidgets('places independent siblings left of Thor and his partner', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    when(() => repository.tree('root')).thenAnswer(
+      (_) async => [
+        for (final (name, relationship) in [
+          ('Progenitor', GenealogyRelationship.father),
+          ('Luna', GenealogyRelationship.partner),
+          ('Pelos', GenealogyRelationship.sibling),
+          ('Milu', GenealogyRelationship.sibling),
+        ])
+          GenealogyRelative(
+            id: name,
+            name: name,
+            relationship: relationship,
+            isManual: true,
+          ),
+      ],
+    );
+    await openTree(tester, repository);
+
+    Offset position(String name) => tester.getCenter(
+      find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.label == name,
+      ),
+    );
+    final root = position('Thor');
+    expect(position('Pelos').dy, root.dy);
+    expect(position('Milu').dy, root.dy);
+    expect(position('Milu').dx, lessThan(position('Pelos').dx));
+    expect(position('Pelos').dx, lessThan(root.dx));
+    expect(position('Luna').dx, greaterThan(root.dx));
+  });
 
   testWidgets(
     'server branch IDs preserve siblings when one blue partner is filled',

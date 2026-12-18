@@ -238,7 +238,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     name: item['name'] as String,
     relationship: GenealogyRelationship.parse(item['relationship']),
     anchorId: item['anchorId'] == animalId ? null : item['anchorId'] as String?,
-    birthDate: StringFormatters.parseCivilDate(item['birthDate'] as String?),
+    birthDate: _manualBirthDate(item),
     deathDate: DateTime.tryParse(item['deathDate'] as String? ?? ''),
     sex: item['sex'] as String?,
     isAlive: item['isAlive'] as bool?,
@@ -250,8 +250,12 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     familyPartner: _familyPartner(item),
     familyPartnerId: item['familyPartnerId'] as String?,
     familyBranchId: item['familyBranchId'] as String?,
-    approximateAgeMinMonths: item['approximateAgeMonths'] as int?,
-    approximateAgeMaxMonths: item['approximateAgeMonths'] as int?,
+    approximateAgeMinMonths:
+        (item['approximateAgeMinMonths'] ?? item['approximateAgeMonths'])
+            as int?,
+    approximateAgeMaxMonths:
+        (item['approximateAgeMaxMonths'] ?? item['approximateAgeMonths'])
+            as int?,
     isManual: true,
     readOnly: readOnly,
   );
@@ -423,15 +427,21 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       parentIds: (item['parentIds'] as List?)?.cast<String>(),
       familyBranchId: branchId,
       birthDate: manual
-          ? StringFormatters.parseCivilDate(details['birthDate'] as String?)
+          ? _manualBirthDate(details)
           : _registeredBirthDate(details),
       deathDate: StringFormatters.parseCivilDate(
         details['deathDate'] as String?,
       ),
       sex: details['sex'] as String?,
       isAlive: details['isAlive'] as bool?,
-      approximateAgeMinMonths: details['approximateAgeMinMonths'] as int?,
-      approximateAgeMaxMonths: details['approximateAgeMaxMonths'] as int?,
+      approximateAgeMinMonths:
+          (details['approximateAgeMinMonths'] ??
+                  details['approximateAgeMonths'])
+              as int?,
+      approximateAgeMaxMonths:
+          (details['approximateAgeMaxMonths'] ??
+                  details['approximateAgeMonths'])
+              as int?,
       tutorName: manual
           ? details['tutorName'] as String?
           : details['ownerName'] as String?,
@@ -788,6 +798,10 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       ? null
       : DateTime.tryParse(animal?['birthDate'] as String? ?? '');
 
+  DateTime? _manualBirthDate(Map details) => details['unknownBirthDate'] == true
+      ? null
+      : StringFormatters.parseCivilDate(details['birthDate'] as String?);
+
   GenealogyWriteFailure? _speciesFailure(ApiException error) =>
       error.statusCode != 409
       ? null
@@ -856,7 +870,11 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   Map<String, Object> _manualDetails(ManualGenealogyRelative relative) => {
     'name': relative.name,
     if (relative.sex case final sex?) 'sex': sex.name.toUpperCase(),
-    if (relative.birthDate case final date?)
+    if (relative.approximateAge case (final min, final max)) ...{
+      'unknownBirthDate': true,
+      'approximateAgeMinMonths': min,
+      'approximateAgeMaxMonths': max,
+    } else if (relative.birthDate case final date?)
       'birthDate': date.toIso8601String().split('T').first,
     'isAlive': relative.isAlive,
     if (!relative.isAlive && relative.deathDate != null)
