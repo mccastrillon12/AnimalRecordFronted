@@ -758,13 +758,19 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   GenealogyCandidate _candidate(Map<String, dynamic> item) =>
       GenealogyCandidate(
         sex: item['sex'] as String?,
+        species: item['species'] as String?,
         id: item['id'] as String,
         name: item['name'] as String,
         code: item['code'] as String,
         sameOwner: item['sameOwner'] as bool,
         ownerName: item['ownerName'] as String?,
         ownerEmail: item['ownerEmail'] as String?,
-        birthDate: _registeredBirthDate(item),
+        birthDate: item['unknownBirthDate'] == true
+            ? null
+            : StringFormatters.parseCivilDate(item['birthDate'] as String?),
+        unknownBirthDate: item['unknownBirthDate'] == true,
+        approximateAgeMinMonths: item['approximateAgeMinMonths'] as int?,
+        approximateAgeMaxMonths: item['approximateAgeMaxMonths'] as int?,
         isAlive: item['isAlive'] as bool?,
         deathDate: StringFormatters.parseCivilDate(
           item['deathDate'] as String?,
@@ -780,32 +786,43 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
       ? null
       : DateTime.tryParse(animal?['birthDate'] as String? ?? '');
 
+  GenealogyWriteFailure? _speciesFailure(ApiException error) =>
+      error.statusCode != 409
+      ? null
+      : switch (error.backendMessage) {
+          'GENEALOGY_SPECIES_MISMATCH' => GenealogyWriteFailure.speciesMismatch,
+          'GENEALOGY_SPECIES_UNKNOWN' => GenealogyWriteFailure.speciesUnknown,
+          _ => null,
+        };
+
   Future<T> _write<T>(Future<T> operation) async {
     try {
       return await operation;
     } on ApiException catch (error) {
-      final reason = switch (error.statusCode ?? 0) {
-        403 => GenealogyWriteFailure.forbidden,
-        404 => GenealogyWriteFailure.missing,
-        409
-            when error.backendMessage ==
-                'This animal already has two parents' =>
-          GenealogyWriteFailure.parentLimit,
-        409
-            when error.backendMessage ==
-                'The original parentage approval could not be verified for the current owners' =>
-          GenealogyWriteFailure.parentageApprovalUnverified,
-        409 => GenealogyWriteFailure.conflict,
-        400
-            when error.backendMessage?.contains(
-                  'property familyPartnerId should not exist',
-                ) ==
-                true =>
-          GenealogyWriteFailure.unsupportedPartner,
-        400 || 422 => null,
-        >= 400 && < 500 => GenealogyWriteFailure.rejected,
-        _ => null,
-      };
+      final reason =
+          _speciesFailure(error) ??
+          switch (error.statusCode ?? 0) {
+            403 => GenealogyWriteFailure.forbidden,
+            404 => GenealogyWriteFailure.missing,
+            409
+                when error.backendMessage ==
+                    'This animal already has two parents' =>
+              GenealogyWriteFailure.parentLimit,
+            409
+                when error.backendMessage ==
+                    'The original parentage approval could not be verified for the current owners' =>
+              GenealogyWriteFailure.parentageApprovalUnverified,
+            409 => GenealogyWriteFailure.conflict,
+            400
+                when error.backendMessage?.contains(
+                      'property familyPartnerId should not exist',
+                    ) ==
+                    true =>
+              GenealogyWriteFailure.unsupportedPartner,
+            400 || 422 => null,
+            >= 400 && < 500 => GenealogyWriteFailure.rejected,
+            _ => null,
+          };
       if (reason == null) rethrow;
       throw reason;
     }
@@ -1295,6 +1312,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         return _request(item);
       }
     } on ApiException catch (error) {
+      if (_speciesFailure(error) case final failure?) throw failure;
       if (error.statusCode != null &&
           error.statusCode != 409 &&
           error.statusCode != 502 &&

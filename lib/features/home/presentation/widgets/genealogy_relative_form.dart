@@ -1,3 +1,5 @@
+import 'package:animal_record/features/home/presentation/utils/genealogy_species_feedback.dart';
+import 'package:animal_record/core/widgets/feedback/side_tooltip.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -29,6 +31,7 @@ import 'package:uuid/uuid.dart';
 
 class GenealogyRelativeForm extends StatefulWidget {
   final AnimalModel animal;
+  final String? primaryAnimalSpecies;
   final AnimalGenealogyRepository repository;
   final GenealogyRelationship relationship;
   final String title;
@@ -48,6 +51,12 @@ class GenealogyRelativeForm extends StatefulWidget {
   saveManual;
   final FutureOr<String?> Function(GenealogyCandidate candidate)?
   validateCandidate;
+  final GenealogyRelative? relationshipAnchor;
+  final GenealogyRelative? coParent;
+  final Iterable<GenealogyRelative> children;
+  final Iterable<GenealogyRelative> parents;
+  final GenealogyRelationship? validationRelationship;
+  final bool enforceParentRole;
   final GenealogyRelative? editing;
   final Widget? currentPhoto;
   final ValueChanged<String>? onReloadEditing;
@@ -55,6 +64,7 @@ class GenealogyRelativeForm extends StatefulWidget {
   const GenealogyRelativeForm({
     super.key,
     required this.animal,
+    this.primaryAnimalSpecies,
     required this.repository,
     required this.relationship,
     required this.title,
@@ -68,6 +78,12 @@ class GenealogyRelativeForm extends StatefulWidget {
     this.saveRegistered,
     this.saveManual,
     this.validateCandidate,
+    this.relationshipAnchor,
+    this.coParent,
+    this.children = const [],
+    this.parents = const [],
+    this.validationRelationship,
+    this.enforceParentRole = false,
     this.editing,
     this.currentPhoto,
     this.onReloadEditing,
@@ -95,6 +111,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   bool _isAlive = true;
   bool _saving = false;
   bool _searching = false;
+  bool _loadingCandidateDetails = false;
   bool _exactResult = false;
   bool _writeStarted = false;
   bool _requiresReload = false;
@@ -105,6 +122,8 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   List<GenealogyCandidate> _candidates = const [];
   GenealogyCandidate? _selectedCandidate;
   GenealogyCandidate? _selectedDetails;
+  final _resolvedCandidates = <String, GenealogyCandidate>{};
+  final _blockedTooltips = <String, GlobalKey<SideTooltipState>>{};
   final _candidatePhotos = <String, Future<String?>>{};
 
   @override
@@ -119,9 +138,11 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       _isAlive = relative.isAlive ?? true;
       _sex = _manualSex(relative.sex);
     } else {
-      _sex = widget.relationship == GenealogyRelationship.mother
-          ? GenealogySex.female
-          : GenealogySex.male;
+      _sex =
+          _lockedSex ??
+          (widget.relationship == GenealogyRelationship.mother
+              ? GenealogySex.female
+              : GenealogySex.male);
     }
     if (widget.searchById) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -133,11 +154,12 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   String? _account(AuthState? session) =>
       session is AuthSuccess ? session.user.id : null;
 
-  GenealogySex? _manualSex(String? value) => switch (value?.toUpperCase()) {
-    'MALE' || 'MACHO' => GenealogySex.male,
-    'FEMALE' || 'HEMBRA' => GenealogySex.female,
-    _ => null,
-  };
+  GenealogySex? _manualSex(String? value) =>
+      switch (value?.trim().toUpperCase()) {
+        'MALE' || 'MACHO' => GenealogySex.male,
+        'FEMALE' || 'HEMBRA' => GenealogySex.female,
+        _ => null,
+      };
 
   @override
   void dispose() {
@@ -162,6 +184,9 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       _candidatePhotos.clear();
       _selectedCandidate = null;
       _selectedDetails = null;
+      _loadingCandidateDetails = false;
+      _resolvedCandidates.clear();
+      _blockedTooltips.clear();
       _exactResult = false;
       _searching = valid;
       _error = null;
@@ -184,7 +209,33 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     }
   }
 
+  static String? _normalizeSpecies(String? value) =>
+      switch (value?.trim().toUpperCase()) {
+        'DOG' || 'PERRO' => 'DOG',
+        'CAT' || 'GATO' => 'CAT',
+        'BOVINE' || 'BOVINO' => 'BOVINE',
+        'EQUINE' || 'EQUINO' => 'EQUINE',
+        _ => null,
+      };
+
+  String? get _primarySpecies =>
+      _normalizeSpecies(widget.primaryAnimalSpecies ?? widget.animal.species);
+
+  bool _matchesSpecies(GenealogyCandidate candidate) {
+    final species = _primarySpecies;
+    return species != null && _normalizeSpecies(candidate.species) == species;
+  }
+
   Future<void> _lookup(String code, int version, {bool exact = false}) async {
+    if (!mounted || version != _searchVersion) return;
+    if (_primarySpecies == null) {
+      setState(() {
+        _searching = false;
+        _error =
+            'Registra la especie del animal principal para buscar familiares.';
+      });
+      return;
+    }
     try {
       final List<GenealogyCandidate> found;
       if (exact) {
@@ -197,13 +248,21 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         found = await widget.repository.suggestAnimals(widget.animal.id, code);
       }
       if (!mounted || version != _searchVersion) return;
+      final candidates = found.where((item) => item.id != widget.animal.id);
+      final matches = {
+        for (final item in candidates)
+          if (_matchesSpecies(item)) item.id: item,
+      }.values.toList();
       setState(() {
-        _candidates = {
-          for (final item in found)
-            if (item.id != widget.animal.id) item.id: item,
-        }.values.toList();
+        _candidates = matches;
         _exactResult = exact;
         _searching = false;
+        if (matches.isEmpty && candidates.isNotEmpty) {
+          _error =
+              candidates.any((item) => _normalizeSpecies(item.species) == null)
+              ? 'No se pudo verificar la especie de los animales encontrados.'
+              : 'No se encontraron animales de la misma especie.';
+        }
       });
     } catch (error) {
       if (!mounted || version != _searchVersion) return;
@@ -280,14 +339,15 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
 
   bool get _canSave {
     if (_requiresReload || widget.linkUnavailable) return false;
-    if (widget.searchById) return _selectedCandidate != null;
+    if (widget.searchById) {
+      final candidate = _selectedDetails ?? _selectedCandidate;
+      return candidate != null &&
+          _matchesSpecies(candidate) &&
+          _candidateBlockReason(candidate) == null &&
+          !_loadingCandidateDetails;
+    }
     final birth = _birthDate;
-    final death = _deathDate;
-    final validDates =
-        _isAlive ||
-        birth == null ||
-        death == null ||
-        !DateUtils.dateOnly(death).isBefore(DateUtils.dateOnly(birth));
+    final validDates = _birthDateError == null && _deathDateError == null;
     if (_original case final relative?) {
       return !relative.readOnly &&
           relative.treeAnimalId != null &&
@@ -314,6 +374,131 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     };
   }
 
+  DateTime? _relativeBirth(GenealogyRelative relative) =>
+      relative.approximateAgeMinMonths != null ||
+          relative.approximateAgeMaxMonths != null
+      ? null
+      : relative.birthDate;
+
+  GenealogySex? get _lockedSex {
+    if (widget.editing != null) return null;
+    final role = widget.validationRelationship ?? widget.relationship;
+    if (widget.enforceParentRole && role == GenealogyRelationship.father) {
+      return GenealogySex.male;
+    }
+    if (widget.enforceParentRole && role == GenealogyRelationship.mother) {
+      return GenealogySex.female;
+    }
+    final anchor = widget.relationshipAnchor;
+    final other = role == GenealogyRelationship.partner
+        ? _manualSex(anchor == null ? widget.animal.sex : anchor.sex)
+        : role.isParent
+        ? _manualSex(widget.coParent?.sex)
+        : null;
+    return switch (other) {
+      GenealogySex.male => GenealogySex.female,
+      GenealogySex.female => GenealogySex.male,
+      null => null,
+    };
+  }
+
+  String? get _birthDateError => _original == null && _birthDate != null
+      ? _relationshipError(null, _birthDate, datesOnly: true)
+      : null;
+
+  String? get _deathDateError {
+    final birth = _birthDate;
+    final death = _deathDate;
+    if (!_isAlive &&
+        birth != null &&
+        death != null &&
+        DateUtils.dateOnly(death).isBefore(DateUtils.dateOnly(birth))) {
+      return 'La fecha de fallecimiento no puede ser anterior al nacimiento.';
+    }
+    return null;
+  }
+
+  Widget _dateError(String message) => Padding(
+    padding: const EdgeInsets.only(top: AppSpacing.xxs),
+    child: Text(
+      message,
+      style: AppTypography.body6.copyWith(color: AppColors.error),
+    ),
+  );
+
+  String? _relationshipError(
+    GenealogySex? sex,
+    DateTime? birth, {
+    bool datesOnly = false,
+  }) {
+    final anchor = widget.relationshipAnchor;
+    final anchorSex = _manualSex(
+      anchor == null ? widget.animal.sex : anchor.sex,
+    );
+    final anchorBirth = anchor != null
+        ? _relativeBirth(anchor)
+        : widget.animal.unknownBirthDate
+        ? null
+        : StringFormatters.parseCivilDate(widget.animal.birthdate);
+    final role = widget.validationRelationship ?? widget.relationship;
+    String? parentOrder(DateTime? parent, DateTime? child) {
+      if (parent != null &&
+          child != null &&
+          !DateUtils.dateOnly(parent).isBefore(DateUtils.dateOnly(child))) {
+        return 'El progenitor debe haber nacido antes que la cría.';
+      }
+      return null;
+    }
+
+    String? pairError(GenealogySex? first, GenealogySex? second) {
+      if (!datesOnly && first != null && second != null && first == second) {
+        return 'La pareja debe estar formada por un macho y una hembra.';
+      }
+      return null;
+    }
+
+    if (role == GenealogyRelationship.partner) {
+      final error = pairError(anchorSex, sex);
+      if (error != null) return error;
+      for (final child in widget.children) {
+        final childBirth = _relativeBirth(child);
+        final error =
+            parentOrder(birth, childBirth) ??
+            parentOrder(anchorBirth, childBirth);
+        if (error != null) return error;
+      }
+    } else if (role.isParent) {
+      if (widget.enforceParentRole &&
+          sex != null &&
+          ((role == GenealogyRelationship.father && sex != GenealogySex.male) ||
+              (role == GenealogyRelationship.mother &&
+                  sex != GenealogySex.female))) {
+        return role == GenealogyRelationship.father
+            ? 'Elige un macho registrado para vincularlo como padre.'
+            : 'Elige una hembra registrada para vincularla como madre.';
+      }
+      if (widget.coParent case final other?) {
+        final error = pairError(_manualSex(other.sex), sex);
+        if (error != null) return error;
+      }
+      return parentOrder(birth, anchorBirth);
+    } else if (role == GenealogyRelationship.child) {
+      if (widget.coParent case final other?) {
+        final error =
+            pairError(anchorSex, _manualSex(other.sex)) ??
+            parentOrder(_relativeBirth(other), birth);
+        if (error != null) return error;
+      }
+      return parentOrder(anchorBirth, birth);
+    } else if (role == GenealogyRelationship.sibling) {
+      for (final parent in widget.parents) {
+        final error = parentOrder(_relativeBirth(parent), birth);
+        if (error != null) return error;
+      }
+    }
+    return null;
+  }
+
   Future<void> _save() async {
     if (!_canSave ||
         _saving ||
@@ -330,6 +515,25 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       return;
     }
     final candidate = _selectedCandidate;
+    final details = _selectedDetails;
+    if (_original == null && _relativeId == null) {
+      final error = _relationshipError(
+        widget.searchById
+            ? _manualSex(
+                details == null
+                    ? candidate?.sex
+                    : details.sex ?? candidate?.sex,
+              )
+            : _sex,
+        widget.searchById
+            ? (details == null ? candidate?.birthDate : details.birthDate)
+            : _birthDate,
+      );
+      if (error != null) {
+        setState(() => _error = error);
+        return;
+      }
+    }
     final name = _input.text.trim();
     FocusScope.of(context).unfocus();
     setState(() {
@@ -455,29 +659,31 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             (error is GenealogyWriteFailure || validationError)) {
           _writeStarted = false;
         }
-        _error = switch (error) {
-          GenealogyWriteFailure.forbidden =>
-            'Tu cuenta no tiene permiso para modificar esta genealogía.',
-          GenealogyWriteFailure.missing =>
-            'El pariente o la rama ya no están disponibles. Actualiza el árbol.',
-          GenealogyWriteFailure.conflict when _relativeId != null =>
-            'El pariente se guardó, pero la foto cambió. Cierra para actualizar el árbol.',
-          GenealogyWriteFailure.parentLimit =>
-            'Este animal ya tiene dos progenitores.',
-          GenealogyWriteFailure.parentageApprovalUnverified =>
-            'No se pudo verificar la aprobación del parentesco para los tutores actuales. Cierra el formulario para revisar el árbol actualizado.',
-          GenealogyWriteFailure.conflict =>
-            'Este parentesco entra en conflicto con el árbol actual.',
-          ApiException(path: null, :final message) => message,
-          ApiException(statusCode: 400 || 422, :final message) => message,
-          _ when _relativeId != null =>
-            'El pariente se guardó. Puedes reintentar la foto o cerrar.',
-          GenealogyWriteFailure.unsupportedPartner =>
-            'El servidor necesita una actualización para guardar el parentesco en esta rama.',
-          GenealogyWriteFailure.invalidData =>
-            'El servidor rechazó los datos del parentesco. Revisa los campos e inténtalo de nuevo.',
-          _ => 'No se pudo guardar el parentesco. Intenta de nuevo.',
-        };
+        _error =
+            genealogySpeciesError(error) ??
+            switch (error) {
+              GenealogyWriteFailure.forbidden =>
+                'Tu cuenta no tiene permiso para modificar esta genealogía.',
+              GenealogyWriteFailure.missing =>
+                'El pariente o la rama ya no están disponibles. Actualiza el árbol.',
+              GenealogyWriteFailure.conflict when _relativeId != null =>
+                'El pariente se guardó, pero la foto cambió. Cierra para actualizar el árbol.',
+              GenealogyWriteFailure.parentLimit =>
+                'Este animal ya tiene dos progenitores.',
+              GenealogyWriteFailure.parentageApprovalUnverified =>
+                'No se pudo verificar la aprobación del parentesco para los tutores actuales. Cierra el formulario para revisar el árbol actualizado.',
+              GenealogyWriteFailure.conflict =>
+                'Este parentesco entra en conflicto con el árbol actual.',
+              ApiException(path: null, :final message) => message,
+              ApiException(statusCode: 400 || 422, :final message) => message,
+              _ when _relativeId != null =>
+                'El pariente se guardó. Puedes reintentar la foto o cerrar.',
+              GenealogyWriteFailure.unsupportedPartner =>
+                'El servidor necesita una actualización para guardar el parentesco en esta rama.',
+              GenealogyWriteFailure.invalidData =>
+                'El servidor rechazó los datos del parentesco. Revisa los campos e inténtalo de nuevo.',
+              _ => 'No se pudo guardar el parentesco. Intenta de nuevo.',
+            };
       });
     }
   }
@@ -512,6 +718,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           ),
           child: Text(
             message,
+            textAlign: widget.searchById ? TextAlign.center : null,
             style: AppTypography.body6.copyWith(color: AppColors.error),
           ),
         ),
@@ -615,9 +822,51 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     ),
     const SizedBox(height: AppSpacing.l),
     if (_searching) const Center(child: CircularProgressIndicator()),
-    if (_exactResult && _candidates.isEmpty)
+    if (_exactResult && _candidates.isEmpty && _error == null)
       const Center(child: Text('No se encontró un animal con ese ID.')),
   ];
+
+  String? _candidateSexError(GenealogyCandidate candidate) {
+    final role = widget.validationRelationship ?? widget.relationship;
+    final anchor = widget.relationshipAnchor;
+    final linkedSex = role.isParent
+        ? _manualSex(widget.coParent?.sex)
+        : role == GenealogyRelationship.partner
+        ? _manualSex(anchor == null ? widget.animal.sex : anchor.sex)
+        : null;
+    final sex = _manualSex(
+      _resolvedCandidates[candidate.id]?.sex ?? candidate.sex,
+    );
+    if (linkedSex == null || sex != linkedSex) return null;
+
+    return role.isParent
+        ? 'No puedes seleccionar este animal porque ya existe un progenitor del mismo sexo vinculado.'
+        : 'No puedes seleccionar este animal porque ya existe una pareja del mismo sexo vinculada.';
+  }
+
+  DateTime? _candidateBirthForValidation(GenealogyCandidate candidate) {
+    if (!candidate.unknownBirthDate) return candidate.birthDate;
+    final maxMonths = candidate.approximateAgeMaxMonths;
+    if (maxMonths == null || maxMonths < 0) return null;
+    // Only reject when even the oldest possible candidate is too young.
+    final today = DateTime.now();
+    final month = DateTime(today.year, today.month - maxMonths);
+    final lastDay = DateUtils.getDaysInMonth(month.year, month.month);
+    return DateTime(month.year, month.month, today.day.clamp(1, lastDay));
+  }
+
+  String? _candidateBlockReason(GenealogyCandidate candidate) {
+    final role = widget.validationRelationship ?? widget.relationship;
+    final details = _resolvedCandidates[candidate.id] ?? candidate;
+    return _candidateSexError(candidate) ??
+        (role.isParent
+            ? _relationshipError(
+                null,
+                _candidateBirthForValidation(details),
+                datesOnly: true,
+              )
+            : null);
+  }
 
   Widget _candidateTile(GenealogyCandidate candidate) {
     final session = context.read<AuthBloc?>()?.state;
@@ -642,19 +891,35 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     final tutorStyle = AppTypography.body4.copyWith(
       color: AppColors.greyBordes,
     );
-    return Material(
+    final blockReason = _candidateBlockReason(candidate);
+    final tooltip = blockReason == null
+        ? null
+        : _blockedTooltips.putIfAbsent(
+            candidate.id,
+            GlobalKey<SideTooltipState>.new,
+          );
+    final candidateStyle = blockReason == null
+        ? AppTypography.body4
+        : tutorStyle;
+    final tile = Material(
       type: MaterialType.transparency,
       child: ListTile(
+        enabled: blockReason == null,
         contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
         minVerticalPadding: AppSpacing.m,
         minTileHeight: _candidatePhotoSize + 2 * AppSpacing.m,
         selected: selected,
-        onTap: _writeStarted ? null : () => _toggleCandidate(candidate),
-        leading: _searchPicture(candidate),
+        onTap: _writeStarted || blockReason != null
+            ? null
+            : () => _toggleCandidate(candidate),
+        leading: Opacity(
+          opacity: blockReason == null ? 1 : AnimalPicture.dimmedOpacity,
+          child: _searchPicture(candidate),
+        ),
         title: Wrap(
           spacing: AppSpacing.xs,
           children: [
-            Text(candidate.name, style: AppTypography.body4),
+            Text(candidate.name, style: candidateStyle),
             if (ownerName != null && ownerName.isNotEmpty)
               Text(ownerName, style: tutorStyle),
           ],
@@ -663,7 +928,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(candidate.code, style: AppTypography.body4),
+            Text(candidate.code, style: candidateStyle),
             if (email != null) Text(email, style: tutorStyle),
             if (details?.isAlive == false ||
                 (death != null && details?.isAlive != true)) ...[
@@ -681,22 +946,52 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             ],
           ],
         ),
-        trailing: selected ? const Icon(Icons.check_circle) : null,
+        trailing: blockReason != null
+            ? TooltipVisibility(
+                visible: true,
+                child: SideTooltip(
+                  key: tooltip,
+                  manual: true,
+                  message: blockReason,
+                  anchorOnRight: true,
+                  child: const Icon(
+                    Icons.info_outline,
+                    color: AppColors.greyMedio,
+                  ),
+                ),
+              )
+            : selected
+            ? const Icon(Icons.check_circle)
+            : null,
       ),
+    );
+    if (tooltip == null) return tile;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => tooltip.currentState?.show(),
+      child: tile,
     );
   }
 
   Future<void> _toggleCandidate(GenealogyCandidate candidate) async {
     _searchFocus.unfocus();
+    if (_saving ||
+        !_matchesSpecies(candidate) ||
+        _candidateBlockReason(candidate) != null) {
+      return;
+    }
     final alreadySelected = _selectedCandidate?.id == candidate.id;
+    final loadDetails =
+        !alreadySelected && !_exactResult && candidate.code.isNotEmpty;
     final intentId = _uuid.v4();
     setState(() {
       _intentId = intentId;
       _selectedCandidate = alreadySelected ? null : candidate;
+      _loadingCandidateDetails = loadDetails;
       _selectedDetails = null;
       _error = null;
     });
-    if (alreadySelected || _exactResult || candidate.code.isEmpty) {
+    if (!loadDetails) {
       return;
     }
     try {
@@ -707,9 +1002,37 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       if (!mounted || intentId != _intentId || details?.id != candidate.id) {
         return;
       }
-      setState(() => _selectedDetails = details);
+      if (details != null && !_matchesSpecies(details)) {
+        setState(() {
+          _selectedCandidate = null;
+          _candidates = _candidates
+              .where((item) => item.id != candidate.id)
+              .toList();
+          _error = _normalizeSpecies(details.species) == null
+              ? 'No se pudo verificar la especie del animal encontrado.'
+              : 'No se encontraron animales de la misma especie.';
+        });
+        return;
+      }
+      if (details != null) _resolvedCandidates[candidate.id] = details;
+      final blocked = _candidateBlockReason(candidate) != null;
+      setState(() {
+        _selectedDetails = blocked ? null : details;
+        if (blocked) _selectedCandidate = null;
+      });
+      if (blocked) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _blockedTooltips[candidate.id]?.currentState?.show();
+          }
+        });
+      }
     } catch (_) {
       // The preview can still be selected if the detail request fails.
+    } finally {
+      if (mounted && intentId == _intentId) {
+        setState(() => _loadingCandidateDetails = false);
+      }
     }
   }
 
@@ -810,6 +1133,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           _intentId = _uuid.v4();
         }),
       ),
+      if (_birthDateError case final message?) _dateError(message),
       const SizedBox(height: AppSpacing.m),
       Text('Sexo', style: AppTypography.body6),
       const SizedBox(height: AppSpacing.xs),
@@ -822,7 +1146,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
               label: sex == GenealogySex.male ? 'Macho' : 'Hembra',
               value: sex,
               groupValue: _sex,
-              onChanged: !editable
+              onChanged: !editable || _lockedSex != null
                   ? null
                   : (value) => setState(() {
                       _sex = value;
@@ -854,6 +1178,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             _intentId = _uuid.v4();
           }),
         ),
+        if (_deathDateError case final message?) _dateError(message),
       ],
     ];
   }

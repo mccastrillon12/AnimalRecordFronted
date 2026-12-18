@@ -1,4 +1,11 @@
+import 'package:animal_record/features/home/domain/entities/agenda_event.dart';
+import 'package:animal_record/features/home/domain/services/agenda_dates.dart';
+import 'dart:async';
 import 'dart:typed_data';
+
+import 'package:animal_record/core/network/api_exception.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
+import 'package:animal_record/core/widgets/feedback/side_tooltip.dart';
 import 'package:animal_record/core/theme/app_borders.dart';
 import 'package:animal_record/core/theme/app_shadows.dart';
 import 'package:animal_record/core/widgets/inputs/selected_file_tile.dart';
@@ -140,7 +147,7 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
         periodId: periodId,
       );
       if (!mounted) return;
-      await Navigator.push(
+      final changed = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
           builder: (_) => DewormingCertificate(
@@ -151,6 +158,7 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
           ),
         ),
       );
+      if (mounted && changed == true) await _reload();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -414,20 +422,30 @@ Widget _row(String label, String value) => Row(
   ],
 );
 
-class DewormingCertificate extends StatelessWidget {
+class DewormingCertificate extends StatefulWidget {
   final AnimalModel animal;
   final DewormingRecord record;
   final AnimalDewormingService service;
   final String? periodId;
-  final _menuAnchor = GlobalKey();
-
-  DewormingCertificate({
+  const DewormingCertificate({
     super.key,
     required this.animal,
     required this.record,
     required this.service,
     this.periodId,
   });
+
+  @override
+  State<DewormingCertificate> createState() => _DewormingCertificateState();
+}
+
+class _DewormingCertificateState extends State<DewormingCertificate> {
+  final _menuAnchor = GlobalKey();
+  late DewormingRecord record = widget.record;
+  AnimalModel get animal => widget.animal;
+  AnimalDewormingService get service => widget.service;
+  String? get periodId => widget.periodId;
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.bgOxford,
@@ -457,6 +475,10 @@ class DewormingCertificate extends StatelessWidget {
                 trailing: _DewormingCertificateMenu(
                   key: _menuAnchor,
                   onSend: () => _export(context),
+                  onEdit:
+                      periodId == null && animal.canWrite && !record.readOnly
+                      ? () => _edit(context)
+                      : null,
                 ),
               ),
               const SizedBox(
@@ -505,6 +527,32 @@ class DewormingCertificate extends StatelessWidget {
       ],
     ),
   );
+
+  Future<void> _edit(BuildContext context) async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            _DewormingForm(animal: animal, service: service, editing: record),
+      ),
+    );
+    if (result == null || !mounted) return;
+    if (result) {
+      Navigator.pop(this.context, true);
+      return;
+    }
+    try {
+      final latest = await service.detail(animal.id, record.id);
+      if (mounted) setState(() => record = latest);
+    } catch (_) {
+      if (mounted) {
+        ErrorDisplay.showError(
+          this.context,
+          'No se pudo actualizar el certificado.',
+        );
+      }
+    }
+  }
 
   String _recordWeight() {
     final kg = record.data['weightKg'];
@@ -723,9 +771,14 @@ class DewormingCertificate extends StatelessWidget {
 }
 
 class _DewormingCertificateMenu extends StatefulWidget {
-  const _DewormingCertificateMenu({super.key, required this.onSend});
+  const _DewormingCertificateMenu({
+    super.key,
+    required this.onSend,
+    this.onEdit,
+  });
 
   final Future<void> Function() onSend;
+  final Future<void> Function()? onEdit;
 
   @override
   State<_DewormingCertificateMenu> createState() =>
@@ -753,15 +806,22 @@ class _DewormingCertificateMenuState extends State<_DewormingCertificateMenu> {
     menuPadding: EdgeInsets.zero,
     menuWidth: 128,
     enabled: !_sending,
-    actions: const [
-      AppPopupMenuAction(
+    actions: [
+      if (widget.onEdit != null)
+        const AppPopupMenuAction(
+          value: 'edit',
+          label: 'Editar',
+          iconAsset: AppIcons.edit,
+          iconColor: AppColors.greyMedio,
+        ),
+      const AppPopupMenuAction(
         value: 'send',
         label: 'Enviar',
         iconAsset: AppIcons.export,
         iconColor: AppColors.greyMedio,
       ),
     ],
-    onSelected: (_) => _send(),
+    onSelected: (value) => value == 'edit' ? widget.onEdit?.call() : _send(),
     trigger: SizedBox(
       width: 48,
       height: 48,
@@ -829,38 +889,20 @@ class _BottomCardShadowClipper extends CustomClipper<Rect> {
   bool shouldReclip(covariant _BottomCardShadowClipper oldClipper) => false;
 }
 
-class _WeightTooltipBorder extends RoundedRectangleBorder {
-  const _WeightTooltipBorder()
-    : super(borderRadius: const BorderRadius.all(Radius.circular(6)));
-
-  // Paint the full outline, including the arrow, instead of the base rectangle.
-  @override
-  bool get preferPaintInterior => false;
-
-  @override
-  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
-    final y = rect.top + 30;
-    final arrow = Path()
-      ..moveTo(rect.left + 1, y + 5)
-      ..lineTo(rect.left - 6, y)
-      ..lineTo(rect.left + 1, y - 5)
-      ..close();
-    return Path.combine(
-      PathOperation.union,
-      super.getOuterPath(rect, textDirection: textDirection),
-      arrow,
-    );
-  }
-}
+DateTime dewormingApplicationToday([DateTime? now]) => DateUtils.dateOnly(
+  AgendaDates.wallTime(now ?? DateTime.now(), agendaDefaultZone),
+);
 
 class _DewormingForm extends StatefulWidget {
   final AnimalModel animal;
   final AnimalDewormingService service;
-  final DewormingCurrent current;
+  final DewormingCurrent? current;
+  final DewormingRecord? editing;
   const _DewormingForm({
     required this.animal,
     required this.service,
-    required this.current,
+    this.current,
+    this.editing,
   });
   @override
   State<_DewormingForm> createState() => _DewormingFormState();
@@ -881,7 +923,7 @@ class _DewormingFormState extends State<_DewormingForm> {
   String? intentKey;
   String? lastSubmission;
   bool showLabel = false;
-  DateTime applied = DateUtils.dateOnly(DateTime.now());
+  DateTime applied = dewormingApplicationToday();
   DateTime? next;
   String type = 'INTERNAL', unit = 'KG';
   String? productTypeId;
@@ -896,9 +938,37 @@ class _DewormingFormState extends State<_DewormingForm> {
   @override
   void initState() {
     super.initState();
+    final record = widget.editing;
+    if (record != null) {
+      type = record.type;
+      productTypeId = record.productTypeId;
+      applied = StringFormatters.parseCivilDate(record.appliedOn) ?? applied;
+      next = StringFormatters.parseCivilDate(record.nextDoseDate);
+      brand.text = record.brand;
+      dose.text = record.dose;
+      manufacturer.text = record.data['manufacturer'] as String? ?? '';
+      notes.text = record.data['notes'] as String? ?? '';
+      days = (record.data['reminderDays'] as List? ?? [])
+          .whereType<int>()
+          .toList();
+      reminder = days.isNotEmpty;
+      showLabel = record.hasLabel;
+    }
     productTypes = widget.service.productTypes(type);
-    final weightKg = widget.current.weightKg;
-    final weightLb = widget.current.weightLb;
+    final weightKg = record == null
+        ? widget.current?.weightKg
+        : (record.data['weightKg'] as num?)?.toDouble();
+    final weightLb = record == null
+        ? widget.current?.weightLb
+        : (record.data['weightLb'] as num?)?.toDouble();
+    if (record?.data['weightUnit'] == 'LB' &&
+        weightLb != null &&
+        weightLb.isFinite &&
+        weightLb > 0) {
+      lb.text = weightLb.toString();
+      _sync(false);
+      return;
+    }
     if (weightKg != null && weightKg.isFinite && weightKg > 0) {
       kg.text = weightKg.toString();
       _sync(true);
@@ -906,7 +976,7 @@ class _DewormingFormState extends State<_DewormingForm> {
       lb.text = weightLb.toString();
       _sync(false);
     }
-    if (kg.text.isNotEmpty) {
+    if (record == null && kg.text.isNotEmpty) {
       _weightHelp = 'El peso precargado se puede editar si ha cambiado.';
       _loadWeightDate();
     }
@@ -918,9 +988,9 @@ class _DewormingFormState extends State<_DewormingForm> {
         widget.animal.id,
       );
       if (!mounted || history.isEmpty) return;
-      final kg = widget.current.weightKg;
+      final kg = widget.current!.weightKg;
       final inKg = kg != null && kg.isFinite && kg > 0;
-      final original = inKg ? kg : widget.current.weightLb!;
+      final original = inKg ? kg : widget.current!.weightLb!;
       DateTime? recordedOn;
       for (final record in history) {
         final value = inKg ? record.weightKg : record.weightKg * 2.20462262;
@@ -962,6 +1032,13 @@ class _DewormingFormState extends State<_DewormingForm> {
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   Future<void> _save() async {
     if (saving || pickingLabel || !key.currentState!.validate()) return;
+    if (applied.isAfter(dewormingApplicationToday())) {
+      ErrorDisplay.showError(
+        context,
+        'La fecha de aplicación no puede ser posterior a hoy en Colombia.',
+      );
+      return;
+    }
     if (next != null && !next!.isAfter(applied)) {
       ErrorDisplay.showError(
         context,
@@ -977,16 +1054,16 @@ class _DewormingFormState extends State<_DewormingForm> {
       return;
     }
     setState(() => saving = true);
+    final weight = double.tryParse(_weightText.replaceAll(',', '.'));
     final payload = <String, dynamic>{
       'appliedOn': _date(applied),
       'type': type,
       if (productTypeId != null) 'productTypeId': productTypeId,
       'brand': brand.text.trim(),
       'dose': _savedDose,
-      'weight': double.parse(
-        (unit == 'KG' ? kg : lb).text.replaceAll(',', '.'),
-      ),
-      'weightUnit': unit,
+      if (weight != null) 'weight': weight,
+      if (weight != null) 'weightUnit': unit,
+      if (widget.editing case final record?) 'version': record.version,
       'manufacturer': manufacturer.text.trim().isEmpty
           ? null
           : manufacturer.text.trim(),
@@ -1006,8 +1083,40 @@ class _DewormingFormState extends State<_DewormingForm> {
         payload,
         labelPath: labelPath,
         idempotencyKey: intentKey,
+        editing: widget.editing,
+        removeLabel: widget.editing?.hasLabel == true && !showLabel,
       );
-      if (mounted) Navigator.pop(context, true);
+      if (!mounted) return;
+      if (widget.editing == null && weight != null) {
+        if (di.sl.isRegistered<AnimalWeightService>()) {
+          di.sl<AnimalWeightService>().invalidateAnimals([widget.animal.id]);
+        }
+        final animals = context.read<AnimalCubit?>();
+        if (animals?.animals.any((animal) => animal.id == widget.animal.id) ==
+            true) {
+          unawaited(animals!.loadAnimalDetails(widget.animal.id));
+        }
+      }
+      Navigator.pop(context, true);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (widget.editing != null && error.statusCode == 409) {
+        ErrorDisplay.showError(
+          context,
+          'El registro cambió. Se actualizará el certificado.',
+        );
+        Navigator.pop(context, false);
+      } else {
+        ErrorDisplay.showError(
+          context,
+          error.statusCode == 409
+              ? 'El servidor detectó un conflicto al guardar la desparasitación.'
+              : error.backendMessage ==
+                    'Application requires a valid date up to today'
+              ? 'La fecha de aplicación debe ser hoy o anterior.'
+              : error.message,
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -1021,7 +1130,9 @@ class _DewormingFormState extends State<_DewormingForm> {
 
   @override
   Widget build(BuildContext context) => ModalPageLayout(
-    title: 'Nueva desparasitación',
+    title: widget.editing == null
+        ? 'Nueva desparasitación'
+        : 'Editar desparasitación',
     onClose: saving ? () {} : () => Navigator.pop(context),
     titleStyle: AppTypography.heading2,
     titlePadding: const EdgeInsets.only(top: 84, bottom: 5),
@@ -1068,7 +1179,10 @@ class _DewormingFormState extends State<_DewormingForm> {
           pickingLabel ||
               brand.text.trim().isEmpty ||
               dose.text.trim().isEmpty ||
-              !_validWeight((unit == 'KG' ? kg : lb).text)
+              !_validWeight(_weightText) ||
+              (widget.editing?.productTypeId != null &&
+                  widget.editing?.type != type &&
+                  productTypeId == null)
           ? null
           : _save,
     ),
@@ -1099,42 +1213,8 @@ class _DewormingFormState extends State<_DewormingForm> {
                         children: [
                           Text('Peso', style: AppTypography.body6),
                           const SizedBox(width: AppSpacing.xxs),
-                          Tooltip(
+                          SideTooltip(
                             message: _weightHelp,
-                            triggerMode: TooltipTriggerMode.tap,
-                            showDuration: const Duration(seconds: 8),
-                            constraints: BoxConstraints.tightFor(
-                              width: (MediaQuery.sizeOf(context).width - 124)
-                                  .clamp(120.0, 256.0),
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.m,
-                              vertical: 10,
-                            ),
-                            textStyle: AppTypography.body6.copyWith(
-                              color: AppColors.white,
-                              height: 20 / 12,
-                            ),
-                            decoration: const ShapeDecoration(
-                              color: Color(0xFF3A3A3A),
-                              shape: _WeightTooltipBorder(),
-                              shadows: [
-                                BoxShadow(
-                                  color: Color(0x29000000),
-                                  blurRadius: 8,
-                                  offset: Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                            positionDelegate: (box) => Offset(
-                              (box.target.dx + 20).clamp(
-                                0.0,
-                                box.overlaySize.width -
-                                    box.tooltipSize.width -
-                                    6,
-                              ),
-                              box.target.dy - 30,
-                            ),
                             child: const SizedBox.square(
                               dimension: 24,
                               child: Icon(
@@ -1322,7 +1402,7 @@ class _DewormingFormState extends State<_DewormingForm> {
     final date = await CustomDateField.pickDate(
       context,
       value: applied,
-      lastDate: DateTime.now(),
+      lastDate: dewormingApplicationToday(),
     );
     if (date == null || !mounted) return;
     setState(() {
@@ -1395,7 +1475,10 @@ class _DewormingFormState extends State<_DewormingForm> {
         controller: controller,
         enabled: !saving,
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        validator: (value) => _validWeight(value) ? null : 'Peso inválido',
+        validator: (value) =>
+            unit == suffix.toUpperCase() && !_validWeight(value)
+            ? 'Peso inválido'
+            : null,
         onChanged: (_) => setState(() => _sync(suffix == 'kg')),
       );
 
@@ -1421,7 +1504,9 @@ class _DewormingFormState extends State<_DewormingForm> {
     return DashedFilePicker(
       hasSelectedFile: false,
       onTap: saving || pickingLabel ? null : _pickLabel,
-      title: 'Pulsa aquí para subir una imagen',
+      title: widget.editing?.hasLabel == true
+          ? 'Pulsa aquí para reemplazar la etiqueta'
+          : 'Pulsa aquí para subir una imagen',
       formats: 'PNG, JPG o JPEG',
       sizeLimit: 'hasta 1 MiB',
       singleLineMetadata: true,
@@ -1481,14 +1566,17 @@ class _DewormingFormState extends State<_DewormingForm> {
     }
   }
 
-  bool _validWeight(String? value) {
-    final parsed = double.tryParse((value ?? '').replaceAll(',', '.'));
-    return parsed != null && parsed.isFinite && parsed > 0;
-  }
-
   String get _savedDose {
     final value = dose.text.trim();
     return _numericDose.hasMatch(value) ? '$value ml' : value;
+  }
+
+  String get _weightText => (unit == 'KG' ? kg : lb).text.trim();
+
+  bool _validWeight(String? value) {
+    if (value == null || value.trim().isEmpty) return true;
+    final parsed = double.tryParse(value.replaceAll(',', '.'));
+    return parsed != null && parsed.isFinite && parsed > 0;
   }
 
   Widget _input(

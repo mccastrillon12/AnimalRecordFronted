@@ -249,7 +249,7 @@ class AnimalCard extends StatelessWidget {
 
   Widget _buildCompactListCard() {
     final isPending = animal.transferStatus == 'PENDING';
-    final detailsOpacity = isPending ? 0.4 : 1.0;
+    final detailsOpacity = isPending ? AnimalPicture.dimmedOpacity : 1.0;
     return Container(
       height: 63,
       padding: const EdgeInsets.symmetric(horizontal: 8),

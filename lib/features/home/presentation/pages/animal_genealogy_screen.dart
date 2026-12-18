@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/presentation/utils/genealogy_species_feedback.dart';
 import 'dart:ui' show ClipOp, PathOperation;
 import 'dart:async' show Timer, unawaited;
 
@@ -1049,6 +1050,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
     Map<String, GenealogyRelative> manualMothers = const {},
     Iterable<GenealogyRelative> parents = const [],
     bool emptyParentPair = false,
+    GenealogyRelative? coParent,
   }) async {
     if (!_editable || anchor != null && !_ownsManualRelative(anchor)) return;
     final firstParent = anchor == null && emptyParentPair;
@@ -1258,6 +1260,11 @@ class _AnimalTreeState extends State<_AnimalTree> {
               ? label
               : '$label con ${familyPartner.name}',
           anchorId: manualChild?.id ?? anchor?.id,
+          relationshipAnchor: anchor,
+          validationRelationship: relationship,
+          coParent: familyAsChild?.root ?? coParent ?? familyPartner,
+          children: branchChildren.nonNulls,
+          parents: parents,
           familyPartnerId: partnerId,
           onCreated: draft == null
               ? null
@@ -1488,6 +1495,8 @@ class _AnimalTreeState extends State<_AnimalTree> {
               ? label
               : '$label con ${familyPartner.name}',
           searchById: searchById,
+          coParent: saved?.partner ?? familyPartner,
+          children: saved?.children ?? const [],
           canUploadPhoto: !requestChild,
           validateCandidate: (candidate) =>
               branchChildren.any(
@@ -1615,6 +1624,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       return;
     }
     final childId = child.relativeAnimalId!;
+    GenealogyRelative? coParent;
     if (ownsChild) {
       final parents = (await _readChildParents(
         child,
@@ -1629,6 +1639,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
         _showMessage('${child.name} ya tiene dos progenitores.');
         return;
       }
+      coParent = parents.singleOrNull;
       if (!_canAddRegisteredParent(parents, role)) {
         final parent = role == GenealogyRelationship.father
             ? 'un padre registrado'
@@ -1645,8 +1656,12 @@ class _AnimalTreeState extends State<_AnimalTree> {
         fullscreenDialog: true,
         builder: (_) => GenealogyRelativeForm(
           animal: searchAnimal,
+          primaryAnimalSpecies: _animal.species,
           repository: widget.repository,
           relationship: role,
+          relationshipAnchor: _detailsWithPreview(child, preview),
+          coParent: coParent,
+          enforceParentRole: true,
           title: title ?? '${_parentLabel(role)} de ${child.name}',
           searchById: searchById,
           validateCandidate: ownsChild
@@ -1824,9 +1839,12 @@ class _AnimalTreeState extends State<_AnimalTree> {
           );
         }
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
-        _showMessage('No se pudo consultar o actualizar la solicitud.');
+        _showMessage(
+          genealogySpeciesError(error) ??
+              'No se pudo consultar o actualizar la solicitud.',
+        );
       }
     } finally {
       if (mounted) {
@@ -2914,6 +2932,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       GenealogyRelative? coupleAnchor,
       bool connected = false,
       bool emptyParentPair = false,
+      GenealogyRelative? coParent,
       bool shared = false,
       bool highlighted = false,
       String? matchId,
@@ -3034,6 +3053,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
                     branchChildren: branchChildren,
                     manualMothers: manualMothers,
                     emptyParentPair: emptyParentPair,
+                    coParent: coParent,
                   )
                 : onOpenSharedDetails ?? action,
             onBadge: isRoot
@@ -3347,6 +3367,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
               ? null
               : GenealogyRelationship.father,
           emptyParentPair: parents.isEmpty,
+          coParent: parents.singleOrNull,
           anchor: anchor,
           connected: connected,
         );
@@ -3364,6 +3385,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
               ? null
               : GenealogyRelationship.mother,
           emptyParentPair: parents.isEmpty,
+          coParent: parents.singleOrNull,
           anchor: anchor,
           connected: connected,
         );

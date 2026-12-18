@@ -533,6 +533,112 @@ void main() {
   );
 
   test(
+    'reads civil dates and approximate ages from both ID search responses',
+    () async {
+      const base = {
+        'id': 'candidate',
+        'name': 'Luna',
+        'code': 'AR-F004',
+        'sameOwner': false,
+        'species': 'CAT',
+      };
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              final item = {
+                ...base,
+                if (options.queryParameters.containsKey('q')) ...{
+                  'unknownBirthDate': true,
+                  'approximateAgeMinMonths': 0,
+                  'approximateAgeMaxMonths': 6,
+                } else
+                  'birthDate': '2025-03-10',
+              };
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  data: options.queryParameters.containsKey('q')
+                      ? {
+                          'items': [item],
+                        }
+                      : item,
+                ),
+              );
+            },
+          ),
+        );
+      final repository = AnimalGenealogyRepositoryImpl(
+        ApiClient(
+          dio: dio,
+          logger: Logger(level: Level.off),
+        ),
+        _Media(),
+      );
+      final exact = await repository.findAnimal('root', 'AR-F004');
+      expect(exact?.birthDate, DateTime(2025, 3, 10));
+      final approximate = (await repository.suggestAnimals(
+        'root',
+        'AR-F00',
+      )).single;
+      expect(approximate.birthDate, isNull);
+      expect(approximate.unknownBirthDate, isTrue);
+      expect(approximate.approximateAgeMinMonths, 0);
+      expect(approximate.approximateAgeMaxMonths, 6);
+    },
+  );
+
+  for (final (code, failure) in [
+    ('GENEALOGY_SPECIES_MISMATCH', GenealogyWriteFailure.speciesMismatch),
+    ('GENEALOGY_SPECIES_UNKNOWN', GenealogyWriteFailure.speciesUnknown),
+  ]) {
+    test(
+      'preserves the species conflict in creation and acceptance for $code',
+      () async {
+        final calls = <String>[];
+        final dio = Dio()
+          ..interceptors.add(
+            InterceptorsWrapper(
+              onRequest: (options, handler) {
+                calls.add(options.path);
+                handler.reject(
+                  DioException(
+                    requestOptions: options,
+                    type: DioExceptionType.badResponse,
+                    response: Response(
+                      requestOptions: options,
+                      statusCode: 409,
+                      data: {'message': code},
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        final repository = AnimalGenealogyRepositoryImpl(
+          ApiClient(
+            dio: dio,
+            logger: Logger(level: Level.off),
+          ),
+          _Media(),
+        );
+        await expectLater(
+          repository.createBranch('root', 'intent'),
+          throwsA(failure),
+        );
+        await expectLater(
+          repository.decide('request', accept: true),
+          throwsA(failure),
+        );
+        expect(calls, [
+          '/animals/root/genealogy/family-branches',
+          '/animal-genealogy/requests/request/decision',
+        ]);
+      },
+    );
+  }
+
+  test(
     'family decisions read current state after successful and uncertain writes',
     () async {
       const path = '/animal-genealogy/requests/request';
@@ -1314,6 +1420,7 @@ void main() {
       repository.link(
         'root',
         const GenealogyCandidate(
+          species: 'CAT',
           id: 'animal',
           name: 'Mango',
           code: 'AR-F015',
@@ -1355,6 +1462,7 @@ void main() {
       await repository.link(
         'root',
         const GenealogyCandidate(
+          species: 'CAT',
           id: 'owned-child',
           name: 'Mango',
           code: 'AR-F015',
@@ -1415,7 +1523,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.value.getMaxScaleOnAxis(), lessThanOrEqualTo(1));
       final viewport = tester.getRect(find.byType(RefreshIndicator));
-      final root = tester.getRect(configuredTooltip('Agregar parentesco de Thor'));
+      final root = tester.getRect(
+        configuredTooltip('Agregar parentesco de Thor'),
+      );
       expect(viewport.contains(root.center), isTrue);
     },
   );
@@ -1672,6 +1782,7 @@ void main() {
       relativeAnimalId: 'mother',
       name: 'Vaca 2',
       relationship: GenealogyRelationship.mother,
+      sex: 'FEMALE',
     );
     var removed = false;
     when(
@@ -1737,10 +1848,9 @@ void main() {
     await tester.ensureVisible(female);
     await tester.tap(female);
     await tester.pumpAndSettle();
-    expect(
-      tester.widget<CustomRadioButton<GenealogySex>>(female).groupValue,
-      GenealogySex.female,
-    );
+    final lockedFemale = tester.widget<CustomRadioButton<GenealogySex>>(female);
+    expect(lockedFemale.groupValue, GenealogySex.male);
+    expect(lockedFemale.onChanged, isNull);
 
     registerFallbackValue(const GenealogyMemberInput.registered('fallback'));
     final attempts = <(String, String, DateTime?, GenealogySex?)>[];
@@ -1927,6 +2037,7 @@ void main() {
         name: 'Thor',
         code: 'AR-F001',
         family: 'Felino',
+        species: 'CAT',
         birthdate: '2017-10-10',
       ),
     );
@@ -1997,8 +2108,18 @@ void main() {
         final attempts = <RequestOptions>[];
         final readLinks = <String>[];
         const rootParent = {'id': 'root', 'code': 'AR-F001', 'name': 'Thor'};
-        const child = {'id': childId, 'code': 'AR-F010', 'name': 'Mango'};
-        final parent = {'id': parentId, 'code': 'AR-F020', 'name': parentName};
+        const child = {
+          'id': childId,
+          'code': 'AR-F010',
+          'name': 'Mango',
+          'species': 'CAT',
+        };
+        final parent = {
+          'id': parentId,
+          'code': 'AR-F020',
+          'name': parentName,
+          'species': 'CAT',
+        };
         Map<String, dynamic> link(
           String id,
           Map<String, String> animal,
@@ -2238,6 +2359,7 @@ void main() {
           final replay = repository.link(
             childId,
             GenealogyCandidate(
+              species: 'CAT',
               id: parentId,
               name: parentName,
               code: 'AR-F020',
@@ -2346,6 +2468,7 @@ void main() {
               name: fromChild ? 'Pelos' : 'Silvestre',
               code: 'AR-F001',
               family: 'Felino',
+              species: 'CAT',
             ),
           );
           await tester.tap(find.text(fromChild ? 'Prog. 2' : 'Pareja 1'));
@@ -2415,6 +2538,7 @@ void main() {
       );
       when(() => repository.findAnimal('root', 'AR-F002')).thenAnswer(
         (_) async => const GenealogyCandidate(
+          species: 'CAT',
           id: 'child',
           name: 'Mango',
           code: 'AR-F002',
@@ -2620,6 +2744,7 @@ void main() {
     (tester) async {
       final repository = _Repository();
       final dated = GenealogyCandidate(
+        species: 'CAT',
         id: 'mango',
         name: 'Mango',
         code: 'AR-F012',
@@ -2629,6 +2754,7 @@ void main() {
         deathDate: DateTime(2025, 10, 9),
       );
       const undated = GenealogyCandidate(
+        species: 'CAT',
         id: 'pino',
         name: 'Pino',
         code: 'AR-F013',
@@ -2689,6 +2815,436 @@ void main() {
     },
   );
 
+  for (final (role, sex, birth, error) in [
+    (
+      GenealogyRelationship.partner,
+      'MALE',
+      '2019-01-01',
+      'No puedes seleccionar este animal porque ya existe una pareja del mismo sexo vinculada.',
+    ),
+    (GenealogyRelationship.partner, 'FEMALE', '2021-01-01', null),
+    (
+      GenealogyRelationship.parent,
+      'FEMALE',
+      '2021-01-01',
+      'El progenitor debe haber nacido antes que la cría.',
+    ),
+    (
+      GenealogyRelationship.parent,
+      'MALE',
+      '2020-01-01',
+      'El progenitor debe haber nacido antes que la cría.',
+    ),
+    (GenealogyRelationship.parent, 'MALE', '2019-01-01', null),
+    (GenealogyRelationship.parent, 'MALE', null, null),
+    (GenealogyRelationship.sibling, 'MALE', '2020-01-01', null),
+  ]) {
+    testWidgets('validates $role with $sex and birth $birth before writing', (
+      tester,
+    ) async {
+      final repository = _Repository();
+      final candidate = GenealogyCandidate(
+        species: 'CAT',
+        id: 'candidate',
+        name: 'Luna',
+        code: 'AR-F002',
+        sameOwner: true,
+        sex: sex,
+        birthDate: birth == null ? null : DateTime.parse(birth),
+      );
+      when(
+        () => repository.suggestAnimals('root', 'AR-F002'),
+      ).thenAnswer((_) async => [candidate]);
+      when(
+        () => repository.findAnimal('root', 'AR-F002'),
+      ).thenAnswer((_) async => candidate);
+      var writes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GenealogyRelativeForm(
+            animal: const AnimalModel(
+              id: 'root',
+              name: 'Thor',
+              code: 'AR-F001',
+              family: 'Felino',
+              species: 'CAT',
+              sex: 'macho',
+              birthdate: '2020-01-01',
+            ),
+            repository: repository,
+            relationship: role,
+            title: 'Parentesco',
+            searchById: true,
+            saveRegistered: (_, _) async {
+              writes++;
+            },
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(EditableText), 'F002');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Luna'));
+      await tester.pumpAndSettle();
+      final add = find.widgetWithText(ElevatedButton, 'Agregar');
+      if (error != null) {
+        expect(tester.widget<ElevatedButton>(add).onPressed, isNull);
+        expect(find.byIcon(Icons.check_circle), findsNothing);
+      } else {
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+      }
+      expect(writes, error == null ? 1 : 0);
+      if (error != null) {
+        expect(find.text(error, findRichText: true), findsWidgets);
+      }
+    });
+  }
+
+  testWidgets(
+    'uses only the maximum approximate age to block a potential parent',
+    (tester) async {
+      final repository = _Repository();
+      final now = DateTime.now();
+      final birth = DateTime(now.year - 1, now.month, now.day);
+      final civilBirth = birth.toIso8601String().split('T').first;
+      const young = GenealogyCandidate(
+        id: 'young',
+        name: 'Luna',
+        code: 'AR-F011',
+        sameOwner: false,
+        species: 'CAT',
+        unknownBirthDate: true,
+        approximateAgeMinMonths: 0,
+        approximateAgeMaxMonths: 6,
+      );
+      const possible = GenealogyCandidate(
+        id: 'possible',
+        name: 'Sol',
+        code: 'AR-F012',
+        sameOwner: false,
+        species: 'CAT',
+        unknownBirthDate: true,
+        approximateAgeMinMonths: 0,
+        approximateAgeMaxMonths: 24,
+      );
+      const lowerOnly = GenealogyCandidate(
+        id: 'lower',
+        name: 'Nina',
+        code: 'AR-F013',
+        sameOwner: false,
+        species: 'CAT',
+        unknownBirthDate: true,
+        approximateAgeMinMonths: 6,
+      );
+      when(
+        () => repository.suggestAnimals('root', 'AR-F'),
+      ).thenAnswer((_) async => [young, possible, lowerOnly]);
+      when(
+        () => repository.findAnimal('root', possible.code),
+      ).thenAnswer((_) async => possible);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GenealogyRelativeForm(
+            animal: AnimalModel(
+              id: 'root',
+              name: 'Thor',
+              code: 'AR-F001',
+              family: 'Felino',
+              species: 'CAT',
+              birthdate: civilBirth,
+            ),
+            repository: repository,
+            relationship: GenealogyRelationship.parent,
+            title: 'Progenitor',
+            searchById: true,
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(EditableText), 'F');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Edad aproximada'), findsNothing);
+      expect(find.textContaining('Fecha de nacimiento'), findsNothing);
+      await tester.tap(find.text('Luna'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('El progenitor debe haber nacido antes que la cría.'),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      await tester.tap(find.text('Sol'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    },
+  );
+
+  testWidgets('blocks a second parent and points the tooltip at the info icon', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const preview = GenealogyCandidate(
+      species: 'CAT',
+      id: 'candidate',
+      name: 'Luna',
+      code: 'AR-F002',
+      sameOwner: true,
+    );
+    final repository = _Repository();
+    when(
+      () => repository.suggestAnimals('root', 'AR-F002'),
+    ).thenAnswer((_) async => [preview]);
+    when(() => repository.findAnimal('root', 'AR-F002')).thenAnswer(
+      (_) async => const GenealogyCandidate(
+        species: 'CAT',
+        id: 'candidate',
+        name: 'Luna',
+        code: 'AR-F002',
+        sameOwner: true,
+        sex: 'FEMALE',
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GenealogyRelativeForm(
+          animal: _animal,
+          repository: repository,
+          relationship: GenealogyRelationship.parent,
+          title: 'Progenitor 2',
+          searchById: true,
+          coParent: const GenealogyRelative(
+            id: 'mother',
+            name: 'Nina',
+            relationship: GenealogyRelationship.mother,
+            sex: 'FEMALE',
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(EditableText), 'F002');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Luna'));
+    await tester.pumpAndSettle();
+
+    const message =
+        'No puedes seleccionar este animal porque ya existe un progenitor del mismo sexo vinculado.';
+    final messageText = find.text(message, findRichText: true);
+    expect(messageText, findsOneWidget);
+    final info = find.byIcon(Icons.info_outline);
+    final blockedTile = tester.widget<ListTile>(
+      find.ancestor(of: info, matching: find.byType(ListTile)),
+    );
+    expect(
+      (blockedTile.leading as Opacity).opacity,
+      AnimalPicture.dimmedOpacity,
+    );
+    final tooltip = tester.widget<Tooltip>(
+      find.ancestor(of: info, matching: find.byType(Tooltip)),
+    );
+    final bubble = find.ancestor(
+      of: messageText,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            identical(widget.decoration, tooltip.decoration),
+      ),
+    );
+    final rect = tester.getRect(bubble);
+    final arrow = (tooltip.decoration as ShapeDecoration).shape.getOuterPath(
+      rect,
+    );
+    final icon = tester.getRect(info);
+    expect(rect.left, greaterThanOrEqualTo(24));
+    expect(arrow.getBounds().right, lessThanOrEqualTo(375 - 24));
+    expect(arrow.getBounds().right, lessThan(icon.left));
+    expect(arrow.contains(Offset(rect.right + 3, icon.center.dy)), isTrue);
+    expect(find.byIcon(Icons.check_circle), findsNothing);
+    expect(
+      tester
+          .widget<ElevatedButton>(
+            find.widgetWithText(ElevatedButton, 'Agregar'),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    await tester.tap(find.byType(EditableText));
+    await tester.pumpAndSettle();
+    expect(find.text(message, findRichText: true), findsNothing);
+    await tester.tap(find.text('Luna'));
+    await tester.pumpAndSettle();
+    expect(find.text(message, findRichText: true), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text(message, findRichText: true), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text(message, findRichText: true), findsNothing);
+    verify(() => repository.findAnimal('root', 'AR-F002')).called(1);
+  });
+
+  testWidgets('shows birth date errors inline and updates save on selection', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GenealogyRelativeForm(
+          animal: const AnimalModel(
+            id: 'root',
+            name: 'Thor',
+            code: 'AR-F001',
+            family: 'Felino',
+            species: 'CAT',
+            birthdate: '2020-01-01',
+          ),
+          repository: _Repository(),
+          relationship: GenealogyRelationship.parent,
+          title: 'Progenitor 1',
+          searchById: false,
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(EditableText).first, 'Luna');
+    final date = find.byType(CustomDateField);
+    final save = find.widgetWithText(ElevatedButton, 'Guardar');
+    final error = find.text(
+      'El progenitor debe haber nacido antes que la cría.',
+    );
+
+    tester.widget<CustomDateField>(date).onChanged!(DateTime(2021));
+    await tester.pump();
+    expect(error, findsOneWidget);
+    expect(
+      tester.getTopLeft(error).dy,
+      greaterThan(tester.getBottomLeft(date).dy),
+    );
+    expect(
+      tester.getBottomLeft(error).dy,
+      lessThan(tester.getTopLeft(find.text('Sexo')).dy),
+    );
+    expect(tester.widget<ElevatedButton>(save).onPressed, isNull);
+
+    tester.widget<CustomDateField>(date).onChanged!(DateTime(2019));
+    await tester.pump();
+    expect(error, findsNothing);
+    expect(tester.widget<ElevatedButton>(save).onPressed, isNotNull);
+  });
+
+  testWidgets('selects and locks the opposite sex for a new partner', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GenealogyRelativeForm(
+          animal: const AnimalModel(
+            id: 'root',
+            name: 'Thor',
+            code: 'AR-F001',
+            family: 'Felino',
+            species: 'CAT',
+            sex: 'MALE',
+          ),
+          repository: _Repository(),
+          relationship: GenealogyRelationship.partner,
+          title: 'Pareja',
+          searchById: false,
+        ),
+      ),
+    );
+    final controls = tester.widgetList<CustomRadioButton<GenealogySex>>(
+      find.byType(CustomRadioButton<GenealogySex>),
+    );
+    expect(controls, hasLength(2));
+    for (final radio in controls) {
+      expect(radio.groupValue, GenealogySex.female);
+      expect(radio.onChanged, isNull);
+    }
+  });
+
+  for (final role in [
+    GenealogyRelationship.parent,
+    GenealogyRelationship.child,
+    GenealogyRelationship.partner,
+    GenealogyRelationship.sibling,
+  ]) {
+    testWidgets('filters suggestions and exact codes by species for $role', (
+      tester,
+    ) async {
+      final repository = _Repository();
+      const same = GenealogyCandidate(
+        id: 'cat',
+        name: 'Luna',
+        code: 'AR-F011',
+        sameOwner: false,
+        species: 'CAT',
+      );
+      const different = GenealogyCandidate(
+        id: 'dog',
+        name: 'Max',
+        code: 'AR-C012',
+        sameOwner: false,
+        species: 'DOG',
+      );
+      const unknown = GenealogyCandidate(
+        id: 'unknown',
+        name: 'Sol',
+        code: 'AR-X013',
+        sameOwner: false,
+      );
+      when(
+        () => repository.suggestAnimals('root', 'AR-F'),
+      ).thenAnswer((_) async => [same, different, unknown]);
+      when(
+        () => repository.findAnimal('root', different.code),
+      ).thenAnswer((_) async => different);
+      when(
+        () => repository.findAnimal('root', unknown.code),
+      ).thenAnswer((_) async => unknown);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GenealogyRelativeForm(
+            animal: _animal,
+            primaryAnimalSpecies: 'GATO',
+            repository: repository,
+            relationship: role,
+            title: 'Familia',
+            searchById: true,
+          ),
+        ),
+      );
+      final search = find.byType(EditableText);
+      await tester.enterText(search, 'F');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text('Luna'), findsOneWidget);
+      expect(find.text('Max'), findsNothing);
+      expect(find.text('Sol'), findsNothing);
+
+      await tester.enterText(search, 'C012');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.text('Max'), findsNothing);
+      expect(
+        find.text('No se encontraron animales de la misma especie.'),
+        findsOneWidget,
+      );
+
+      await tester.enterText(search, 'X013');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.text('Sol'), findsNothing);
+      expect(
+        find.text(
+          'No se pudo verificar la especie de los animales encontrados.',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
+
   testWidgets('shows every ID match in one lazy scrolling list', (
     tester,
   ) async {
@@ -2697,6 +3253,7 @@ void main() {
       (_) async => List.generate(
         23,
         (index) => GenealogyCandidate(
+          species: 'CAT',
           id: 'candidate-$index',
           name: 'Candidato $index',
           code: 'AR-F${100 + index}',
@@ -2740,6 +3297,7 @@ void main() {
       final repository = _Repository();
       final relatives = <GenealogyRelative>[];
       const candidate = GenealogyCandidate(
+        species: 'CAT',
         id: 'relative',
         name: 'Berlín',
         code: 'AR-F012',
@@ -2756,6 +3314,7 @@ void main() {
         (_) async => [
           candidate,
           const GenealogyCandidate(
+            species: 'CAT',
             id: 'other',
             name: 'Luna',
             code: 'AR-F013',
@@ -2949,12 +3508,14 @@ void main() {
       final repository = _Repository();
       final family = _FamilyFixture(repository);
       const pelos = GenealogyCandidate(
+        species: 'CAT',
         id: 'pelos',
         name: 'Pelos',
         code: 'AR-F060',
         sameOwner: false,
       );
       const silvestre = GenealogyCandidate(
+        species: 'CAT',
         id: 'silvestre',
         name: 'Silvestre',
         code: 'AR-S055',
@@ -3063,6 +3624,7 @@ void main() {
           pending: true,
         );
         const candidate = GenealogyCandidate(
+          species: 'CAT',
           id: 'athena',
           name: 'Athena',
           code: 'AR-A123',
@@ -3668,6 +4230,7 @@ void main() {
       );
       when(() => repository.findAnimal('root', 'AR-F012')).thenAnswer(
         (_) async => GenealogyCandidate(
+          species: 'CAT',
           id: 'berlin',
           name: 'Berlín',
           code: 'AR-F012',
@@ -4151,6 +4714,7 @@ void main() {
         name: 'Thor',
         code: 'AR-F001',
         family: 'Felino',
+        species: 'CAT',
         ownerId: 'other-owner',
       ),
     );
@@ -4170,6 +4734,7 @@ void main() {
         name: 'Thor',
         code: 'AR-F001',
         family: 'Felino',
+        species: 'CAT',
         ownerId: 'tutor',
       );
       final repository = _Repository();
@@ -4346,6 +4911,7 @@ void main() {
         when(() => repository.suggestAnimals('root', 'AR-F')).thenAnswer(
           (_) async => [
             GenealogyCandidate(
+              species: 'CAT',
               id: 'luna',
               name: 'Luna',
               code: 'AR-F018',
@@ -4508,6 +5074,7 @@ void main() {
         );
         when(() => repository.findAnimal('root', 'AR-F012')).thenAnswer(
           (_) async => const GenealogyCandidate(
+            species: 'CAT',
             id: 'partner',
             name: 'Luna',
             code: 'AR-F012',
@@ -4516,6 +5083,7 @@ void main() {
         );
         when(() => repository.findAnimal('root', 'AR-F013')).thenAnswer(
           (_) async => GenealogyCandidate(
+            species: 'CAT',
             id: 'child',
             name: 'Mango',
             code: 'AR-F013',
@@ -4588,12 +5156,14 @@ void main() {
       ),
     ).thenAnswer((_) async {});
     const candidate = GenealogyCandidate(
+      species: 'CAT',
       id: 'registered-child',
       name: 'Mango',
       code: 'AR-F018',
       sameOwner: false,
     );
     const ownedChild = GenealogyCandidate(
+      species: 'CAT',
       id: 'Pino',
       name: 'Pino',
       code: 'AR-F019',
@@ -4727,7 +5297,9 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Cría'), findsNothing);
     await tester.tap(find.text('Pareja'));
     await tester.pumpAndSettle();
-    final manualJunction = configuredTooltip('Agregar cría de Pareja 1 de Brisa');
+    final manualJunction = configuredTooltip(
+      'Agregar cría de Pareja 1 de Brisa',
+    );
     expect(manualJunction, findsNothing);
     final partnerSlot = find.text('Pareja 1');
     await tester.ensureVisible(partnerSlot);
@@ -4744,6 +5316,7 @@ void main() {
   ) async {
     final repository = _Repository();
     const candidate = GenealogyCandidate(
+      species: 'CAT',
       id: 'child',
       name: 'Pino',
       code: 'AR-F019',
@@ -4801,12 +5374,14 @@ void main() {
         relationship: GenealogyRelationship.partner,
       );
       const ownChild = GenealogyCandidate(
+        species: 'CAT',
         id: 'child',
         name: 'Mango',
         code: 'AR-F021',
         sameOwner: true,
       );
       const externalChild = GenealogyCandidate(
+        species: 'CAT',
         id: 'external',
         name: 'Pino',
         code: 'AR-F022',
@@ -4815,6 +5390,7 @@ void main() {
       when(() => repository.tree('root')).thenAnswer((_) async => []);
       when(() => repository.findAnimal('root', 'AR-F020')).thenAnswer(
         (_) async => const GenealogyCandidate(
+          species: 'CAT',
           id: 'luna',
           name: 'Luna',
           code: 'AR-F020',
@@ -4905,6 +5481,7 @@ void main() {
     when(() => repository.suggestAnimals('root', 'AR-F')).thenAnswer(
       (_) async => const [
         GenealogyCandidate(
+          species: 'CAT',
           id: 'mango',
           name: 'Mango',
           code: 'AR-F018',
@@ -5146,6 +5723,7 @@ void main() {
         when(() => repository.findAnimal('root', 'AR-F055')).thenAnswer(
           (_) async => photoSource == 'lookup'
               ? const GenealogyCandidate(
+                  species: 'CAT',
                   id: 'nephew',
                   name: 'Sobrino',
                   code: 'AR-F055',
@@ -5286,6 +5864,7 @@ void main() {
         ).thenThrow(const FormatException('Family unavailable'));
         when(() => repository.findAnimal('root', 'AR-F055')).thenAnswer(
           (_) async => const GenealogyCandidate(
+            species: 'CAT',
             id: 'nephew',
             code: 'AR-F055',
             name: 'Sobrino',
@@ -5520,6 +6099,7 @@ void main() {
         () => repository.findAnimal('sibling', repeatedMember.code!),
       ).thenAnswer(
         (_) async => GenealogyCandidate(
+          species: 'CAT',
           id: repeatedMember.relativeAnimalId!,
           code: repeatedMember.code!,
           name: repeatedMember.name,
@@ -6658,6 +7238,7 @@ void main() {
         );
         when(() => repository.findAnimal('root', 'AR-F010')).thenAnswer(
           (_) async => GenealogyCandidate(
+            species: 'CAT',
             id: 'father',
             name: 'Milo',
             code: 'AR-F010',
@@ -6735,6 +7316,7 @@ void main() {
       name: 'Thor',
       code: 'AR-F001',
       family: 'Felino',
+      species: 'CAT',
       ownerId: 'tutor',
     );
     PersistentGenealogyBranch branch(String id, String name) =>
@@ -6966,6 +7548,7 @@ void main() {
         name: 'Antonio',
         code: 'AR-F001',
         family: 'Felino',
+        species: 'CAT',
       );
       const pepito = AnimalModel(
         id: 'pepito',

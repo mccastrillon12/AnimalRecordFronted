@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/presentation/utils/genealogy_species_feedback.dart';
 import 'package:animal_record/features/home/presentation/navigation/deworming_notification_destination.dart';
 import 'dart:async';
 import 'package:animal_record/features/home/presentation/navigation/vaccination_notification_destination.dart';
@@ -422,9 +423,14 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       if (accept && status == 'ACCEPTED' && mounted && _sameAccount) {
         await _openGenealogy(animalId ?? updated.targetAnimalId);
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && _sameAccount) {
-        ErrorDisplay.showError(context, 'No se pudo registrar la decisión.');
+        final message = genealogySpeciesError(error);
+        if (message != null) updated = request;
+        ErrorDisplay.showError(
+          context,
+          message ?? 'No se pudo registrar la decisión.',
+        );
       }
     } finally {
       _decisionsInProgress.remove(request.id);
