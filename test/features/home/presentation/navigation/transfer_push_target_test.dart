@@ -39,7 +39,6 @@ void main() {
   test('rechaza los pushes que no son solicitudes recibidas', () {
     expect(TransferPushTarget.parse(valid), isNotNull);
     for (final changes in [
-      {'type': 'ANIMAL_TRANSFER_ACCEPTED'},
       {'type': 'AGENDA_REMINDER'},
       {'schemaVersion': '2'},
       {'transferId': '../other'},
@@ -49,6 +48,31 @@ void main() {
     }
   });
 
+  for (final type in ['ANIMAL_TRANSFER_ACCEPTED', 'ANIMAL_TRANSFER_REJECTED']) {
+    test('validates $type against the notice type and transfer ID', () {
+      final target = TransferPushTarget.parse({...valid, 'type': type})!;
+      NotificationItem notice(String noticeType, String transfer) =>
+          NotificationItem(
+            id: valid['notificationId'] as String,
+            transferId: transfer,
+            title: '',
+            text: '',
+            type: noticeType,
+          );
+      expect(target.isTransferResult, isTrue);
+      expect(
+        target.matches(notice(type, valid['transferId'] as String)),
+        isTrue,
+      );
+      expect(
+        target.matches(
+          notice('ANIMAL_TRANSFER_RECEIVED', valid['transferId'] as String),
+        ),
+        isFalse,
+      );
+      expect(target.matches(notice(type, 'other')), isFalse);
+    });
+  }
   test('valida la solicitud de genealogía contra el aviso del servidor', () {
     const requestId = '33333333-3333-4333-8333-333333333333';
     final data = {

@@ -1,3 +1,4 @@
+import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/features/home/presentation/navigation/deworming_notification_destination.dart';
 import 'dart:async';
 import 'package:animal_record/core/utils/error_display.dart';
@@ -199,6 +200,21 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       if (!sameSession()) return;
       if (detail.request.id != notice.transferId) throw const FormatException();
       _loading.hide();
+      if (target.isTransferResult) {
+        if (notice.readAt == null) unawaited(_markRead(notice.id));
+        await navigator.push<void>(
+          MaterialPageRoute(
+            builder: (_) => AnimalTransferDetailScreen(
+              repository: widget.repository,
+              transferId: notice.transferId,
+              incoming: false,
+              initialDetail: detail,
+              previewCache: widget.previewCache,
+            ),
+          ),
+        );
+        return;
+      }
       final feedback = TransferNotificationFeedback.expirationMessage(
         detail,
         incoming: true,
@@ -228,7 +244,24 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
         });
       }
       await navigation;
-    } catch (_) {
+    } catch (error) {
+      if (sameSession() &&
+          target.isTransferResult &&
+          error is ApiException &&
+          error.statusCode == 404) {
+        _loading.hide();
+        await navigator.push<void>(
+          MaterialPageRoute(
+            builder: (_) => AnimalTransferNotificationsScreen(
+              repository: widget.repository,
+              push: widget.push,
+              notifications: widget.notifications,
+              previewCache: widget.previewCache,
+            ),
+          ),
+        );
+        return;
+      }
       _openedIds.remove(target.notificationId);
       if (sameSession()) {
         messenger.showSnackBar(

@@ -1,18 +1,22 @@
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 
 class TransferPushTarget {
-  const TransferPushTarget(this.notificationId, this.transferId)
-    : genealogyRequestId = null,
-      documentId = null,
-      vaccinationId = null,
-      animalId = null,
-      calendarEventId = null,
-      dewormingRecordId = null;
+  const TransferPushTarget(
+    this.notificationId,
+    this.transferId, {
+    this.transferType = NotificationItem.transferReceived,
+  }) : genealogyRequestId = null,
+       documentId = null,
+       vaccinationId = null,
+       animalId = null,
+       calendarEventId = null,
+       dewormingRecordId = null;
 
   const TransferPushTarget.genealogy(
     this.notificationId,
     this.genealogyRequestId,
   ) : transferId = '',
+      transferType = null,
       documentId = null,
       vaccinationId = null,
       animalId = null,
@@ -25,12 +29,14 @@ class TransferPushTarget {
     this.vaccinationId,
     this.animalId,
   ) : transferId = '',
+      transferType = null,
       genealogyRequestId = null,
       calendarEventId = null,
       dewormingRecordId = null;
 
   const TransferPushTarget.calendar(this.notificationId, this.calendarEventId)
     : transferId = '',
+      transferType = null,
       genealogyRequestId = null,
       documentId = null,
       vaccinationId = null,
@@ -42,6 +48,7 @@ class TransferPushTarget {
     this.animalId,
     this.dewormingRecordId,
   ) : transferId = '',
+      transferType = null,
       genealogyRequestId = null,
       documentId = null,
       vaccinationId = null,
@@ -50,6 +57,10 @@ class TransferPushTarget {
   final String? dewormingRecordId;
   final String notificationId;
   final String transferId;
+  final String? transferType;
+  bool get isTransferResult =>
+      transferType == 'ANIMAL_TRANSFER_ACCEPTED' ||
+      transferType == 'ANIMAL_TRANSFER_REJECTED';
   final String? genealogyRequestId;
   final String? documentId;
   final String? vaccinationId;
@@ -100,14 +111,20 @@ class TransferPushTarget {
       );
     }
     final id = switch (data['type']) {
-      NotificationItem.transferReceived => data['transferId'],
+      NotificationItem.transferReceived ||
+      'ANIMAL_TRANSFER_ACCEPTED' ||
+      'ANIMAL_TRANSFER_REJECTED' => data['transferId'],
       NotificationItem.genealogyReceived => data['genealogyRequestId'],
       _ => null,
     };
     if (id is! String || !_id.hasMatch(id)) return null;
     return data['type'] == NotificationItem.genealogyReceived
         ? TransferPushTarget.genealogy(notification, id)
-        : TransferPushTarget(notification, id);
+        : TransferPushTarget(
+            notification,
+            id,
+            transferType: data['type'] as String,
+          );
   }
 
   bool matches(NotificationItem item) {
@@ -130,7 +147,6 @@ class TransferPushTarget {
       return item.type == NotificationItem.genealogyReceived &&
           item.genealogyRequestId == genealogyRequestId;
     }
-    return item.type == NotificationItem.transferReceived &&
-        item.transferId == transferId;
+    return item.type == transferType && item.transferId == transferId;
   }
 }

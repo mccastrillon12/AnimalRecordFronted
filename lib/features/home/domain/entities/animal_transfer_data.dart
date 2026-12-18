@@ -330,7 +330,7 @@ class NotificationItem extends Equatable {
     this.dewormingAnimalName,
   });
 
-  NotificationItem withReadAt(DateTime value) => NotificationItem(
+  NotificationItem withReadAt(DateTime? value) => NotificationItem(
     id: id,
     transferId: transferId,
     genealogyRequestId: genealogyRequestId,

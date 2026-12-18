@@ -460,6 +460,12 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
   }
 
   @override
+  Future<NotificationItem> markNotificationUnread(String id) async =>
+      _notification(await remote.markNotificationUnread(id));
+
+  @override
+  Future<void> deleteNotification(String id) => remote.deleteNotification(id);
+  @override
   Future<NotificationItem> getNotification(String id) async =>
       _notification(await remote.getNotification(id));
 

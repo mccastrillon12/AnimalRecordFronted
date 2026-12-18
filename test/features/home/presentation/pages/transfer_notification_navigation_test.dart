@@ -53,6 +53,100 @@ class _GenealogyRepository extends Mock implements AnimalGenealogyRepository {
 class _GetAnimal extends Mock implements GetAnimalByIdUseCase {}
 
 void main() {
+  testWidgets(
+    'moves a confirmed unread notice to Nuevas and asks before deleting',
+    (tester) async {
+      final auth = _AuthBloc();
+      when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+      when(
+        () => auth.stream,
+      ).thenAnswer((_) => const Stream<AuthState>.empty());
+      final repository = _Repository();
+      final notice = NotificationItem(
+        id: 'read-notice',
+        transferId: '',
+        title: 'Aviso de prueba',
+        text: '',
+        readAt: DateTime.utc(2026),
+      );
+      var items = [notice];
+      var count = 0;
+      when(
+        () => repository.listNotifications(),
+      ).thenAnswer((_) async => TransferPage(items, null));
+      when(
+        () => repository.unreadNotificationCount(),
+      ).thenAnswer((_) async => count);
+      when(() => repository.markNotificationUnread(notice.id)).thenAnswer((
+        _,
+      ) async {
+        count = 1;
+        return notice.withReadAt(null);
+      });
+      when(() => repository.markNotificationRead(notice.id)).thenAnswer((
+        _,
+      ) async {
+        count = 0;
+        return notice.readAt!;
+      });
+      when(() => repository.deleteNotification(notice.id)).thenAnswer((
+        _,
+      ) async {
+        items = [];
+      });
+      await tester.pumpWidget(
+        BlocProvider<AuthBloc>.value(
+          value: auth,
+          child: MaterialApp(
+            home: AnimalTransferNotificationsScreen(repository: repository),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final options = find.bySemanticsLabel('Opciones de notificación');
+      Future<void> select(String action) async {
+        final anchor = tester.getCenter(options);
+        await tester.tap(options);
+        await tester.pumpAndSettle();
+        final menuItem = find.widgetWithText(PopupMenuItem<String>, action);
+        expect(tester.getTopRight(menuItem).dx, closeTo(anchor.dx, 1));
+        expect(tester.getTopLeft(menuItem).dy, greaterThan(anchor.dy));
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+
+      await select('Marcar no leída');
+      expect(find.text('Nuevas (1)'), findsOneWidget);
+      expect(find.text('Notificaciones previas'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is CircleAvatar &&
+              widget.backgroundColor == AppColors.secondaryCoral,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Marcar como leída'));
+      await tester.pumpAndSettle();
+
+      await select('Eliminar');
+      expect(
+        find.text('¿Está seguro de que desea eliminar esta notificación?'),
+        findsOneWidget,
+      );
+      verifyNever(() => repository.deleteNotification(notice.id));
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Notificaciones previas'), findsOneWidget);
+
+      await select('Eliminar');
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+      verify(() => repository.deleteNotification(notice.id)).called(1);
+      expect(find.text('Notificaciones previas'), findsNothing);
+    },
+  );
   test('formato compartido de la hora del aviso', () {
     final now = DateTime(2026, 12, 10, 18);
     expect(
@@ -449,7 +543,7 @@ void main() {
     await tester.pumpWidget(screen);
     expect(message, findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    verify(() => repository.listNotifications()).called(1);
+    verify(() => repository.listNotifications()).called(2);
     verify(() => genealogy.request('request')).called(1);
     verify(() => genealogy.request('second')).called(1);
   });
@@ -1212,7 +1306,7 @@ void main() {
     verifyNever(() => repository.getDetail(any()));
   });
 
-  const notice = NotificationItem(
+  const invitation = NotificationItem(
     id: '11111111-1111-4111-8111-111111111111',
     transferId: '22222222-2222-4222-8222-222222222222',
     title:
@@ -1221,16 +1315,18 @@ void main() {
     type: NotificationItem.transferReceived,
   );
 
-  for (final (source, status) in [
-    ('campanita', 'PENDING'),
-    ('campanita', 'EXPIRED'),
-    ('campanita', 'ACCEPTED'),
-    ('campanita', 'PARTIALLY_ACCEPTED'),
-    ('campanita', 'REJECTED'),
-    ('push', 'PENDING'),
-    ('push', 'EXPIRED'),
-    ('push', 'ACCEPTED'),
-    ('primer plano', 'PENDING'),
+  for (final (source, status, result) in [
+    ('campanita', 'PENDING', false),
+    ('campanita', 'EXPIRED', false),
+    ('campanita', 'ACCEPTED', false),
+    ('campanita', 'PARTIALLY_ACCEPTED', false),
+    ('campanita', 'REJECTED', false),
+    ('push', 'PENDING', false),
+    ('push', 'EXPIRED', false),
+    ('push', 'ACCEPTED', false),
+    ('primer plano', 'PENDING', false),
+    ('push', 'ACCEPTED', true),
+    ('push', 'REJECTED', true),
   ]) {
     testWidgets('$source abre el detalle vigente de una solicitud $status', (
       tester,
@@ -1241,9 +1337,18 @@ void main() {
         () => auth.stream,
       ).thenAnswer((_) => const Stream<AuthState>.empty());
       final repository = _Repository();
+      final notice = result
+          ? NotificationItem(
+              id: invitation.id,
+              transferId: invitation.transferId,
+              title: '',
+              text: '',
+              type: 'ANIMAL_TRANSFER_$status',
+            )
+          : invitation;
       when(
         () => repository.listNotifications(),
-      ).thenAnswer((_) async => const TransferPage([notice], null));
+      ).thenAnswer((_) async => TransferPage([notice], null));
       final previewCache = IncomingTransferCache(repository);
       when(
         () => repository.getNotification(notice.id),
@@ -1376,7 +1481,10 @@ void main() {
       } else {
         expect(accept, findsNothing);
         expect(reject, findsNothing);
-        expect(find.byType(AnimalTransferDetailScreen), findsNothing);
+        expect(
+          find.byType(AnimalTransferDetailScreen),
+          result ? findsOneWidget : findsNothing,
+        );
         expect(
           find.text('El tiempo de la transferencia expiró'),
           status == 'EXPIRED' ? findsOneWidget : findsNothing,
@@ -1391,7 +1499,7 @@ void main() {
           find.byType(AnimalTransferNotificationsScreen, skipOffstage: false),
           findsNothing,
         );
-        if (status == 'PENDING') {
+        if (status == 'PENDING' || result) {
           tester.state<NavigatorState>(find.byType(Navigator)).pop();
           await tester.pumpAndSettle();
         }

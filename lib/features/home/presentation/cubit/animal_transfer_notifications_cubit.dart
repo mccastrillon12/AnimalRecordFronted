@@ -1,3 +1,4 @@
+import 'package:animal_record/core/network/api_exception.dart';
 import 'dart:async';
 
 import 'package:animal_record/features/home/presentation/utils/transfer_error_feedback.dart';
@@ -41,6 +42,7 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
   final _failedGenealogyRequests = <String>{};
   final _animalIcons = <String, Future<({String code, String species})?>>{};
   final _markingRead = <String>{};
+  final _confirmedChanges = <String, NotificationItem?>{};
   TransferNotificationsCubit(this.repository, {this.onAnimalOwnershipChanged})
     : super(const TransferNotificationsState());
 
@@ -64,6 +66,7 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     _readAllKey = null;
     _markingAll = false;
     _markingRead.clear();
+    _confirmedChanges.clear();
     if (!isClosed) emit(const TransferNotificationsState());
   }
 
@@ -142,9 +145,17 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     }
   }
 
-  Future<void> refresh() {
+  Future<void> refresh({bool reconcile = false}) {
+    final session = _sessionGeneration;
+    if (_refreshing case final pending? when reconcile) {
+      return pending.then((_) async {
+        if (!isClosed && session == _sessionGeneration) {
+          await refresh(reconcile: true);
+        }
+      });
+    }
     if (_refreshing case final pending?) return pending;
-    final pending = _refresh();
+    final pending = _refresh(reconcile: reconcile);
     _refreshing = pending;
     return pending.whenComplete(() async {
       if (!identical(_refreshing, pending)) return;
@@ -156,7 +167,7 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
     });
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({required bool reconcile}) async {
     final generation = ++_generation;
     emit(
       TransferNotificationsState(
@@ -171,16 +182,28 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
       var page = await repository.listNotifications();
       if (isClosed || generation != _generation) return;
       final fetched = <String, NotificationItem>{};
+      final seenCursors = <String>{};
       while (true) {
         fetched.addEntries(page.items.map((item) => MapEntry(item.id, item)));
         final next = page.nextCursor;
         if (next == null ||
-            cachedIds.isEmpty ||
-            page.items.any((item) => cachedIds.contains(item.id))) {
+            !seenCursors.add(next) ||
+            (reconcile
+                ? fetched.length >= cachedIds.length
+                : cachedIds.isEmpty ||
+                      page.items.any((item) => cachedIds.contains(item.id)))) {
           break;
         }
         page = await repository.listNotifications(cursor: next);
         if (isClosed || generation != _generation) return;
+      }
+      // The write response can arrive before the list reflects the change.
+      for (final entry in _confirmedChanges.entries) {
+        if (entry.value case final notice?) {
+          fetched[entry.key] = notice;
+        } else {
+          fetched.remove(entry.key);
+        }
       }
       final additions = fetched.values.where(
         (item) => !cachedIds.contains(item.id),
@@ -199,15 +222,19 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
         _genealogyRequests.remove(id);
       }
       _failedGenealogyRequests.clear();
-      final items = [
-        ...additions,
-        for (final item in state.items)
-          if (item.readAt == null && fetched[item.id]?.readAt != null)
-            item.withReadAt(fetched[item.id]!.readAt!)
-          else
-            item,
-      ];
-      final cursor = cachedIds.isEmpty ? page.nextCursor : state.cursor;
+      final items = reconcile
+          ? fetched.values.toList()
+          : [
+              ...additions,
+              for (final item in state.items)
+                if (item.readAt == null && fetched[item.id]?.readAt != null)
+                  item.withReadAt(fetched[item.id]!.readAt!)
+                else
+                  item,
+            ];
+      final cursor = reconcile || cachedIds.isEmpty
+          ? page.nextCursor
+          : state.cursor;
       _lastRefresh = DateTime.now();
       emit(
         TransferNotificationsState(
@@ -350,6 +377,56 @@ class TransferNotificationsCubit extends Cubit<TransferNotificationsState> {
       return null;
     } finally {
       if (session == _sessionGeneration) _markingRead.remove(id);
+    }
+  }
+
+  Future<void> changeNotice(String id, {required bool delete}) async {
+    if (!_markingRead.add(id)) return;
+    final session = _sessionGeneration;
+    bool sameSession() => !isClosed && session == _sessionGeneration;
+    NotificationItem? updated;
+    try {
+      try {
+        if (delete) {
+          await repository.deleteNotification(id);
+        } else {
+          updated = await repository.markNotificationUnread(id);
+          if (updated.id != id || updated.readAt != null) {
+            throw const FormatException('Respuesta de notificación inválida.');
+          }
+        }
+      } on ApiException catch (error) {
+        if (error.statusCode != 404) rethrow;
+      }
+      if (!sameSession()) return;
+      _confirmedChanges[id] = updated;
+      emit(
+        TransferNotificationsState(
+          items: [
+            for (final item in state.items)
+              if (item.id != id) item else if (updated != null) updated,
+          ],
+          cursor: state.cursor,
+          unreadCount: state.unreadCount,
+        ),
+      );
+      await refresh(reconcile: true);
+    } catch (error) {
+      if (sameSession()) {
+        emit(
+          TransferNotificationsState(
+            items: state.items,
+            cursor: state.cursor,
+            unreadCount: state.unreadCount,
+            error: _message(error),
+          ),
+        );
+      }
+    } finally {
+      if (sameSession()) {
+        _confirmedChanges.remove(id);
+        _markingRead.remove(id);
+      }
     }
   }
 

@@ -295,6 +295,17 @@ class AnimalTransferRemoteDataSource {
     return response.data!;
   }
 
+  Future<Map<String, dynamic>> markNotificationUnread(String id) async {
+    final response = await apiClient.patch<Map<String, dynamic>>(
+      '/notifications/${Uri.encodeComponent(id)}/unread',
+    );
+    return response.data!;
+  }
+
+  Future<void> deleteNotification(String id) async {
+    await apiClient.delete<void>('/notifications/${Uri.encodeComponent(id)}');
+  }
+
   Future<Map<String, dynamic>> getNotification(String id) async {
     final response = await apiClient.get<Map<String, dynamic>>(
       '/notifications/${Uri.encodeComponent(id)}',

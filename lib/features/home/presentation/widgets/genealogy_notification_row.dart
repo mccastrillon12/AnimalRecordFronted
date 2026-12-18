@@ -7,6 +7,7 @@ import 'package:animal_record/features/home/presentation/utils/genealogy_request
 import 'package:animal_record/features/home/presentation/utils/notification_date_label.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
 import 'package:flutter/material.dart';
+import 'package:animal_record/core/widgets/display/app_user_avatar.dart';
 
 class GenealogyNotificationRow extends StatelessWidget {
   const GenealogyNotificationRow({
@@ -170,16 +171,26 @@ class GenealogyNotificationRow extends StatelessWidget {
           children: [
             Stack(
               children: [
-                ClipOval(
-                  child: AnimalFamilyIconBox(
-                    family: '',
-                    species: species,
-                    code: code,
+                if (_tutorName case final name?)
+                  AppUserAvatar(
+                    name: name,
                     size: 42,
-                    iconSize: 24,
+                    borderRadius: 21,
+                    imageUrl: request?.incoming == true
+                        ? request?.senderProfilePictureUrl
+                        : request?.responderProfilePictureUrl,
+                  )
+                else
+                  ClipOval(
+                    child: AnimalFamilyIconBox(
+                      family: '',
+                      species: species,
+                      code: code,
+                      size: 42,
+                      iconSize: 24,
+                    ),
                   ),
-                ),
-                if (onRead != null)
+                if (item.readAt == null)
                   const Positioned(
                     top: 2,
                     right: 1,
