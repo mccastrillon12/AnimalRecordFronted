@@ -4719,8 +4719,12 @@ void main() {
       final rootActions = configuredTooltip('Agregar parentesco de Thor');
       await tester.tap(rootActions);
       await tester.pumpAndSettle();
-      expect(find.byType(ListTile), findsNWidgets(4));
-      expect(find.widgetWithText(ListTile, 'Hermano'), findsOneWidget);
+      expect(
+        tester
+            .widgetList<ListTile>(find.byType(ListTile))
+            .map((tile) => (tile.title as Text).data),
+        ['Progenitores', 'Hermano', 'Pareja', 'Cría'],
+      );
       expect(
         tester
             .widget<ListTile>(find.widgetWithText(ListTile, 'Progenitores'))

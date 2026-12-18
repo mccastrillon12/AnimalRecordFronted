@@ -46,6 +46,7 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
     this.notifications,
     this.previewCache,
     this.initialNotification,
+    this.openInitialNotification = false,
   });
 
   final AnimalTransferRepository repository;
@@ -53,6 +54,7 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
   final TransferNotificationsCubit? notifications;
   final IncomingTransferPreviewRepository? previewCache;
   final NotificationItem? initialNotification;
+  final bool openInitialNotification;
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +63,7 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
       push: push,
       previewCache: previewCache,
       initialNotification: initialNotification,
+      openInitialNotification: openInitialNotification,
     );
     if (notifications case final cubit?) {
       return BlocProvider.value(value: cubit, child: body);
@@ -78,12 +81,14 @@ class _NotificationsBody extends StatefulWidget {
     this.push,
     this.previewCache,
     this.initialNotification,
+    required this.openInitialNotification,
   });
 
   final AnimalTransferRepository repository;
   final PushNotifications? push;
   final IncomingTransferPreviewRepository? previewCache;
   final NotificationItem? initialNotification;
+  final bool openInitialNotification;
 
   @override
   State<_NotificationsBody> createState() => _NotificationsBodyState();
@@ -119,6 +124,14 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     if (_ownerId case final id?) {
       _cubit.useAccount(id);
       unawaited(_cubit.refresh(reconcile: true));
+    }
+    if (widget.openInitialNotification && _focusedNotification != null) {
+      final item = _focusedNotification!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _sameAccount) {
+          unawaited(_open(item, [if (item.readAt == null) item.id]));
+        }
+      });
     }
     _received = widget.push?.received.listen((message) {
       if (TransferPushTarget.parse(message.data) != null && _active) {

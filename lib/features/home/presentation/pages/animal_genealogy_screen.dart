@@ -33,9 +33,9 @@ import 'package:uuid/uuid.dart';
 
 enum _Branch {
   parents('Progenitores'),
+  sibling('Hermano'),
   partner('Pareja'),
-  child('Cría'),
-  sibling('Hermano');
+  child('Cría');
 
   final String label;
   const _Branch(this.label);
@@ -816,9 +816,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
     final branch = await _choose(
       {
         _Branch.parents: _Branch.parents.label,
+        _Branch.sibling: _Branch.sibling.label,
         _Branch.partner: _Branch.partner.label,
         if (canAddChild()) _Branch.child: _Branch.child.label,
-        _Branch.sibling: _Branch.sibling.label,
       },
       title: relative?.name,
       disabled: {if (!_canAddParents(parents, relative)) _Branch.parents},
