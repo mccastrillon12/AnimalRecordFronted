@@ -1,3 +1,4 @@
+import 'animal_weight_input.dart';
 import 'package:animal_record/core/utils/initial_capital_text_formatter.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -116,34 +117,22 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
   void _onWeightKgChanged() {
     if (_isConverting) return;
     _isConverting = true;
-    final text = _weightKgController.text.trim();
-    if (text.isEmpty) {
-      _weightLbController.clear();
-    } else {
-      final kg = double.tryParse(text.replaceAll(',', '.'));
-      if (kg != null) {
-        final lb = (kg * 2.20462);
-        final lbStr = lb.toStringAsFixed(2).replaceAll('.', ',');
-        _weightLbController.text = lbStr;
-      }
-    }
+    syncAnimalWeight(
+      _weightKgController.text,
+      _weightLbController,
+      fromKg: true,
+    );
     _isConverting = false;
   }
 
   void _onWeightLbChanged() {
     if (_isConverting) return;
     _isConverting = true;
-    final text = _weightLbController.text.trim();
-    if (text.isEmpty) {
-      _weightKgController.clear();
-    } else {
-      final lb = double.tryParse(text.replaceAll(',', '.'));
-      if (lb != null) {
-        final kg = (lb / 2.20462);
-        final kgStr = kg.toStringAsFixed(2).replaceAll('.', ',');
-        _weightKgController.text = kgStr;
-      }
-    }
+    syncAnimalWeight(
+      _weightLbController.text,
+      _weightKgController,
+      fromKg: false,
+    );
     _isConverting = false;
   }
 
@@ -1184,35 +1173,9 @@ class _AnimalInfoStep extends StatelessWidget {
                             Row(
                               children: [
                                 Expanded(
-                                  child: CustomTextField(
-                                    label: '',
-                                    hint: '- kg',
-                                    suffixText: 'kg',
-                                    suffixTextWhenNotEmpty: true,
+                                  child: animalWeightInput(
                                     controller: weightKgController,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                    maxLength: 7,
-                                    inputFormatters: [
-                                      TextInputFormatter.withFunction((
-                                        oldValue,
-                                        newValue,
-                                      ) {
-                                        return newValue.copyWith(
-                                          text: newValue.text.replaceAll(
-                                            '.',
-                                            ',',
-                                          ),
-                                        );
-                                      }),
-                                    ],
-                                    strictValidation: true,
-                                    allowPattern: RegExp(r'^[0-9,]+$'),
-                                    patternErrorMessage:
-                                        'Solo se permiten números y comas.',
-                                    hideErrorText: true,
+                                    unit: 'kg',
                                     onErrorChanged: (error) {
                                       if (weightErrorText != error) {
                                         onWeightErrorChanged(error);
@@ -1222,35 +1185,9 @@ class _AnimalInfoStep extends StatelessWidget {
                                 ),
                                 const SizedBox(width: AppSpacing.m),
                                 Expanded(
-                                  child: CustomTextField(
-                                    label: '',
-                                    hint: '- lb',
-                                    suffixText: 'lb',
-                                    suffixTextWhenNotEmpty: true,
+                                  child: animalWeightInput(
                                     controller: weightLbController,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                    maxLength: 7,
-                                    inputFormatters: [
-                                      TextInputFormatter.withFunction((
-                                        oldValue,
-                                        newValue,
-                                      ) {
-                                        return newValue.copyWith(
-                                          text: newValue.text.replaceAll(
-                                            '.',
-                                            ',',
-                                          ),
-                                        );
-                                      }),
-                                    ],
-                                    strictValidation: true,
-                                    allowPattern: RegExp(r'^[0-9,]+$'),
-                                    patternErrorMessage:
-                                        'Solo se permiten números y comas.',
-                                    hideErrorText: true,
+                                    unit: 'lb',
                                     onErrorChanged: (error) {
                                       if (weightErrorText != error) {
                                         onWeightErrorChanged(error);

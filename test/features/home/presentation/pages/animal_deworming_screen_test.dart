@@ -30,6 +30,23 @@ class _CapturePdfExport extends Fake
 }
 
 void main() {
+  test('Numeric doses round-trip for every catalog product', () {
+    for (final entry in {
+      'Suspensión oral': 'ml',
+      'Inyectable': 'ml',
+      'Spray': 'ml',
+      'Shampoo': 'ml',
+      'Tableta o comprimidos': 'Tabletas',
+      'Tabletas masticables': 'Tabletas',
+      'Pipeta': 'ud',
+      'Collar': 'ud',
+      'Pasta oral': 'g',
+    }.entries) {
+      expect(dewormingDoseUnit(entry.key), entry.value);
+      expect(editableDewormingDose('0,75 ${entry.value}'), '0,75');
+    }
+    expect(editableDewormingDose('Media tableta'), 'Media tableta');
+  });
   test('application day follows Colombia at the UTC day boundary', () {
     expect(
       dewormingApplicationToday(DateTime.utc(2026, 12, 18, 3, 8)),
@@ -108,7 +125,18 @@ void main() {
     expect(find.text('Ingresa el peso del animal en kg o lb.'), findsOneWidget);
     await tester.enterText(kg, '5');
     await tester.pump();
-    expect(find.text('11.02'), findsOneWidget);
+    expect(find.text('11,02'), findsOneWidget);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '5.2',
+        selection: TextSelection.collapsed(offset: 2),
+      ),
+    );
+    await tester.pump();
+    final controller = tester.widget<TextField>(kg).controller!;
+    expect(controller.text, '5,2');
+    expect(controller.selection.baseOffset, 2);
+    expect(find.text('11,46'), findsOneWidget);
     await tester.enterText(kg, '');
     for (final entry in {
       'Marca': 'Marca de prueba',
@@ -474,7 +502,7 @@ void main() {
       );
       expect(
         tester.widget<TextField>(field).controller!.text,
-        unit == 'kg' ? '8.0' : '17.64',
+        unit == 'kg' ? '8,0' : '17,64',
       );
     }
     final datePosition = tester.getTopLeft(header);
@@ -575,7 +603,7 @@ void main() {
       if (entry.value == '0,75') {
         expect(
           tester.widget<TextField>(entry.key).decoration?.suffixText,
-          'ml',
+          'Tabletas',
         );
       }
     }
@@ -583,7 +611,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(savedPayload?['type'], 'EXTERNAL');
     expect(savedPayload?['productTypeId'], 'external-chewable');
-    expect(savedPayload?['dose'], '0,75 ml');
+    expect(savedPayload?['dose'], '0,75 Tabletas');
     expect(savedPayload?['appliedOn'], appliedOn);
     expect(savedPayload?['weight'], 7);
     expect(savedPayload?.containsKey('source'), isFalse);

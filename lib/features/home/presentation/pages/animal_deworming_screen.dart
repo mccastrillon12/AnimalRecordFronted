@@ -1,3 +1,4 @@
+import '../widgets/animal_weight_input.dart';
 import 'package:animal_record/features/home/domain/entities/agenda_event.dart';
 import 'package:animal_record/features/home/domain/services/agenda_dates.dart';
 import 'dart:async';
@@ -927,6 +928,8 @@ class _DewormingFormState extends State<_DewormingForm> {
   DateTime? next;
   String type = 'INTERNAL', unit = 'KG';
   String? productTypeId;
+  String? productTypeName;
+  String get _doseUnit => dewormingDoseUnit(productTypeName);
   late Future<Map<String, String>> productTypes;
   bool reminder = false, saving = false;
   List<int> days = [];
@@ -942,10 +945,11 @@ class _DewormingFormState extends State<_DewormingForm> {
     if (record != null) {
       type = record.type;
       productTypeId = record.productTypeId;
+      productTypeName = record.productTypeName;
       applied = StringFormatters.parseCivilDate(record.appliedOn) ?? applied;
       next = StringFormatters.parseCivilDate(record.nextDoseDate);
       brand.text = record.brand;
-      dose.text = record.dose;
+      dose.text = editableDewormingDose(record.dose);
       manufacturer.text = record.data['manufacturer'] as String? ?? '';
       notes.text = record.data['notes'] as String? ?? '';
       days = (record.data['reminderDays'] as List? ?? [])
@@ -954,7 +958,7 @@ class _DewormingFormState extends State<_DewormingForm> {
       reminder = days.isNotEmpty;
       showLabel = record.hasLabel;
     }
-    productTypes = widget.service.productTypes(type);
+    productTypes = _loadProductTypes();
     final weightKg = record == null
         ? widget.current?.weightKg
         : (record.data['weightKg'] as num?)?.toDouble();
@@ -965,15 +969,15 @@ class _DewormingFormState extends State<_DewormingForm> {
         weightLb != null &&
         weightLb.isFinite &&
         weightLb > 0) {
-      lb.text = weightLb.toString();
+      lb.text = weightLb.toString().replaceAll('.', ',');
       _sync(false);
       return;
     }
     if (weightKg != null && weightKg.isFinite && weightKg > 0) {
-      kg.text = weightKg.toString();
+      kg.text = weightKg.toString().replaceAll('.', ',');
       _sync(true);
     } else if (weightLb != null && weightLb.isFinite && weightLb > 0) {
-      lb.text = weightLb.toString();
+      lb.text = weightLb.toString().replaceAll('.', ',');
       _sync(false);
     }
     if (record == null && kg.text.isNotEmpty) {
@@ -1012,11 +1016,7 @@ class _DewormingFormState extends State<_DewormingForm> {
 
   void _sync(bool fromKg) {
     unit = fromKg ? 'KG' : 'LB';
-    final value = double.tryParse((fromKg ? kg : lb).text.replaceAll(',', '.'));
-    final target = fromKg ? lb : kg;
-    target.text = value == null
-        ? ''
-        : (fromKg ? value * 2.20462262 : value / 2.20462262).toStringAsFixed(2);
+    syncAnimalWeight((fromKg ? kg : lb).text, fromKg ? lb : kg, fromKg: fromKg);
   }
 
   @override
@@ -1270,9 +1270,9 @@ class _DewormingFormState extends State<_DewormingForm> {
                       _input(
                         dose,
                         'Dosis',
-                        hint: '-ml',
+                        hint: '-$_doseUnit',
                         suffix: _numericDose.hasMatch(dose.text.trim())
-                            ? 'ml'
+                            ? _doseUnit
                             : null,
                         maxLength: _doseMaxLength,
                         validator: (_) => _savedDose.length > _doseMaxLength
@@ -1416,8 +1416,22 @@ class _DewormingFormState extends State<_DewormingForm> {
     setState(() {
       type = value;
       productTypeId = null;
-      productTypes = widget.service.productTypes(type);
+      productTypeName = null;
+      productTypes = _loadProductTypes();
     });
+  }
+
+  Future<Map<String, String>> _loadProductTypes() async {
+    final requestedType = type;
+    final options = await widget.service.productTypes(requestedType);
+    final name = options[productTypeId];
+    if (mounted &&
+        requestedType == type &&
+        name != null &&
+        name != productTypeName) {
+      setState(() => productTypeName = name);
+    }
+    return options;
   }
 
   Widget _productTypeField() => FutureBuilder<Map<String, String>>(
@@ -1446,7 +1460,10 @@ class _DewormingFormState extends State<_DewormingForm> {
             isInline: true,
             scrollIntoViewOnOpen: false,
             preserveOrder: true,
-            onChanged: (value) => setState(() => productTypeId = value),
+            onChanged: (value) => setState(() {
+              productTypeId = value;
+              productTypeName = options[value];
+            }),
             showClearOption: false,
           ),
           if (snapshot.hasError && !loading)
@@ -1455,9 +1472,7 @@ class _DewormingFormState extends State<_DewormingForm> {
               child: TextButton(
                 onPressed: saving
                     ? null
-                    : () => setState(
-                        () => productTypes = widget.service.productTypes(type),
-                      ),
+                    : () => setState(() => productTypes = _loadProductTypes()),
                 child: const Text('Reintentar cargar tipos de producto'),
               ),
             ),
@@ -1467,14 +1482,10 @@ class _DewormingFormState extends State<_DewormingForm> {
   );
 
   Widget _weightInput(TextEditingController controller, String suffix) =>
-      CustomTextField(
-        label: '',
-        hint: '- $suffix',
-        suffixText: suffix,
-        suffixTextWhenNotEmpty: true,
+      animalWeightInput(
         controller: controller,
+        unit: suffix,
         enabled: !saving,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
         validator: (value) =>
             unit == suffix.toUpperCase() && !_validWeight(value)
             ? 'Peso inválido'
@@ -1568,7 +1579,7 @@ class _DewormingFormState extends State<_DewormingForm> {
 
   String get _savedDose {
     final value = dose.text.trim();
-    return _numericDose.hasMatch(value) ? '$value ml' : value;
+    return _numericDose.hasMatch(value) ? '$value $_doseUnit' : value;
   }
 
   String get _weightText => (unit == 'KG' ? kg : lb).text.trim();
@@ -1604,4 +1615,23 @@ class _DewormingFormState extends State<_DewormingForm> {
           : validator?.call(value),
     ),
   );
+}
+
+String dewormingDoseUnit(String? productName) =>
+    switch (productName?.trim().toLowerCase()) {
+      'tableta o comprimidos' ||
+      'tableta o comprimido' ||
+      'tableta masticable' ||
+      'tabletas masticables' => 'Tabletas',
+      'pipeta' || 'collar' => 'ud',
+      'pasta oral' => 'g',
+      _ => 'ml',
+    };
+
+String editableDewormingDose(String saved) {
+  final match = RegExp(
+    r'^(\d+(?:[.,]\d*)?)\s+(?:ml|Tabletas|ud|g)$',
+    caseSensitive: false,
+  ).firstMatch(saved.trim());
+  return match?.group(1) ?? saved;
 }
