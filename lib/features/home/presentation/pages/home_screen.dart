@@ -23,6 +23,7 @@ import 'package:animal_record/features/shared_files/presentation/shared_file_upl
 import 'package:animal_record/features/shared_files/presentation/shared_file_upload_result.dart';
 import '../widgets/user_header.dart';
 import '../widgets/agenda_content.dart';
+import '../widgets/home_agenda_cards.dart';
 import '../widgets/navigation_menu.dart';
 import '../widgets/animals_section.dart';
 import '../widgets/my_animals_content.dart';
@@ -42,6 +43,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Which section of the nav menu is active.
   /// null = Inicio (home), 'mis_animales' = Mis animales page, etc.
   String? _activeSection;
+  DateTime? _agendaDate;
+  int _agendaRequest = 0;
   bool _agendaVisited = false;
   bool _isPresentingPendingSharedUpload = false;
   bool _restoringNotifications = false;
@@ -239,10 +242,13 @@ class _HomeScreenState extends State<HomeScreen> {
                             visible: _activeSection == homeAgendaSection,
                             maintainState: true,
                             child: AgendaContent(
-                              key: ValueKey(state.user.id),
+                              key: ValueKey((state.user.id, _agendaRequest)),
+                              initialDate: _agendaDate,
                               active: _activeSection == homeAgendaSection,
                               repository: sl<AgendaRepository>(),
-                              initialEventId: widget.initialAgendaEventId,
+                              initialEventId: _agendaDate == null
+                                  ? widget.initialAgendaEventId
+                                  : null,
                               getAnimals: () => cubit.animals,
                               refreshAnimals: () async {
                                 await cubit.refreshAnimals();
@@ -306,6 +312,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             Expanded(
               child: AnimalsSection(
+                beforeAnimals: HomeAgendaCards(
+                  key: ValueKey(userId),
+                  repository: sl<AgendaRepository>(),
+                  onSelect: (day) {
+                    _agendaDate = day;
+                    _agendaRequest++;
+                    _navigateToSection(homeAgendaSection);
+                  },
+                ),
                 onViewAll: () => _navigateToSection(homeMyAnimalsSection),
                 refreshIndicatorKey: _homeRefreshKey,
               ),

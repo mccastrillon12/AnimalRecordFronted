@@ -75,7 +75,7 @@ class _AgendaContentState extends State<AgendaContent> {
   @override
   void initState() {
     super.initState();
-    if (widget.active) unawaited(_load());
+    if (widget.active) unawaited(_loadInitial());
     final eventId = widget.initialEventId;
     if (eventId != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -106,6 +106,18 @@ class _AgendaContentState extends State<AgendaContent> {
   void dispose() {
     _eventLoadingOverlay.hide();
     super.dispose();
+  }
+
+  Future<void> _loadInitial() async {
+    final focus = _focusGeneration;
+    await _load();
+    if (mounted &&
+        widget.active &&
+        widget.initialDate != null &&
+        widget.initialEventId == null &&
+        focus == _focusGeneration) {
+      await _selectDay(_selectedDay);
+    }
   }
 
   Future<void> _load({bool clear = false}) async {
