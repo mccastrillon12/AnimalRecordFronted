@@ -233,10 +233,15 @@ void main() {
     verify(() => repository.markNotificationRead(notificationId)).called(1);
   });
 
-  for (final added in [false, true]) {
-    testWidgets('genealogy link notice navigation (added: $added)', (
-      tester,
-    ) async {
+  for (final type in [
+    NotificationItem.genealogyLinkAdded,
+    NotificationItem.genealogyLinkRemoved,
+    NotificationItem.genealogyAccepted,
+    'ANIMAL_GENEALOGY_REJECTED',
+    NotificationItem.genealogyResponseAccepted,
+    NotificationItem.genealogyResponseRejected,
+  ]) {
+    testWidgets('genealogy link notice navigation ($type)', (tester) async {
       final auth = _AuthBloc();
       final repository = _Repository();
       final loadAnimal = _GetAnimal();
@@ -248,18 +253,36 @@ void main() {
       addTearDown(() => di.sl.unregister<AnimalGenealogyRepository>());
       di.sl.registerSingleton<GetAnimalByIdUseCase>(loadAnimal);
       addTearDown(() => di.sl.unregister<GetAnimalByIdUseCase>());
+      final result =
+          type != NotificationItem.genealogyLinkRemoved &&
+          type != NotificationItem.genealogyLinkAdded;
+      final alreadyRead = type.endsWith('REJECTED');
+      if (result) {
+        when(() => genealogy.request('request')).thenAnswer(
+          (_) async => GenealogyRequest(
+            id: 'request',
+            sourceAnimalId: 'thor',
+            sourceName: 'Thor',
+            targetAnimalId: 'other',
+            targetName: 'Otro',
+            relationship: GenealogyRelationship.partner,
+            status: alreadyRead ? 'REJECTED' : 'ACCEPTED',
+            incoming: false,
+          ),
+        );
+      }
       final item = NotificationItem(
         id: 'removal',
         transferId: '',
-        animalId: 'thor',
+        animalId: result ? 'other' : 'thor',
+        genealogyRequestId: result ? 'request' : null,
+        readAt: alreadyRead ? DateTime(2026) : null,
         title: '',
         text: '',
         genealogyRemovalActorName: 'María Ruiz',
         genealogyAdditionActorName: 'María Ruiz',
         genealogyAdditionFamilyBranchId: 'family',
-        type: added
-            ? NotificationItem.genealogyLinkAdded
-            : NotificationItem.genealogyLinkRemoved,
+        type: type,
       );
       when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
       when(
@@ -300,19 +323,31 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final message = find.textContaining(
-        added ? 'María Ruiz agregó' : 'María Ruiz eliminó',
-        findRichText: true,
-      );
+      final message = result
+          ? find.byType(GenealogyNotificationRow)
+          : find.textContaining(
+              type == NotificationItem.genealogyLinkAdded
+                  ? 'María Ruiz agregó'
+                  : 'María Ruiz eliminó',
+              findRichText: true,
+            );
       expect(message, findsOneWidget);
       expect(find.text('Confirmar'), findsNothing);
       await tester.tap(message);
       await tester.pumpAndSettle();
       expect(
         find.byType(AnimalGenealogyScreen),
-        added ? findsOneWidget : findsNothing,
+        type == NotificationItem.genealogyLinkRemoved
+            ? findsNothing
+            : findsOneWidget,
       );
-      verify(() => repository.markNotificationRead(item.id)).called(1);
+      if (alreadyRead) {
+        verifyNever(() => repository.markNotificationRead(item.id));
+      } else {
+        verify(() => repository.markNotificationRead(item.id)).called(1);
+      }
+      if (result)
+        verify(() => genealogy.tree('thor', periodId: null)).called(1);
     });
   }
 

@@ -357,12 +357,40 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     }
   }
 
-  Future<void> _openGenealogy(String animalId) async {
+  Future<void> _openGenealogyResult(
+    NotificationItem item,
+    GenealogyRequest? request,
+    List<String> unreadIds,
+  ) async {
+    if (_opening || !_sameAccount) return;
+    _opening = true;
+    try {
+      await _markRead(unreadIds);
+      if (!mounted || !_sameAccount) return;
+      final id = request?.sourceAnimalId ?? item.animalId;
+      if (id == null || id.trim().isEmpty) {
+        ErrorDisplay.showError(
+          context,
+          'No se pudo identificar el animal de la solicitud.',
+        );
+        return;
+      }
+      await _openGenealogy(id, requireOwnership: true);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _openGenealogy(
+    String animalId, {
+    bool requireOwnership = false,
+  }) async {
     try {
       final result = await di.sl<GetAnimalByIdUseCase>()(animalId);
       if (!mounted || !_sameAccount) return;
       final animal = result.fold((_) => null, (animal) => animal);
-      if (animal?.id == animalId) {
+      if (animal?.id == animalId &&
+          (!requireOwnership || animal?.ownerId == _ownerId)) {
         await Navigator.of(context).push<void>(
           MaterialPageRoute(
             builder: (_) => AnimalGenealogyScreen(
@@ -473,6 +501,14 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
               final request = snapshot.data;
               final code = request?.codeFor(animalId) ?? '';
               final received = item.type == NotificationItem.genealogyReceived;
+              final isSenderResult =
+                  request?.incoming != true &&
+                  const {
+                    NotificationItem.genealogyAccepted,
+                    'ANIMAL_GENEALOGY_REJECTED',
+                    NotificationItem.genealogyResponseAccepted,
+                    NotificationItem.genealogyResponseRejected,
+                  }.contains(item.type);
               final canDecide = received && request?.canDecide == true;
               return FutureBuilder<({String code, String species})?>(
                 future:
@@ -489,6 +525,11 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                   request: request,
                   code: code.isEmpty ? icon.data?.code ?? '' : code,
                   species: code.isEmpty ? icon.data?.species ?? '' : '',
+                  onOpen: isSenderResult
+                      ? () => unawaited(
+                          _openGenealogyResult(item, request, unreadIds),
+                        )
+                      : null,
                   onRead: item.type == NotificationItem.genealogyLinkAdded
                       ? () => unawaited(_open(item, unreadIds))
                       : unreadIds.isEmpty

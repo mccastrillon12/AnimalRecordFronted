@@ -16,6 +16,7 @@ class GenealogyNotificationRow extends StatelessWidget {
     required this.code,
     required this.species,
     this.onRead,
+    this.onOpen,
     required this.showActions,
     this.onDecide,
   });
@@ -25,6 +26,7 @@ class GenealogyNotificationRow extends StatelessWidget {
   final String code;
   final String species;
   final VoidCallback? onRead;
+  final VoidCallback? onOpen;
   final bool showActions;
   final ValueChanged<bool>? onDecide;
 
@@ -160,7 +162,7 @@ class GenealogyNotificationRow extends StatelessWidget {
       fontWeight: FontWeight.w600,
     );
     return InkWell(
-      onTap: onRead,
+      onTap: onOpen ?? onRead,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, AppSpacing.s, AppSpacing.m, 14),
         child: Row(
