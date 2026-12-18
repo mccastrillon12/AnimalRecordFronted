@@ -47,6 +47,8 @@ typedef _RegisteredPreview = ({
   String? imageUrl,
   bool? sameOwner,
   DateTime? birthDate,
+  int? approximateAgeMinMonths,
+  int? approximateAgeMaxMonths,
   DateTime? deathDate,
   bool? isAlive,
   String? ownerName,
@@ -1503,7 +1505,11 @@ class _AnimalTreeState extends State<_AnimalTree> {
               : '$label con ${familyPartner.name}',
           searchById: searchById,
           coParent: saved?.partner ?? familyPartner,
-          children: saved?.children ?? const [],
+          // A partner request establishes parentage only for the child
+          // explicitly included in the request.
+          children: searchById && partner
+              ? [if (completionChild != null) completionChild]
+              : saved?.children ?? const [],
           canUploadPhoto: !requestChild,
           validateCandidate: (candidate) =>
               branchChildren.any(
@@ -2203,6 +2209,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
         sameOwner: preview.sameOwner,
         sex: profile.sex ?? preview.sex,
         birthDate: profile.birthDate ?? preview.birthDate,
+        approximateAgeMinMonths:
+            profile.approximateAgeMinMonths ?? preview.approximateAgeMinMonths,
+        approximateAgeMaxMonths:
+            profile.approximateAgeMaxMonths ?? preview.approximateAgeMaxMonths,
         deathDate: profile.deathDate ?? preview.deathDate,
         isAlive: profile.isAlive ?? preview.isAlive,
         ownerName: profile.tutorName ?? preview.ownerName,
@@ -2265,7 +2275,12 @@ class _AnimalTreeState extends State<_AnimalTree> {
           .firstOrNull,
       sameOwner: owned != null ? true : candidate?.sameOwner,
       ownerName: owned?.ownerName ?? candidate?.ownerName,
-      birthDate: owned?.unknownBirthDate == true
+      approximateAgeMinMonths:
+          owned?.approximateAgeMinMonths ?? candidate?.approximateAgeMinMonths,
+      approximateAgeMaxMonths:
+          owned?.approximateAgeMaxMonths ?? candidate?.approximateAgeMaxMonths,
+      birthDate:
+          (owned?.unknownBirthDate ?? candidate?.unknownBirthDate) == true
           ? null
           : DateTime.tryParse(owned?.birthdate ?? '') ??
                 candidate?.birthDate ??
@@ -2360,9 +2375,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
       birthDate: preview.birthDate,
       deathDate: preview.deathDate,
       approximateAgeMinMonths:
-          owned?.approximateAgeMinMonths ?? link.approximateAgeMinMonths,
+          preview.approximateAgeMinMonths ?? link.approximateAgeMinMonths,
       approximateAgeMaxMonths:
-          owned?.approximateAgeMaxMonths ?? link.approximateAgeMaxMonths,
+          preview.approximateAgeMaxMonths ?? link.approximateAgeMaxMonths,
       sex: preview.sex,
       isAlive: preview.isAlive,
       tutorName:

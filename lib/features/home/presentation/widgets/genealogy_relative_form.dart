@@ -526,7 +526,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
               )
             : _sex,
         widget.searchById
-            ? (details == null ? candidate?.birthDate : details.birthDate)
+            ? _candidateBirthForValidation(details ?? candidate!)
             : _birthDate,
       );
       if (error != null) {
@@ -846,6 +846,8 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
 
   DateTime? _candidateBirthForValidation(GenealogyCandidate candidate) {
     if (!candidate.unknownBirthDate) return candidate.birthDate;
+    final role = widget.validationRelationship ?? widget.relationship;
+    if (!role.isParent && role != GenealogyRelationship.partner) return null;
     final maxMonths = candidate.approximateAgeMaxMonths;
     if (maxMonths == null || maxMonths < 0) return null;
     // Only reject when even the oldest possible candidate is too young.

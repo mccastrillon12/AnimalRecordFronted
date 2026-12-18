@@ -345,10 +345,8 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         details['deathDate'] as String?,
       ),
       isAlive: details['isAlive'] as bool?,
-      approximateAgeMinMonths:
-          (item['animal'] as Map?)?['approximateAgeMinMonths'] as int?,
-      approximateAgeMaxMonths:
-          (item['animal'] as Map?)?['approximateAgeMaxMonths'] as int?,
+      approximateAgeMinMonths: details['approximateAgeMinMonths'] as int?,
+      approximateAgeMaxMonths: details['approximateAgeMaxMonths'] as int?,
       profilePictureUrl: validAnimalImageUrl(
         details['profilePictureUrl'] as String?,
         allowInsecureHttp: false,
@@ -363,6 +361,10 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         name: (item['target'] as Map)['name'] as String,
         code: (item['target'] as Map)['code'] as String?,
         birthDate: _registeredBirthDate(item['target'] as Map),
+        approximateAgeMinMonths:
+            (item['target'] as Map)['approximateAgeMinMonths'] as int?,
+        approximateAgeMaxMonths:
+            (item['target'] as Map)['approximateAgeMaxMonths'] as int?,
         sex: (item['target'] as Map)['sex'] as String?,
         profilePictureUrl: validAnimalImageUrl(
           (item['target'] as Map)['profilePictureUrl'] as String?,

@@ -1900,6 +1900,47 @@ void main() {
     expect(find.text('Pelusa'), findsNothing);
   });
 
+  testWidgets('shows the registered profile age only in the genealogy detail', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    when(() => repository.tree('root')).thenAnswer(
+      (_) async => const [
+        GenealogyRelative(
+          id: 'link',
+          relativeAnimalId: 'eithan',
+          name: 'Eithan',
+          code: 'AR-C075',
+          relationship: GenealogyRelationship.partner,
+        ),
+      ],
+    );
+    when(() => repository.findAnimal('root', 'AR-C075')).thenAnswer(
+      (_) async => const GenealogyCandidate(
+        id: 'eithan',
+        name: 'Eithan',
+        code: 'AR-C075',
+        sameOwner: false,
+        unknownBirthDate: true,
+        approximateAgeMinMonths: 12,
+        approximateAgeMaxMonths: 36,
+        sex: 'MALE',
+      ),
+    );
+    await openTree(tester, repository);
+    expect(find.text('1-3 años'), findsNothing);
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == 'Eithan',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver detalles'));
+    await tester.pumpAndSettle();
+    expect(find.text('Edad aproximada'), findsOneWidget);
+    expect(find.text('1-3 años'), findsOneWidget);
+  });
+
   testWidgets('opens a shared manual child using the viewers branch', (
     tester,
   ) async {
@@ -2852,6 +2893,8 @@ void main() {
       'El progenitor debe haber nacido antes que la cría.',
     ),
     (GenealogyRelationship.parent, 'MALE', '2019-01-01', null),
+    (GenealogyRelationship.parent, 'FEMALE', '2019-12-31', null),
+    (GenealogyRelationship.parent, 'FEMALE', 'estimated', null),
     (GenealogyRelationship.parent, 'MALE', null, null),
     (GenealogyRelationship.sibling, 'MALE', '2020-01-01', null),
   ]) {
@@ -2866,7 +2909,13 @@ void main() {
         code: 'AR-F002',
         sameOwner: true,
         sex: sex,
-        birthDate: birth == null ? null : DateTime.parse(birth),
+        unknownBirthDate: birth == 'estimated',
+        approximateAgeMaxMonths: birth == 'estimated' ? 240 : null,
+        birthDate: birth == 'estimated'
+            ? DateTime(2021)
+            : birth == null
+            ? null
+            : DateTime.parse(birth),
       );
       when(
         () => repository.suggestAnimals('root', 'AR-F002'),
