@@ -2,19 +2,25 @@ import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/features/auth/presentation/widgets/id_selector.dart';
-import 'package:animal_record/features/auth/presentation/widgets/register_steps/verification_step.dart';
+import 'package:animal_record/features/home/presentation/widgets/transfer_otp_input.dart';
+import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
+import 'package:animal_record/features/home/domain/entities/animal_transfer_recipient.dart';
+import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_cubit.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
-import 'package:animal_record/features/home/presentation/fixtures/animal_transfer_preview_data.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _Repository extends Mock implements AnimalTransferRepository {}
+
 void main() {
   Future<AnimalTransferCubit> openFlow(
     WidgetTester tester, {
     int count = 1,
+    bool hasAnimalSelection = false,
     Size size = const Size(390, 844),
   }) async {
     await tester.binding.setSurfaceSize(size);
@@ -23,11 +29,42 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _Repository();
+    when(() => repository.getReasons()).thenAnswer(
+      (_) async => const [
+        TransferReason(code: 'SALE', name: 'Venta'),
+        TransferReason(code: 'OTHER', name: 'Otro'),
+      ],
+    );
+    when(() => repository.searchRecipients('Barb')).thenAnswer(
+      (_) async => const TransferPage([
+        AnimalTransferRecipient(
+          id: 'preview-recipient',
+          name: 'Bárbara James',
+          identificationNumber: '1234567',
+          identificationType: 'CC',
+        ),
+      ], null),
+    );
+    when(
+      () => repository.searchRecipients('nadie'),
+    ).thenAnswer((_) async => const TransferPage([], null));
+    TransferChallenge challenge(String id, Duration delay) => TransferChallenge(
+      id: id,
+      channel: 'EMAIL',
+      maskedDestination: 'a***@example.com',
+      expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+      resendAvailableAt: DateTime.now().add(delay),
+    );
+    when(
+      () => repository.startChallenge(),
+    ).thenAnswer((_) async => challenge('first', Duration.zero));
+    when(
+      () => repository.resendChallenge('first'),
+    ).thenAnswer((_) async => challenge('second', const Duration(minutes: 3)));
     final cubit = AnimalTransferCubit(
       animals: List.generate(count, _animal),
-      recipients: animalTransferPreviewRecipients,
-      transferReasons: animalTransferPreviewReasons,
-      verificationIdentifier: animalTransferPreviewVerificationIdentifier,
+      repository: repository,
     );
     addTearDown(cubit.close);
     await tester.pumpWidget(
@@ -39,7 +76,9 @@ void main() {
               body: TextButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => const AnimalTransferScreen(),
+                    builder: (_) => AnimalTransferScreen(
+                      hasAnimalSelection: hasAnimalSelection,
+                    ),
                   ),
                 ),
                 child: const Text('Abrir transferencia'),
@@ -64,6 +103,7 @@ void main() {
       find.byKey(const Key('transfer-recipient-search')),
       'Barb',
     );
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
     final button = find.byKey(const Key('transfer-select-recipient'));
     expect(tester.widget<CustomButton>(button).onPressed, isNull);
@@ -106,17 +146,17 @@ void main() {
     expect(tester.widget<CustomButton>(confirm).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('transfer-confirm')));
     await tester.pumpAndSettle();
-    expect(find.byType(VerificationStep), findsOneWidget);
+    expect(find.byType(TransferOtpInput), findsOneWidget);
     final verify = find.byKey(const Key('transfer-verify-code'));
     expect(tester.widget<CustomButton>(verify).onPressed, isNull);
     final code = find.descendant(
-      of: find.byType(VerificationStep),
+      of: find.byType(TransferOtpInput),
       matching: find.byType(TextField),
     );
-    await tester.enterText(code, 'AB12');
+    await tester.enterText(code, '1234');
     await tester.pumpAndSettle();
     expect(tester.widget<CustomButton>(verify).onPressed, isNull);
-    await tester.enterText(code, 'AB123');
+    await tester.enterText(code, '12345');
     await tester.pumpAndSettle();
     expect(tester.widget<CustomButton>(verify).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('transfer-verification-back')));
@@ -140,7 +180,7 @@ void main() {
       tester
           .widget<AppDropdown<String>>(find.byKey(const Key('transfer-reason')))
           .value,
-      'Venta',
+      'SALE',
     );
     expect(tester.widget<CustomButton>(confirm).onPressed, isNotNull);
     await tester.tap(find.byKey(const Key('transfer-back')));
@@ -162,16 +202,81 @@ void main() {
     for (var index = 0; index < 5; index++) {
       expect(find.byKey(Key('transfer-animal-animal-$index')), findsOneWidget);
     }
-    cubit.search('Barb');
+    await cubit.search('Barb');
     cubit.selectRecipient(cubit.state.results.single);
     cubit.confirmRecipient();
+    await cubit.loadReasons();
     await tester.pumpAndSettle();
     await tester.ensureVisible(
       find.byKey(const Key('transfer-animal-animal-4')),
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('transfer-confirm')), findsOneWidget);
+    final reason = find.byKey(const Key('transfer-reason'));
+    await tester.ensureVisible(reason);
+    final form = Scrollable.of(tester.element(reason)).position;
+    final before = form.pixels;
+    addTearDown(tester.view.resetViewInsets);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 240);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(reason);
+    await tester.tap(find.text('Seleccionar'));
+    await tester.pump();
+    expect(form.extentAfter, 0);
+    for (final inset in [160.0, 80.0, 12.0, 0.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(form.extentAfter, 0);
+      if (inset <= 12) {
+        final button = find.byKey(const Key('transfer-confirm'));
+        expect(
+          tester.getTopLeft(button).dy - tester.getBottomLeft(reason).dy,
+          24,
+        );
+      }
+    }
+    await tester.tap(find.text('Seleccionar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Seleccionar'));
+    for (final ms in [0, 16, 150, 300]) {
+      await tester.pump(Duration(milliseconds: ms));
+      final button = find.byKey(const Key('transfer-confirm'));
+      expect(form.extentAfter, 0);
+      expect(
+        tester.getTopLeft(button).dy - tester.getBottomLeft(reason).dy,
+        24,
+      );
+    }
+    expect(form.pixels, greaterThan(before));
+    expect(form.extentAfter, 0);
+    await tester.tap(find.text('Otro'));
+    await tester.pumpAndSettle();
+    expect(cubit.state.requiresOtherReason, isTrue);
+    await tester.ensureVisible(reason);
+    await tester.tap(find.text('Otro'));
+    await tester.pumpAndSettle();
+    expect(form.extentAfter, 0);
+    await tester.tap(find.text('Venta'));
+    await tester.pumpAndSettle();
+    expect(cubit.state.transferReasonCode, 'SALE');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('untouched transfer closes without confirmation', (tester) async {
+    await openFlow(tester);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AnimalTransferScreen), findsNothing);
+    expect(find.text('Abrir transferencia'), findsOneWidget);
+  });
+
+  testWidgets('manually selected animals require confirmation', (tester) async {
+    await openFlow(tester, hasAnimalSelection: true);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sí'));
+    await tester.pumpAndSettle();
+    expect(find.text('Abrir transferencia'), findsOneWidget);
   });
 
   testWidgets('empty search and cancellation leave the original route intact', (
@@ -182,8 +287,9 @@ void main() {
       find.byKey(const Key('transfer-recipient-search')),
       'nadie',
     );
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
-    expect(find.text('No se encontraron usuarios'), findsOneWidget);
+    expect(find.text('No se han encontrado resultados'), findsOneWidget);
     await tester.tap(find.text('Cancelar'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('No'));
@@ -202,9 +308,10 @@ void main() {
     'Other shows a required description field using the shared input',
     (tester) async {
       final cubit = await openFlow(tester);
-      cubit.search('Barb');
+      await cubit.search('Barb');
       cubit.selectRecipient(cubit.state.results.single);
       cubit.confirmRecipient();
+      await cubit.loadReasons();
       cubit.updateIdentificationNumber('1234567');
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('transfer-reason')));
@@ -243,31 +350,32 @@ void main() {
     },
   );
 
-  testWidgets('OTP resend clears the code and reuses the existing countdown', (
+  testWidgets('OTP resend clears the code and starts the server countdown', (
     tester,
   ) async {
     final cubit = await openFlow(tester);
-    cubit.search('Barb');
+    await cubit.search('Barb');
     cubit.selectRecipient(cubit.state.results.single);
     cubit.confirmRecipient();
+    await cubit.loadReasons();
     cubit.updateIdentificationNumber('1234567');
-    cubit.selectTransferReason('Venta');
+    cubit.selectTransferReason('SALE');
     cubit.startVerification();
     await tester.pumpAndSettle();
-    final otp = find.byType(VerificationStep);
-    final shared = tester.widget<VerificationStep>(otp);
-    expect(shared.identifier, animalTransferPreviewVerificationIdentifier);
-    expect(shared.enableSmsAutofill, isFalse);
+    final otp = find.byType(TransferOtpInput);
+    final shared = tester.widget<TransferOtpInput>(otp);
+    expect(shared.maskedDestination, 'a***@example.com');
+    expect(shared.isPhone, isFalse);
     await tester.enterText(
       find.descendant(of: otp, matching: find.byType(TextField)),
-      'AB123',
+      '12345',
     );
     await tester.pumpAndSettle();
     final resend = find.byKey(const Key('transfer-resend-code'));
     await tester.ensureVisible(resend);
     await tester.tap(resend);
     await tester.pump();
-    expect(tester.state<VerificationStepState>(otp).getCode(), isEmpty);
+    expect(tester.widget<TransferOtpInput>(otp).controller.text, isEmpty);
     expect(tester.widget<TextButton>(resend).onPressed, isNull);
     expect(
       tester
@@ -275,14 +383,12 @@ void main() {
           .onPressed,
       isNull,
     );
-    await tester.pump(const Duration(seconds: 181));
-    await tester.pump();
-    expect(tester.widget<TextButton>(resend).onPressed, isNotNull);
+    expect(cubit.state.challenge!.id, 'second');
     await tester.tap(find.byKey(const Key('transfer-verification-back')));
     await tester.pumpAndSettle();
     expect(find.byType(IdSelector), findsOneWidget);
     expect(cubit.state.identificationNumber, '1234567');
-    expect(cubit.state.transferReason, 'Venta');
+    expect(cubit.state.transferReasonCode, 'SALE');
     expect(tester.takeException(), isNull);
   });
 }

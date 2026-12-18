@@ -12,8 +12,8 @@ class TransferAnimalsSummary extends StatelessWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final Widget? headerLeading;
+  final bool incoming;
   final Widget Function(AnimalModel)? animalBuilder;
-  final IconData? expandedIcon;
 
   const TransferAnimalsSummary({
     super.key,
@@ -22,8 +22,8 @@ class TransferAnimalsSummary extends StatelessWidget {
     required this.expanded,
     required this.onToggle,
     this.headerLeading,
+    this.incoming = false,
     this.animalBuilder,
-    this.expandedIcon,
   });
 
   @override
@@ -60,9 +60,13 @@ class TransferAnimalsSummary extends StatelessWidget {
                     ),
                   ),
                   Icon(
-                    expanded
-                        ? expandedIcon ?? Icons.keyboard_arrow_down
-                        : Icons.chevron_right,
+                    incoming
+                        ? (expanded
+                              ? Icons.keyboard_arrow_up
+                              : Icons.keyboard_arrow_down)
+                        : (expanded
+                              ? Icons.keyboard_arrow_down
+                              : Icons.chevron_right),
                     color: AppColors.greyMedio,
                     size: 20,
                   ),

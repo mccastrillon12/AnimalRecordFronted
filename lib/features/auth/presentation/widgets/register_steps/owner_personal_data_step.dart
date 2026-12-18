@@ -1,3 +1,4 @@
+import 'registration_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
@@ -54,19 +55,19 @@ class _OwnerPersonalDataStepState extends State<OwnerPersonalDataStep> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                CustomTextField(
+                registrationField((editing) => CustomTextField(
                   label: 'Nombre completo',
                   hint: 'Jhon Doe',
                   initialValue: registerState.name.value,
                   onChanged: cubit.nameChanged,
                   textCapitalization: TextCapitalization.words,
-                  errorText: registerState.isNameAttempted && registerState.name.isNotValid ? 'Requerido.' : null,
+                  errorText: !editing && registerState.isNameAttempted && registerState.name.isNotValid ? 'Requerido.' : null,
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(
                       RegExp(r'[a-zA-ZáéíóúÁÉÍÓÚñÑ ]'),
                     ),
                   ],
-                ),
+                )),
 
                 const SizedBox(height: AppSpacing.m),
 
@@ -92,23 +93,23 @@ class _OwnerPersonalDataStepState extends State<OwnerPersonalDataStep> {
 
                 const SizedBox(height: AppSpacing.m),
 
-                IdSelector(
+                registrationField((editing) => IdSelector(
                   initialValue: registerState.identificationNumber.value,
                   onChanged: cubit.identificationNumberChanged,
                   errorText: registerState.idError
                       ? 'ID ya registrado.'
-                      : (registerState.isIdAttempted && registerState.identificationNumber.isNotValid
+                      : (!editing && registerState.isIdAttempted && registerState.identificationNumber.isNotValid
                           ? 'Requerido.'
                           : null),
                   hideErrorText: registerState.idError,
                   onIdTypeChanged: cubit.identificationTypeChanged,
                   initialIdType: registerState.identificationType,
-                ),
+                )),
 
                 const SizedBox(height: AppSpacing.m),
 
                 if (widget.showOptionalEmail) ...[
-                  CustomTextField(
+                  registrationField((editing) => CustomTextField(
                     label: 'Correo electrónico (Opcional)',
                     hint: 'ejemplo@correo.com',
                     initialValue: registerState.email.value,
@@ -117,17 +118,17 @@ class _OwnerPersonalDataStepState extends State<OwnerPersonalDataStep> {
                     maxLength: 50,
                     errorText: registerState.emailError
                         ? 'Email ya registrado.'
-                        : (registerState.isEmailAttempted && registerState.email.isNotValid
+                        : (!editing && registerState.isEmailAttempted && registerState.email.isNotValid
                             ? 'Introduzca una dirección de correo electrónico válida.'
                             : null),
                     hideErrorText: registerState.emailError,
-                  ),
+                  )),
                   const SizedBox(height: AppSpacing.m),
                 ],
 
                 if (widget.showOptionalPhone) ...[
                   if (locState is LocationsLoaded)
-                    PhoneInputField(
+                    registrationField((editing) => PhoneInputField(
                       label: 'Número de celular (Opcional)',
                       initialValue: registerState.phone.value,
                       onChanged: cubit.phoneChanged,
@@ -143,11 +144,11 @@ class _OwnerPersonalDataStepState extends State<OwnerPersonalDataStep> {
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                       errorText: registerState.phoneError
                           ? 'Celular ya registrado.'
-                          : (registerState.isPhoneAttempted && registerState.phone.isNotValid && registerState.phone.value.isNotEmpty
+                          : (!editing && registerState.isPhoneAttempted && registerState.phone.isNotValid && registerState.phone.value.isNotEmpty
                               ? 'Introduzca su número de celular en el formato XXX-XXX-XX-XX.'
                               : null),
                       hideErrorText: registerState.phoneError,
-                    ),
+                    )),
                 ],
               ],
             );

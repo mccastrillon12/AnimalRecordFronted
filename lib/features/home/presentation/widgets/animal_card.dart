@@ -64,7 +64,6 @@ class AnimalCard extends StatelessWidget {
   final AnimalModel animal;
   final AnimalCardMode mode;
   final VoidCallback? onTap;
-  final VoidCallback? onMenuTap;
   final VoidCallback? onEditPhoto;
   final String? localPhotoPath;
   final bool photoDeleted;
@@ -74,7 +73,6 @@ class AnimalCard extends StatelessWidget {
     required this.animal,
     this.mode = AnimalCardMode.list,
     this.onTap,
-    this.onMenuTap,
     this.onEditPhoto,
     this.localPhotoPath,
     this.photoDeleted = false,
@@ -316,19 +314,6 @@ class AnimalCard extends StatelessWidget {
                 if (animal.transferStatus == 'TRANSFERRED')
                   AnimalStatusTag.transferred(),
               ],
-            )
-          else if (animal.canWrite)
-            GestureDetector(
-              onTap: onMenuTap,
-              child: SvgPicture.asset(
-                'assets/icons/icon_ContextMenu.svg',
-                width: AppSpacing.iconSizeSmall,
-                height: AppSpacing.iconSizeSmall,
-                colorFilter: const ColorFilter.mode(
-                  AppColors.greyMedio,
-                  BlendMode.srcIn,
-                ),
-              ),
             ),
         ],
       ),

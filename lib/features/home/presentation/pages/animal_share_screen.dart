@@ -367,7 +367,7 @@ class _AnimalShareScreenState extends State<AnimalShareScreen> {
             Expanded(
               child: Builder(
                 builder: (context) => AnimalActionButton(
-                  iconPath: 'assets/icons/send-2.svg',
+                  icon: Icons.send_rounded,
                   label: 'Compartir',
                   onTap: () => _share(context),
                 ),
@@ -375,14 +375,14 @@ class _AnimalShareScreenState extends State<AnimalShareScreen> {
             ),
             Expanded(
               child: AnimalActionButton(
-                iconPath: 'assets/icons/link-circle.svg',
+                icon: Icons.link_rounded,
                 label: 'Copiar enlace',
                 onTap: _copyLink,
               ),
             ),
             Expanded(
               child: AnimalActionButton(
-                iconPath: 'assets/icons/vuesax-bold-receive-square.svg',
+                icon: Icons.download_rounded,
                 label: 'Descargar QR',
                 onTap: _downloadQr,
               ),

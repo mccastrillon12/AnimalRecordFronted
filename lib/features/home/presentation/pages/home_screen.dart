@@ -176,6 +176,9 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     if (_restoringNotifications) return NotificationPreferencesScreen.loading;
+    final keyboard = _activeSection == homeMyAnimalsSection
+        ? MediaQuery.viewInsetsOf(context).bottom
+        : 0.0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -199,6 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 NavigationMenu(
                   onSectionChanged: _navigateToSection,
                   activeSection: _activeSection,
+                  collapseOnSearch: keyboard > 0,
                 ),
                 const SizedBox(height: AppSpacing.l),
               ],
@@ -218,7 +222,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   else
                     AnimalRefreshHeader(
                       indicator: refreshIndicator,
-                      child: header,
+                      child: _activeSection == homeMyAnimalsSection
+                          ? _searchHeader(context, header, keyboard)
+                          : header,
                     ),
 
                   Expanded(
@@ -252,6 +258,26 @@ class _HomeScreenState extends State<HomeScreen> {
             );
           },
         ),
+      ),
+    );
+  }
+
+  Widget _searchHeader(BuildContext context, Widget header, double keyboard) {
+    // Leave room for the title, search controls and floating action.
+    const controlsHeight =
+        2 * (AppSpacing.m + AppSpacing.l + AppSpacing.iconSizeMedium);
+    final available = MediaQuery.sizeOf(context).height - keyboard;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: keyboard > 0
+            ? (available - controlsHeight).clamp(0.0, available)
+            : double.infinity,
+      ),
+      child: SingleChildScrollView(
+        reverse: true,
+        primary: false,
+        physics: keyboard > 0 ? null : const NeverScrollableScrollPhysics(),
+        child: header,
       ),
     );
   }

@@ -1,3 +1,4 @@
+import 'package:animal_record/core/widgets/buttons/app_close_button.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -123,26 +124,12 @@ class ModalPageLayout extends StatelessWidget {
       right: trailingRight ?? 24,
       child:
           trailingIcon ??
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              GestureDetector(
-                onTap: onClose ?? () => Navigator.pop(context),
-                child: Text(
-                  'Cancelar',
-                  style: AppTypography.body4.copyWith(
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: onClose ?? () => Navigator.pop(context),
-                icon: const Icon(Icons.close),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-              ),
-            ],
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.s),
+            child: AppCloseButton(
+              onClose: onClose,
+              contentColor: AppColors.textPrimary,
+            ),
           ),
     );
   }

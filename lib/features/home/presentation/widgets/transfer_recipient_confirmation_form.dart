@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 
 class TransferRecipientConfirmationForm extends StatelessWidget {
   final AnimalTransferState state;
+  final ValueChanged<bool> onReasonOpenChanged;
   final ValueChanged<String> onIdentificationChanged;
   final ValueChanged<String?> onReasonChanged;
   final ValueChanged<String> onOtherReasonChanged;
@@ -18,6 +19,7 @@ class TransferRecipientConfirmationForm extends StatelessWidget {
   const TransferRecipientConfirmationForm({
     super.key,
     required this.state,
+    required this.onReasonOpenChanged,
     required this.onIdentificationChanged,
     required this.onReasonChanged,
     required this.onOtherReasonChanged,
@@ -76,7 +78,9 @@ class TransferRecipientConfirmationForm extends StatelessWidget {
               .firstWhere((reason) => reason.code == code)
               .name,
           preserveOrder: true,
-          pushContent: false,
+          isInline: true,
+          scrollIntoViewOnOpen: false,
+          onOpenChanged: onReasonOpenChanged,
           onChanged: (reason) {
             FocusScope.of(context).unfocus();
             onReasonChanged(reason);

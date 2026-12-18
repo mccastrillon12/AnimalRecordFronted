@@ -83,7 +83,8 @@ void main() {
       await tester.pumpAndSettle();
       verifyNever(() => download(reference));
       expect(find.text('Guardar'), findsNothing);
-      expect(find.byType(IconButton), findsOneWidget);
+      expect(find.widgetWithText(GestureDetector, 'Cerrar'), findsWidgets);
+      expect(find.byIcon(Icons.close), findsOneWidget);
       await tester.ensureVisible(find.text('foto.png'));
       await tester.tap(find.text('foto.png'));
       await tester.pumpAndSettle();

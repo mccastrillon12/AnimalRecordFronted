@@ -129,8 +129,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
   int _pinchGeneration = 0;
   Offset _pinchAnchor = Offset.zero;
   final _expandedAncestors = <String>[];
-  final _drafts = <_Branch>{};
-  final _manualDrafts = <String, Set<_Branch>>{};
+  final _parentDrafts = <String?>{};
   final _familyDrafts = <String?, Map<String, GenealogyRelationship>>{};
   final _familyBranchOrder = <String?, List<String>>{};
   String? _newDraftId;
@@ -922,9 +921,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
         );
         _expandedAncestors.add(relative.id);
       }
-      final drafts = relative == null
-          ? _drafts
-          : _manualDrafts.putIfAbsent(relative.id, () => {});
       _newDraftId = null;
       if (branch == _Branch.child || branch == _Branch.partner) {
         final id = const Uuid().v4();
@@ -936,7 +932,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
             : GenealogyRelationship.partner;
         _newDraftId = id;
       } else {
-        drafts.add(branch);
+        _parentDrafts.add(relative?.id);
       }
       _newSlotAnchor = relative?.id;
       _newSlotBranch = branch;
@@ -1008,6 +1004,41 @@ class _AnimalTreeState extends State<_AnimalTree> {
     }
   }
 
+  Future<_RelativeAction?> _chooseSlotAction(
+    String title,
+    String? anchorId,
+    String? branchId,
+    GenealogyRelationship relationship, {
+    bool emptyParentPair = false,
+    Set<_RelativeAction> disabled = const {},
+  }) async {
+    final drafts = _familyDrafts[anchorId];
+    final canDiscard = relationship.isParent
+        ? emptyParentPair && _parentDrafts.contains(anchorId)
+        : drafts?[branchId] == relationship;
+    final action = await _choose(
+      {
+        _RelativeAction.manual: _RelativeAction.manual.label,
+        _RelativeAction.search: _RelativeAction.search.label,
+        if (canDiscard) _RelativeAction.unlink: _RelativeAction.unlink.label,
+      },
+      title: title,
+      disabled: disabled,
+      destructive: _RelativeAction.unlink,
+    );
+    if (action != _RelativeAction.unlink) return action;
+    if (!mounted || !_editable) return null;
+    if (relationship.isParent && canDiscard) {
+      setState(() => _parentDrafts.remove(anchorId));
+    } else if (drafts?[branchId] == relationship) {
+      setState(() {
+        drafts?.remove(branchId);
+        if (_newDraftId == branchId) _newDraftId = null;
+      });
+    }
+    return null;
+  }
+
   Future<void> _openSlot(
     String label,
     GenealogyRelationship relationship, {
@@ -1017,9 +1048,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
     List<GenealogyRelative?> branchChildren = const [],
     Map<String, GenealogyRelative> manualMothers = const {},
     Iterable<GenealogyRelative> parents = const [],
-    bool firstParent = false,
+    bool emptyParentPair = false,
   }) async {
     if (!_editable || anchor != null && !_ownsManualRelative(anchor)) return;
+    final firstParent = anchor == null && emptyParentPair;
     final familyAsChild = anchor == null && relationship.isParent
         ? _branchesAsChild
               .where(
@@ -1117,18 +1149,18 @@ class _AnimalTreeState extends State<_AnimalTree> {
             profiles.every((profile) => profile.sameOwner == true));
     final canSearch =
         anchor == null || relationship != GenealogyRelationship.child;
-    final action = await _choose(
-      {
-        _RelativeAction.manual: _RelativeAction.manual.label,
-        _RelativeAction.search: _RelativeAction.search.label,
-      },
+    final action = await _chooseSlotAction(
+      familyPartner == null
+          ? '${anchor?.name ?? _name} – $label'
+          : '${anchor?.name ?? _name} y ${familyPartner.name} – $label',
+      anchor?.id,
+      familyBranchId,
+      relationship,
+      emptyParentPair: emptyParentPair,
       disabled: {
         if (!canAddDetails) _RelativeAction.manual,
         if (!canSearch) _RelativeAction.search,
       },
-      title: familyPartner == null
-          ? '${anchor?.name ?? _name} – $label'
-          : '${anchor?.name ?? _name} y ${familyPartner.name} – $label',
     );
     if (action == null || !mounted) return;
     if (registeredChildren.isNotEmpty && action == _RelativeAction.search) {
@@ -1337,14 +1369,13 @@ class _AnimalTreeState extends State<_AnimalTree> {
         (partner || !saved!.allowsChildWrites)) {
       return;
     }
-    final action = await _choose(
-      {
-        _RelativeAction.manual: _RelativeAction.manual.label,
-        _RelativeAction.search: _RelativeAction.search.label,
-      },
-      title: familyPartner == null
+    final action = await _chooseSlotAction(
+      familyPartner == null
           ? '$_name – $label'
           : '$_name y ${familyPartner.name} – $label',
+      null,
+      slotId,
+      relationship,
     );
     if (!mounted || !_editable || action == null) return;
     final branchChildren =
@@ -2687,7 +2718,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
     final children = _relatives(items, GenealogyRelationship.child);
     final siblings = _relatives(items, GenealogyRelationship.sibling);
     final showParents =
-        _drafts.contains(_Branch.parents) ||
+        _parentDrafts.contains(null) ||
         fathers.isNotEmpty ||
         mothers.isNotEmpty ||
         unspecified.isNotEmpty;
@@ -2882,7 +2913,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       GenealogyFamilyBranch? couple,
       GenealogyRelative? coupleAnchor,
       bool connected = false,
-      bool firstParent = false,
+      bool emptyParentPair = false,
       bool shared = false,
       bool highlighted = false,
       String? matchId,
@@ -3002,7 +3033,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
                     familyBranchId: familyBranchId,
                     branchChildren: branchChildren,
                     manualMothers: manualMothers,
-                    firstParent: firstParent,
+                    emptyParentPair: emptyParentPair,
                   )
                 : onOpenSharedDetails ?? action,
             onBadge: isRoot
@@ -3241,7 +3272,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
         ];
       }
       final canAddParent = !connected && _canAddParents(parents, anchor);
-      final firstParent = anchor == null && parents.isEmpty;
       final awaitingFirstParent =
           anchor == null &&
           parents.any(
@@ -3316,7 +3346,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
           relationship: awaitingFirstParent
               ? null
               : GenealogyRelationship.father,
-          firstParent: firstParent,
+          emptyParentPair: parents.isEmpty,
           anchor: anchor,
           connected: connected,
         );
@@ -3333,7 +3363,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
           relationship: awaitingFirstParent
               ? null
               : GenealogyRelationship.mother,
-          firstParent: firstParent,
+          emptyParentPair: parents.isEmpty,
           anchor: anchor,
           connected: connected,
         );
@@ -4013,7 +4043,6 @@ class _AnimalTreeState extends State<_AnimalTree> {
       final location = locations[id];
       if (location == null) break;
       final (anchor, position) = location;
-      final branches = _manualDrafts[id] ?? const <_Branch>{};
       final relatives = tree
           .where(
             (item) =>
@@ -4022,7 +4051,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
                     locations.containsKey(item.id)),
           )
           .toList();
-      if (branches.contains(_Branch.parents) ||
+      if (_parentDrafts.contains(id) ||
           relatives.any(
             (item) =>
                 item.relationship == GenealogyRelationship.father ||
@@ -4502,7 +4531,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
     Map<String, ConnectedGenealogy> relatedFamilies,
   ) {
     if (_animal.isHistorical ||
-        _drafts.isNotEmpty ||
+        _parentDrafts.contains(null) ||
         _expandedAncestors.isNotEmpty ||
         _familyDrafts.entries.any(
           (entry) => entry.key != null && entry.value.isNotEmpty,

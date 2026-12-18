@@ -1,5 +1,6 @@
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/network/api_client.dart';
+import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
 import 'package:animal_record/core/widgets/media/image_preview_dialog.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/widgets/buttons/app_back_button.dart';
@@ -83,6 +84,20 @@ void main() {
     );
     expect(invitation, findsOneWidget);
     expect(find.text('+ Nueva desparasitación'), findsOneWidget);
+    await tester.tap(find.text('+ Nueva desparasitación'));
+    await tester.pumpAndSettle();
+    final kg = find.byWidgetPredicate(
+      (widget) => widget is TextField && widget.decoration?.hintText == '- kg',
+    );
+    expect(tester.widget<TextField>(kg).controller!.text, isEmpty);
+    await tester.tap(find.byIcon(Icons.help).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Ingresa el peso del animal en kg o lb.'), findsOneWidget);
+    await tester.enterText(kg, '5');
+    await tester.pump();
+    expect(find.text('11.02'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Historial'));
     await tester.pumpAndSettle();
     expect(invitation, findsNothing);
@@ -132,6 +147,13 @@ void main() {
                 'name': 'Tableta masticable',
               },
             ],
+            '/animals/animal-1/weights' => {
+              'items': [
+                {'id': 'c', 'date': '2025-03-15', 'weightKg': 9, 'version': 1},
+                {'id': 'a', 'date': '2025-03-01', 'weightKg': 8, 'version': 1},
+                {'id': 'b', 'date': '2025-03-10', 'weightKg': 8, 'version': 1},
+              ],
+            },
             '/animals/animal-1/deworming/current' => {
               'internal': record,
               'external': null,
@@ -198,6 +220,10 @@ void main() {
     );
     addTearDown(() => di.sl.unregister<ApiClient>());
     final export = _CapturePdfExport();
+    di.sl.registerSingleton<AnimalWeightService>(
+      AnimalWeightService(di.sl<ApiClient>()),
+    );
+    addTearDown(() => di.sl.unregister<AnimalWeightService>());
     di.sl.registerSingleton<ExportSharedFileAnalysisPdfUseCase>(export);
     addTearDown(() => di.sl.unregister<ExportSharedFileAnalysisPdfUseCase>());
     await tester.pumpWidget(
@@ -343,12 +369,37 @@ void main() {
       tester.getBottomLeft(header).dy,
       lessThan(tester.getTopLeft(find.text('Peso')).dy),
     );
+    await tester.tap(find.byIcon(Icons.help).first);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'El peso precargado corresponde al último registrado en la aplicación en:\nMarzo 10, 2025',
+      ),
+      findsOneWidget,
+    );
+    final help = find.ancestor(
+      of: find.byIcon(Icons.help).first,
+      matching: find.byType(Tooltip),
+    );
+    final shape =
+        (tester.widget<Tooltip>(help).decoration as ShapeDecoration).shape;
+    expect(shape.preferPaintInterior, isFalse);
+    final outline = shape.getOuterPath(const Rect.fromLTWH(0, 0, 256, 80));
+    expect(outline.contains(const Offset(-3, 30)), isTrue);
+    expect(outline.contains(const Offset(0, 30)), isTrue);
+
+    await tester.tap(find.text('Peso'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Marzo 10, 2025'), findsNothing);
     for (final unit in ['kg', 'lb']) {
       final field = find.byWidgetPredicate(
         (widget) =>
             widget is TextField && widget.decoration?.hintText == '- $unit',
       );
-      expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        unit == 'kg' ? '8.0' : '17.64',
+      );
     }
     final datePosition = tester.getTopLeft(header);
     await tester.drag(

@@ -1,3 +1,4 @@
+import '../widgets/register_steps/registration_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/services.dart';
@@ -334,13 +335,13 @@ class _SocialRegisterCompletionViewState
                             ),
                             const SizedBox(height: AppSpacing.l),
 
-                            CustomTextField(
+                            registrationField((editing) => CustomTextField(
                               label: 'Nombre completo',
                               initialValue: registerState.name.value,
                               onChanged: cubit.nameChanged,
                               enabled: true,
                               errorText:
-                                  registerState.isNameAttempted &&
+                                  !editing && registerState.isNameAttempted &&
                                       registerState.name.isNotValid
                                   ? AppStrings.requiredField
                                   : null,
@@ -352,7 +353,7 @@ class _SocialRegisterCompletionViewState
                               labelStyle: AppTypography.body6.copyWith(
                                 color: const Color(0xFF2E3949).withAlpha(77),
                               ),
-                            ),
+                            )),
                             const SizedBox(height: AppSpacing.m),
 
                             CustomTextField(
@@ -382,7 +383,7 @@ class _SocialRegisterCompletionViewState
                               ),
                               const SizedBox(height: AppSpacing.m),
 
-                              IdSelector(
+                              registrationField((editing) => IdSelector(
                                 initialValue:
                                     registerState.identificationNumber.value,
                                 onChanged: cubit.identificationNumberChanged,
@@ -391,17 +392,17 @@ class _SocialRegisterCompletionViewState
                                     cubit.identificationTypeChanged,
                                 errorText: registerState.idError
                                     ? 'ID ya registrado.'
-                                    : (registerState.isIdAttempted &&
+                                    : (!editing && registerState.isIdAttempted &&
                                               registerState
                                                   .identificationNumber
                                                   .isNotValid
                                           ? AppStrings.requiredField
                                           : null),
                                 hideErrorText: registerState.idError,
-                              ),
+                              )),
                               const SizedBox(height: AppSpacing.m),
 
-                              PhoneInputField(
+                              registrationField((editing) => PhoneInputField(
                                 label: 'Número de celular (Opcional)',
                                 initialValue: registerState.phone.value,
                                 onChanged: cubit.phoneChanged,
@@ -425,7 +426,7 @@ class _SocialRegisterCompletionViewState
                                 ],
                                 errorText: registerState.phoneError
                                     ? 'Celular ya registrado.'
-                                    : (registerState.isPhoneAttempted &&
+                                    : (!editing && registerState.isPhoneAttempted &&
                                               registerState.phone.isNotValid &&
                                               registerState
                                                   .phone
@@ -434,7 +435,7 @@ class _SocialRegisterCompletionViewState
                                           ? AppStrings.phoneError
                                           : null),
                                 hideErrorText: registerState.phoneError,
-                              ),
+                              )),
                             ],
                             const SizedBox(height: AppSpacing.l),
                             Row(

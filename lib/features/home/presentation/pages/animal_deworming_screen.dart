@@ -32,6 +32,7 @@ import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/features/home/data/services/animal_deworming_service.dart';
+import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_status_tag.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -294,7 +295,11 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
     final saved = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => _DewormingForm(animal: widget.animal, service: service),
+        builder: (_) => _DewormingForm(
+          animal: widget.animal,
+          service: service,
+          current: current!,
+        ),
       ),
     );
     if (mounted && saved == true) await _reload();
@@ -824,10 +829,39 @@ class _BottomCardShadowClipper extends CustomClipper<Rect> {
   bool shouldReclip(covariant _BottomCardShadowClipper oldClipper) => false;
 }
 
+class _WeightTooltipBorder extends RoundedRectangleBorder {
+  const _WeightTooltipBorder()
+    : super(borderRadius: const BorderRadius.all(Radius.circular(6)));
+
+  // Paint the full outline, including the arrow, instead of the base rectangle.
+  @override
+  bool get preferPaintInterior => false;
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) {
+    final y = rect.top + 30;
+    final arrow = Path()
+      ..moveTo(rect.left + 1, y + 5)
+      ..lineTo(rect.left - 6, y)
+      ..lineTo(rect.left + 1, y - 5)
+      ..close();
+    return Path.combine(
+      PathOperation.union,
+      super.getOuterPath(rect, textDirection: textDirection),
+      arrow,
+    );
+  }
+}
+
 class _DewormingForm extends StatefulWidget {
   final AnimalModel animal;
   final AnimalDewormingService service;
-  const _DewormingForm({required this.animal, required this.service});
+  final DewormingCurrent current;
+  const _DewormingForm({
+    required this.animal,
+    required this.service,
+    required this.current,
+  });
   @override
   State<_DewormingForm> createState() => _DewormingFormState();
 }
@@ -857,10 +891,53 @@ class _DewormingFormState extends State<_DewormingForm> {
   XFile? selectedLabel;
   Uint8List? selectedLabelBytes;
   bool pickingLabel = false;
+  String _weightHelp = 'Ingresa el peso del animal en kg o lb.';
+
   @override
   void initState() {
     super.initState();
     productTypes = widget.service.productTypes(type);
+    final weightKg = widget.current.weightKg;
+    final weightLb = widget.current.weightLb;
+    if (weightKg != null && weightKg.isFinite && weightKg > 0) {
+      kg.text = weightKg.toString();
+      _sync(true);
+    } else if (weightLb != null && weightLb.isFinite && weightLb > 0) {
+      lb.text = weightLb.toString();
+      _sync(false);
+    }
+    if (kg.text.isNotEmpty) {
+      _weightHelp = 'El peso precargado se puede editar si ha cambiado.';
+      _loadWeightDate();
+    }
+  }
+
+  Future<void> _loadWeightDate() async {
+    try {
+      final history = await di.sl<AnimalWeightService>().getAll(
+        widget.animal.id,
+      );
+      if (!mounted || history.isEmpty) return;
+      final kg = widget.current.weightKg;
+      final inKg = kg != null && kg.isFinite && kg > 0;
+      final original = inKg ? kg : widget.current.weightLb!;
+      DateTime? recordedOn;
+      for (final record in history) {
+        final value = inKg ? record.weightKg : record.weightKg * 2.20462262;
+        if (value.toStringAsFixed(2) != original.toStringAsFixed(2)) continue;
+        if (recordedOn == null || record.date.isAfter(recordedOn)) {
+          recordedOn = record.date;
+        }
+      }
+      if (recordedOn == null) return;
+      final date = StringFormatters.formatSpanishDate(recordedOn);
+      setState(() {
+        _weightHelp =
+            'El peso precargado corresponde al último registrado en la aplicación en:\n$date';
+      });
+    } catch (_) {
+      // Keep the general help available if the weight history cannot be read.
+    }
   }
 
   void _sync(bool fromKg) {
@@ -1022,10 +1099,50 @@ class _DewormingFormState extends State<_DewormingForm> {
                         children: [
                           Text('Peso', style: AppTypography.body6),
                           const SizedBox(width: AppSpacing.xxs),
-                          const Icon(
-                            Icons.info,
-                            size: 16,
-                            color: AppColors.greyMedio,
+                          Tooltip(
+                            message: _weightHelp,
+                            triggerMode: TooltipTriggerMode.tap,
+                            showDuration: const Duration(seconds: 8),
+                            constraints: BoxConstraints.tightFor(
+                              width: (MediaQuery.sizeOf(context).width - 124)
+                                  .clamp(120.0, 256.0),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.m,
+                              vertical: 10,
+                            ),
+                            textStyle: AppTypography.body6.copyWith(
+                              color: AppColors.white,
+                              height: 20 / 12,
+                            ),
+                            decoration: const ShapeDecoration(
+                              color: Color(0xFF3A3A3A),
+                              shape: _WeightTooltipBorder(),
+                              shadows: [
+                                BoxShadow(
+                                  color: Color(0x29000000),
+                                  blurRadius: 8,
+                                  offset: Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            positionDelegate: (box) => Offset(
+                              (box.target.dx + 20).clamp(
+                                0.0,
+                                box.overlaySize.width -
+                                    box.tooltipSize.width -
+                                    6,
+                              ),
+                              box.target.dy - 30,
+                            ),
+                            child: const SizedBox.square(
+                              dimension: 24,
+                              child: Icon(
+                                Icons.help,
+                                size: 16,
+                                color: AppColors.greyMedio,
+                              ),
+                            ),
                           ),
                         ],
                       ),

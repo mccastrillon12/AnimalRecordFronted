@@ -266,7 +266,7 @@ class _AcceptanceAnimalsState extends State<_AcceptanceAnimals> {
       animals: items.map(_animalModel).toList(growable: false),
       animalCount: widget.animalCount,
       expanded: _expanded,
-      expandedIcon: Icons.chevron_right,
+      incoming: true,
       onToggle: () => setState(() => _expanded = !_expanded),
       headerLeading: multipleAnimals
           ? _TransferCheckbox(

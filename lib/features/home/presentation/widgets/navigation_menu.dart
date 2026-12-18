@@ -9,8 +9,14 @@ import 'package:animal_record/features/home/presentation/navigation/home_section
 class NavigationMenu extends StatefulWidget {
   final ValueChanged<String?>? onSectionChanged;
   final String? activeSection;
+  final bool collapseOnSearch;
 
-  const NavigationMenu({super.key, this.onSectionChanged, this.activeSection});
+  const NavigationMenu({
+    super.key,
+    this.onSectionChanged,
+    this.activeSection,
+    this.collapseOnSearch = false,
+  });
 
   @override
   State<NavigationMenu> createState() => _NavigationMenuState();
@@ -27,6 +33,13 @@ class _NavigationMenuState extends State<NavigationMenu> {
       context,
     )?.readState(context, identifier: _expandedKey);
     if (expanded is bool) _isExpanded = expanded;
+  }
+
+  void _setExpanded(bool expanded) {
+    _isExpanded = expanded;
+    PageStorage.maybeOf(
+      context,
+    )?.writeState(context, expanded, identifier: _expandedKey);
   }
 
   /// Maps nav index to section identifier.
@@ -73,6 +86,7 @@ class _NavigationMenuState extends State<NavigationMenu> {
   @override
   Widget build(BuildContext context) {
     final selectedIndex = _indexForSection(widget.activeSection);
+    final expanded = _isExpanded && !widget.collapseOnSearch;
 
     return Column(
       children: [
@@ -95,9 +109,10 @@ class _NavigationMenuState extends State<NavigationMenu> {
           child: Column(
             children: [
               AnimatedSize(
+                key: ValueKey(widget.collapseOnSearch),
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeInOut,
-                child: _isExpanded
+                child: expanded
                     ? Column(
                         children: [
                           Row(
@@ -160,16 +175,11 @@ class _NavigationMenuState extends State<NavigationMenu> {
         const SizedBox(height: AppSpacing.m),
 
         GestureDetector(
-          onTap: () {
-            setState(() {
-              _isExpanded = !_isExpanded;
-            });
-            PageStorage.maybeOf(
-              context,
-            )?.writeState(context, _isExpanded, identifier: _expandedKey);
-          },
+          onTap: widget.collapseOnSearch
+              ? () => FocusScope.of(context).unfocus()
+              : () => setState(() => _setExpanded(!_isExpanded)),
           child: SvgPicture.asset(
-            _isExpanded ? 'assets/icons/Up.svg' : 'assets/icons/Down.svg',
+            expanded ? 'assets/icons/Up.svg' : 'assets/icons/Down.svg',
             width: AppSpacing.iconSizeSmall,
             height: AppSpacing.iconSizeSmall,
             colorFilter: const ColorFilter.mode(

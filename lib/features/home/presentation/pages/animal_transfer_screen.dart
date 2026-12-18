@@ -25,7 +25,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 class AnimalTransferScreen extends StatefulWidget {
-  const AnimalTransferScreen({super.key});
+  final bool hasAnimalSelection;
+
+  const AnimalTransferScreen({super.key, this.hasAnimalSelection = false});
 
   @override
   State<AnimalTransferScreen> createState() => _AnimalTransferScreenState();
@@ -34,7 +36,7 @@ class AnimalTransferScreen extends StatefulWidget {
 class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
-  final _scrollController = ScrollController();
+  final _scrollController = _TransferScrollController();
   final _resultsHeading = GlobalKey();
   final _firstResult = GlobalKey();
   double _keyboardInset = 0;
@@ -114,13 +116,20 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
   }
 
   void _scrollToTop() {
+    _scrollController.reasonOpen = false;
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
   Future<void> _cancel() async {
     if (_isCancelling) return;
     _isCancelling = true;
-    final confirmed = await showProcessCancellationDialog(context);
+    final state = context.read<AnimalTransferCubit>().state;
+    final hasChanges =
+        widget.hasAnimalSelection ||
+        state.selectedRecipient != null ||
+        _searchController.text.trim().isNotEmpty;
+    final confirmed =
+        !hasChanges || await showProcessCancellationDialog(context);
     if (!mounted) return;
     _isCancelling = false;
     if (!confirmed) return;
@@ -307,6 +316,8 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
                         if (confirming) ...[
                           TransferRecipientConfirmationForm(
                             state: state,
+                            onReasonOpenChanged: (open) =>
+                                _scrollController.reasonOpen = open,
                             onIdentificationChanged:
                                 cubit.updateIdentificationNumber,
                             onReasonChanged: cubit.selectTransferReason,
@@ -389,6 +400,45 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
                 ),
         );
       },
+    );
+  }
+}
+
+class _TransferScrollController extends ScrollController {
+  bool reasonOpen = false;
+
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => super.createScrollPosition(
+    _TransferScrollPhysics(this, physics),
+    context,
+    oldPosition,
+  );
+}
+
+class _TransferScrollPhysics extends ScrollPhysics {
+  final _TransferScrollController controller;
+
+  const _TransferScrollPhysics(this.controller, ScrollPhysics parent)
+    : super(parent: parent);
+
+  @override
+  double adjustPositionForNewDimensions({
+    required ScrollMetrics oldPosition,
+    required ScrollMetrics newPosition,
+    required bool isScrolling,
+    required double velocity,
+  }) {
+    // Align before painting, including the frame when the footer returns.
+    if (controller.reasonOpen) return newPosition.maxScrollExtent;
+    return super.adjustPositionForNewDimensions(
+      oldPosition: oldPosition,
+      newPosition: newPosition,
+      isScrolling: isScrolling,
+      velocity: velocity,
     );
   }
 }

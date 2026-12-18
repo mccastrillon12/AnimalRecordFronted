@@ -1727,6 +1727,7 @@ void main() {
 
     await tester.tap(vacant);
     await tester.pumpAndSettle();
+    expect(find.text('Eliminar'), findsNothing);
     await tester.tap(find.text('Agregar detalles'));
     await tester.pumpAndSettle();
     final female = find.widgetWithText(
@@ -3133,6 +3134,7 @@ void main() {
         expect(find.text('Silvestre'), findsOneWidget);
         await tester.tap(find.text('Prog. 2'));
         await tester.pumpAndSettle();
+        expect(find.text('Eliminar'), findsNothing);
         expect(
           find.widgetWithText(ListTile, 'Agregar detalles'),
           findsOneWidget,
@@ -3725,6 +3727,12 @@ void main() {
       await tester.tap(find.text('Progenitores'));
       await tester.pumpAndSettle();
       expect(find.text('Prog. 1'), findsOneWidget);
+      await tester.tap(find.text('Prog. 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Prog. 1'), findsNothing);
+      expect(find.text('Prog. 2'), findsNothing);
       expect(find.byType(AnimalPicture), findsOneWidget);
 
       await tester.tap(circle('Berlín'));
@@ -3990,6 +3998,47 @@ void main() {
       expect(find.text('Luna'), findsOneWidget);
       expect(find.textContaining('Nube'), findsOneWidget);
       expect(find.text('Pareja 2'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'either empty parent discards the pair and allows adding it again',
+    (tester) async {
+      final repository = _Repository();
+      when(() => repository.tree('root')).thenAnswer((_) async => []);
+      await openTree(tester, repository);
+      for (final slot in [1, 2]) {
+        await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Progenitores'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Prog. $slot'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Eliminar'));
+        await tester.pumpAndSettle();
+        expect(find.text('Prog. 1'), findsNothing);
+        expect(find.text('Prog. 2'), findsNothing);
+      }
+    },
+  );
+
+  testWidgets(
+    'discards empty child and partner slots without creating profiles',
+    (tester) async {
+      final repository = _Repository();
+      when(() => repository.tree('root')).thenAnswer((_) async => []);
+      await openTree(tester, repository);
+      for (final role in ['Cría', 'Pareja']) {
+        await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(role));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('$role 1'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Eliminar'));
+        await tester.pumpAndSettle();
+        expect(find.text('$role 1'), findsNothing);
+      }
     },
   );
 

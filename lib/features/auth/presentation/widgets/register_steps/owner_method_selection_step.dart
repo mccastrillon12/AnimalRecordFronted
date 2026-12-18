@@ -1,3 +1,4 @@
+import 'registration_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -67,7 +68,7 @@ class _OwnerMethodSelectionStepState extends State<OwnerMethodSelectionStep> {
                 children: [
                   Text('Correo electrónico', style: AppTypography.body6),
                   const SizedBox(height: AppSpacing.s),
-                  CustomTextField(
+                  registrationField((editing) => CustomTextField(
                     label: '',
                     hint: 'jhondoe@correo.com',
                     initialValue: registerState.email.value,
@@ -75,19 +76,19 @@ class _OwnerMethodSelectionStepState extends State<OwnerMethodSelectionStep> {
                     keyboardType: TextInputType.emailAddress,
                     errorText: registerState.emailError
                         ? 'Email ya registrado.'
-                        : (registerState.isEmailAttempted && registerState.email.isNotValid
+                        : (!editing && registerState.isEmailAttempted && registerState.email.isNotValid
                             ? 'Introduzca una dirección de correo electrónico válida.'
                             : null),
                     hideErrorText: registerState.emailError,
                     maxLength: 50,
-                  ),
+                  )),
                 ],
               ),
             ] else if (registerState.accessMethod == AccessMethod.phone) ...[
               BlocBuilder<LocationsCubit, LocationsState>(
                 builder: (context, locState) {
                   if (locState is LocationsLoaded) {
-                    return PhoneInputField(
+                    return registrationField((editing) => PhoneInputField(
                       label: 'Número de celular',
                       focusNode: widget.phoneFocusNode,
                       countries: locState.countries,
@@ -101,13 +102,13 @@ class _OwnerMethodSelectionStepState extends State<OwnerMethodSelectionStep> {
                       },
                       errorText: registerState.phoneError
                           ? 'Celular ya registrado.'
-                          : (registerState.isPhoneAttempted && registerState.phone.isNotValid
+                          : (!editing && registerState.isPhoneAttempted && registerState.phone.isNotValid
                               ? 'Introduzca su número de celular en el formato XXX-XXX-XX-XX.'
                               : null),
                       hideErrorText: registerState.phoneError,
                       maxLength: 15,
                       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    );
+                    ));
                   } else if (locState is LocationsLoading) {
                     return const Center(child: CircularProgressIndicator());
                   } else if (locState is LocationsError) {

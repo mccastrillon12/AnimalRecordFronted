@@ -121,6 +121,34 @@ void main() {
     expect(find.text('Mapa'), findsOneWidget);
   });
 
+  testWidgets('search only folds the expanded navigation row', (tester) async {
+    Future<void> show(bool searching) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: NavigationMenu(collapseOnSearch: searching)),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    await show(false);
+    expect(find.text('Mapa'), findsOneWidget);
+    for (final initiallyOpen in [true, false]) {
+      if (!initiallyOpen) {
+        final menu = find.byType(NavigationMenu);
+        await tester.tap(
+          find.descendant(of: menu, matching: find.byType(GestureDetector)).last,
+        );
+        await tester.pumpAndSettle();
+      }
+      await show(true);
+      expect(find.text('Mapa'), findsNothing);
+      expect(find.text('Inicio'), findsOneWidget);
+      expect(find.text('Mis animales'), findsOneWidget);
+      expect(find.text('Carné vacunas'), findsOneWidget);
+      await show(false);
+      expect(find.text('Mapa'), initiallyOpen ? findsOneWidget : findsNothing);
+    }
+  });
+
   testWidgets('keeps both card modes after leaving Mis animales', (
     tester,
   ) async {

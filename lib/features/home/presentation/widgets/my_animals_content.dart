@@ -502,9 +502,6 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
               arguments: animal,
             );
           },
-          onMenuTap: () {
-            // TODO: Show animal options
-          },
         );
       }).toList(),
     );

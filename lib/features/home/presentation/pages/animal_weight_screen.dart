@@ -1,3 +1,4 @@
+import 'package:animal_record/core/widgets/buttons/app_close_button.dart';
 import 'package:animal_record/core/widgets/buttons/record_actions_menu.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
@@ -460,35 +461,11 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
       ],
       trailingIcon: showHistory || showSummary
           ? const SizedBox.shrink()
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_showForm)
-                  TextButton(
-                    onPressed: () => setState(() => _showForm = false),
-                    child: Text(
-                      'Cancelar',
-                      style: AppTypography.body4.copyWith(
-                        color: AppColors.greyTextos,
-                      ),
-                    ),
-                  ),
-                IconButton(
-                  onPressed: _showForm
-                      ? () => setState(() => _showForm = false)
-                      : () => Navigator.of(context).pop(),
-                  icon: const Icon(
-                    Icons.close,
-                    size: AppSpacing.iconSizeSmall,
-                    color: AppColors.greyIconos,
-                  ),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 24,
-                    height: 24,
-                  ),
-                ),
-              ],
+          : AppCloseButton(
+              showText: _showForm,
+              onClose: _showForm
+                  ? () => setState(() => _showForm = false)
+                  : null,
             ),
       showBottomActionWhenUnobstructed: _showForm,
       bottomPadding: const EdgeInsets.fromLTRB(22, AppSpacing.m, 22, 0),
