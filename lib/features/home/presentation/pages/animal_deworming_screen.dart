@@ -910,7 +910,6 @@ class _DewormingForm extends StatefulWidget {
 }
 
 class _DewormingFormState extends State<_DewormingForm> {
-  static const _headerBottomPadding = 10.0;
   static const _doseMaxLength = 160;
   static final _numericDose = RegExp(r'^\d+(?:[.,]\d*)?$');
   final key = GlobalKey<FormState>();
@@ -1137,35 +1136,7 @@ class _DewormingFormState extends State<_DewormingForm> {
     titleStyle: AppTypography.heading2,
     titlePadding: const EdgeInsets.only(top: 84, bottom: 5),
     fixedTitle: true,
-    fixedHeaderHeight:
-        89 + MediaQuery.textScalerOf(context).scale(36) + _headerBottomPadding,
-    fixedHeaderChild: Padding(
-      padding: const EdgeInsets.only(bottom: _headerBottomPadding),
-      child: Semantics(
-        key: const Key('deworming-application-date'),
-        button: true,
-        enabled: !saving,
-        child: InkWell(
-          onTap: saving ? null : _pickAppliedDate,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s),
-            child: Text.rich(
-              TextSpan(
-                text: StringFormatters.formatSpanishDate(applied),
-                children: const [
-                  TextSpan(
-                    text: ' - Fecha',
-                    style: TextStyle(color: AppColors.greyBordes),
-                  ),
-                ],
-              ),
-              style: AppTypography.body4,
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-      ),
-    ),
+    fixedHeaderHeight: 89 + MediaQuery.textScalerOf(context).scale(24),
     bottomPadding: const EdgeInsets.fromLTRB(
       AppSpacing.l,
       AppSpacing.m,
@@ -1209,6 +1180,19 @@ class _DewormingFormState extends State<_DewormingForm> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      CustomDateField(
+                        key: const Key('deworming-application-date'),
+                        label: 'Fecha',
+                        value: applied,
+                        enabled: !saving,
+                        lastDate: dewormingApplicationToday(),
+                        fieldDateFormatter: StringFormatters.formatSpanishDate,
+                        onChanged: (date) => setState(() {
+                          applied = DateUtils.dateOnly(date);
+                          if (next?.isAfter(applied) == false) next = null;
+                        }),
+                      ),
+                      const SizedBox(height: AppSpacing.l),
                       Row(
                         children: [
                           Text('Peso', style: AppTypography.body6),
@@ -1269,7 +1253,7 @@ class _DewormingFormState extends State<_DewormingForm> {
                       ),
                       _input(
                         dose,
-                        'Dosis',
+                        'Dosis/Cantidad',
                         hint: '-$_doseUnit',
                         suffix: _numericDose.hasMatch(dose.text.trim())
                             ? _doseUnit
@@ -1397,20 +1381,6 @@ class _DewormingFormState extends State<_DewormingForm> {
       ),
     ),
   );
-  Future<void> _pickAppliedDate() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final date = await CustomDateField.pickDate(
-      context,
-      value: applied,
-      lastDate: dewormingApplicationToday(),
-    );
-    if (date == null || !mounted) return;
-    setState(() {
-      applied = DateUtils.dateOnly(date);
-      if (next?.isAfter(applied) == false) next = null;
-    });
-  }
-
   void _changeType(String? value) {
     if (value == null || value == type) return;
     setState(() {

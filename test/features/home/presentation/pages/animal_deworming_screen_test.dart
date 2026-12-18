@@ -140,7 +140,7 @@ void main() {
     await tester.enterText(kg, '');
     for (final entry in {
       'Marca': 'Marca de prueba',
-      'Dosis': 'Media tableta',
+      'Dosis/Cantidad': 'Media tableta',
     }.entries) {
       final field = find.descendant(
         of: find.byWidgetPredicate(
@@ -463,11 +463,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      tester.getTopLeft(header).dy -
-          tester.getBottomLeft(find.text('Nueva desparasitación')).dy,
-      closeTo(5, 0.1),
-    );
-    expect(
       tester.getBottomLeft(header).dy,
       lessThan(tester.getTopLeft(find.text('Peso')).dy),
     );
@@ -505,13 +500,14 @@ void main() {
         unit == 'kg' ? '8,0' : '17,64',
       );
     }
-    final datePosition = tester.getTopLeft(header);
+    final formTitle = find.text('Nueva desparasitación');
+    final formTitlePosition = tester.getTopLeft(formTitle);
     await tester.drag(
       find.byType(SingleChildScrollView).first,
       const Offset(0, -400),
     );
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(header), datePosition);
+    expect(tester.getTopLeft(formTitle), formTitlePosition);
     final reminder = find.widgetWithText(
       LabeledToggle,
       'Recordar próxima dosis',
@@ -553,7 +549,7 @@ void main() {
       tester.getTopLeft(chewable).dy,
       greaterThan(tester.getBottomLeft(hint).dy),
     );
-    expect(tester.getTopLeft(header), datePosition);
+    expect(tester.getTopLeft(formTitle), formTitlePosition);
     await tester.dragFrom(
       Offset(20, tester.getCenter(dropdown).dy),
       const Offset(0, -80),
@@ -587,7 +583,10 @@ void main() {
         (widget) =>
             widget is TextField && widget.decoration?.hintText == '- kg',
       ): '7',
-      for (final entry in {'Marca': 'Marca de prueba', 'Dosis': '0,75'}.entries)
+      for (final entry in {
+        'Marca': 'Marca de prueba',
+        'Dosis/Cantidad': '0,75',
+      }.entries)
         find.descendant(
           of: find.byWidgetPredicate(
             (widget) => widget is CustomTextField && widget.label == entry.key,
