@@ -1,8 +1,10 @@
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/network/api_client.dart';
+import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
 import 'package:animal_record/core/widgets/media/image_preview_dialog.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
+import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/core/widgets/inputs/dashed_file_picker.dart';
@@ -36,6 +38,8 @@ void main() {
       'Inyectable': 'ml',
       'Spray': 'ml',
       'Shampoo': 'ml',
+      'Solución tópica': 'ml',
+      'Tableta': 'Tabletas',
       'Tableta o comprimidos': 'Tabletas',
       'Tabletas masticables': 'Tabletas',
       'Pipeta': 'ud',
@@ -63,24 +67,41 @@ void main() {
     final dio = Dio();
     addTearDown(dio.close);
     Map<String, dynamic>? created;
+    Map<String, dynamic>? mixedRecord() => created == null
+        ? null
+        : {
+            ...created!,
+            'id': 'mixed-record',
+            'productTypeName': 'Solución tópica',
+            'version': 1,
+            'createdAt': DateTime.now().toUtc().toIso8601String(),
+          };
     dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (request, handler) {
           if (request.method == 'POST') {
             created = request.data as Map<String, dynamic>;
           }
-          handler.resolve(
-            Response(
-              requestOptions: request,
-              data: <String, dynamic>{
-                if (request.path.endsWith('/current')) ...{
-                  'internal': null,
-                  'external': null,
-                } else
-                  'items': <Object>[],
-              },
-            ),
-          );
+          final data = switch (request.path) {
+            '/catalogs/deworming-product-types' => [
+              if (request.queryParameters['type'] == 'MIXED')
+                {
+                  'id': 'mixed-topical',
+                  'type': 'MIXED',
+                  'name': 'Solución tópica',
+                },
+            ],
+            '/animals/animal-1/deworming/current' => {
+              'internal': null,
+              'external': null,
+              'mixed': mixedRecord(),
+            },
+            '/animals/animal-1/deworming/mixed-record' => mixedRecord(),
+            _ => {
+              'items': [if (mixedRecord() case final record?) record],
+            },
+          };
+          handler.resolve(Response(requestOptions: request, data: data));
         },
       ),
     );
@@ -138,9 +159,32 @@ void main() {
     expect(controller.selection.baseOffset, 2);
     expect(find.text('11,46'), findsOneWidget);
     await tester.enterText(kg, '');
+    final mixedOption = find.text('Mixta');
+    await Scrollable.ensureVisible(tester.element(mixedOption), alignment: 0.4);
+    await tester.pumpAndSettle();
+    final radios = find.byType(CustomRadioButton<String>);
+    final internal = tester.getRect(radios.at(0));
+    final external = tester.getRect(radios.at(1));
+    final mixed = tester.getRect(radios.at(2));
+    expect(
+      external.left - internal.right,
+      closeTo(mixed.left - external.right, 0.5),
+    );
+    expect(
+      mixed.right,
+      closeTo(tester.getTopRight(find.byType(AppDropdown<String>)).dx, 0.5),
+    );
+    await tester.tap(mixedOption);
+    await tester.pumpAndSettle();
+    final selector = tester.widget<AppDropdown<String>>(
+      find.byType(AppDropdown<String>),
+    );
+    expect(selector.items, ['mixed-topical']);
+    selector.onChanged!('mixed-topical');
+    await tester.pumpAndSettle();
     for (final entry in {
       'Marca': 'Marca de prueba',
-      'Dosis/Cantidad': 'Media tableta',
+      'Dosis/Cantidad': '0,75',
     }.entries) {
       final field = find.descendant(
         of: find.byWidgetPredicate(
@@ -154,16 +198,44 @@ void main() {
     }
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
-    expect(created?['dose'], 'Media tableta');
+    expect(created?['type'], 'MIXED');
+    expect(created?['productTypeId'], 'mixed-topical');
+    expect(created?['dose'], '0,75 ml');
     expect(created?.containsKey('weight'), isFalse);
     expect(created?.containsKey('weightUnit'), isFalse);
-    await tester.tap(find.text('Historial'));
-    await tester.pumpAndSettle();
-    expect(invitation, findsNothing);
-    expect(
-      find.text('Aún no hay registros de desparasitación.'),
-      findsOneWidget,
+    await tester.pump(const Duration(seconds: 4));
+    final mixedTitle = find.text('Desparasitación mixta');
+    await tester.scrollUntilVisible(
+      mixedTitle,
+      150,
+      scrollable: find.byType(Scrollable).last,
     );
+    expect(mixedTitle, findsOneWidget);
+    await tester.drag(find.byType(ListView), const Offset(0, -150));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ver certificado'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DewormingCertificate), findsOneWidget);
+    expect(find.text('Mixta'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('deworming-certificate-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Editar'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<AppDropdown<String>>(find.byType(AppDropdown<String>))
+          .value,
+      'mixed-topical',
+    );
+    final countdown = find.textContaining('Modo edición expira en');
+    expect(
+      tester.widget<Text>(countdown).style?.color,
+      AppColors.semanticAzulMedio,
+    );
+    final badge = tester.widget<Container>(
+      find.ancestor(of: countdown, matching: find.byType(Container)).first,
+    );
+    expect((badge.decoration! as BoxDecoration).color, AppColors.bgHielo);
   });
 
   testWidgets('opens current records, history, certificate and creation form', (
@@ -315,7 +387,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(MedicalDocumentCard), findsNWidgets(2));
+    expect(find.byType(MedicalDocumentCard), findsNWidgets(3));
     expect(find.text('Ver certificado'), findsOneWidget);
     final emptyCard = find.byType(MedicalDocumentCard).last;
     expect(
@@ -347,6 +419,43 @@ void main() {
     );
     expect(find.text('Interna'), findsOneWidget);
     expect(find.text('Externa'), findsOneWidget);
+    final historyMenus = find.byIcon(Icons.more_vert);
+    expect(historyMenus, findsNWidgets(2));
+    expect(
+      tester.getCenter(historyMenus.first).dy,
+      closeTo(tester.getCenter(find.text('Diciembre 8, 2026')).dy, 2),
+    );
+    for (final option in ['Editar', 'Eliminar']) {
+      await tester.tap(historyMenus.first);
+      await tester.pumpAndSettle();
+      expect(find.text('Editar'), findsOneWidget);
+      expect(find.text('Eliminar'), findsOneWidget);
+      expect(
+        tester
+            .getTopRight(find.widgetWithText(PopupMenuItem<String>, 'Editar'))
+            .dx,
+        closeTo(tester.getCenter(historyMenus.first).dx, 0.5),
+      );
+      expect(
+        tester.widget<Text>(find.text('Eliminar')).style?.color,
+        AppColors.errorRojo,
+      );
+      await tester.tap(find.text(option));
+      await tester.pumpAndSettle();
+      if (option == 'Editar') {
+        expect(find.text('Editar desparasitación'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+      } else {
+        expect(
+          find.text('¿Está seguro de eliminar esta desparasitación?'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Cancelar'));
+      }
+      await tester.pumpAndSettle();
+      expect(historyMenus, findsNWidgets(2));
+      expect(find.byType(DewormingCertificate), findsNothing);
+    }
     await tester.tap(find.text('Ver certificado').first);
     await tester.pumpAndSettle();
     expect(find.byType(DewormingCertificate), findsOneWidget);
@@ -419,9 +528,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Editar desparasitación'), findsOneWidget);
     final editKg = find.byWidgetPredicate(
-      (widget) => widget is TextField && widget.decoration?.hintText == '- kg',
+      (widget) => widget is TextField && widget.decoration?.hintText == '- lb',
     );
     await tester.enterText(editKg, '');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     expect(savedPayload?['version'], 1);
@@ -433,6 +543,7 @@ void main() {
     await tester.tap(find.text('Editar'));
     await tester.pumpAndSettle();
     await tester.enterText(editKg, '');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
     expect(savedPayload?['version'], 2);
@@ -440,6 +551,8 @@ void main() {
     expect(savedPayload?.containsKey('weightUnit'), isFalse);
     expect(savedPayload?.containsKey('removeLabel'), isFalse);
     expect(find.byType(DewormingCertificate), findsNothing);
+    expect(find.text('Desparasitación guardada exitosamente.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Vigente'));
     await tester.pumpAndSettle();
@@ -617,5 +730,6 @@ void main() {
     expect(savedPayload?.containsKey('origin'), isFalse);
     expect(savedPayload?['weightUnit'], 'KG');
     expect(di.sl<AnimalWeightService>().cachedHistory('animal-1'), isNull);
+    await tester.pump(const Duration(seconds: 4));
   });
 }

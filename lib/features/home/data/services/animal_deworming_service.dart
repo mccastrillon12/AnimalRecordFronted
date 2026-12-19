@@ -24,6 +24,14 @@ class DewormingRecord {
   String get appliedOn => data['appliedOn']?.toString() ?? '';
   String get nextDoseDate => data['nextDoseDate']?.toString() ?? '';
   bool get readOnly => data['readOnly'] == true;
+  DateTime? get editingDeadline => DateTime.tryParse(
+    data['createdAt']?.toString() ?? '',
+  )?.toUtc().add(const Duration(hours: 48));
+  bool get canEdit =>
+      !readOnly &&
+      data['canEdit'] != false &&
+      (editingDeadline?.isAfter(DateTime.now().toUtc()) ?? true);
+  bool get canDelete => !readOnly && data['canDelete'] != false;
   bool get hasLabel => data['hasLabel'] == true;
   int get version => (data['version'] as num?)?.toInt() ?? 0;
 }
@@ -31,14 +39,16 @@ class DewormingRecord {
 class DewormingCurrent {
   final DewormingRecord? internal;
   final DewormingRecord? external;
+  final DewormingRecord? mixed;
   final double? weightKg;
   final double? weightLb;
   const DewormingCurrent(
     this.internal,
     this.external,
     this.weightKg,
-    this.weightLb,
-  );
+    this.weightLb, {
+    this.mixed,
+  });
 }
 
 class DewormingPage {
@@ -48,6 +58,13 @@ class DewormingPage {
 }
 
 class AnimalDewormingService {
+  Future<void> delete(String animalId, DewormingRecord record) async {
+    await client.delete<void>(
+      '${_path(animalId)}/${Uri.encodeComponent(record.id)}',
+      queryParameters: {'version': record.version},
+    );
+  }
+
   final ApiClient client;
   const AnimalDewormingService(this.client);
 
@@ -83,6 +100,7 @@ class AnimalDewormingService {
       _record(data['external']),
       (data['currentWeightKg'] as num?)?.toDouble(),
       (data['currentWeightLb'] as num?)?.toDouble(),
+      mixed: _record(data['mixed']),
     );
   }
 
