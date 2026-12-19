@@ -2,6 +2,7 @@ import '../../../../helpers/tooltip_finder.dart';
 import 'dart:async' show Completer;
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'package:animal_record/features/home/presentation/utils/genealogy_line_router.dart';
 
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/network/api_client.dart';
@@ -147,6 +148,32 @@ const _animal = AnimalModel(
 );
 
 void main() {
+  for (final vertical in [true, false]) {
+    test('routes around a grazing circle (vertical: $vertical)', () {
+      const from = Offset.zero;
+      final to = vertical ? const Offset(0, 312) : const Offset(312, 0);
+      final center = vertical ? const Offset(32, 156) : const Offset(156, 32);
+      final circle = Rect.fromCircle(center: center, radius: 31);
+      final router = GenealogyLineRouter([
+        Rect.fromCircle(center: from, radius: 31),
+        Rect.fromCircle(center: to, radius: 31),
+        circle,
+      ], []);
+      final path = router.route([(from, to)]);
+      var point = from;
+      for (final (start, end) in path) {
+        expect(start, point);
+        expect(start.dx == end.dx || start.dy == end.dy, isTrue);
+        expect(
+          Rect.fromPoints(start, end).overlaps(circle.inflate(12)),
+          isFalse,
+        );
+        point = end;
+      }
+      expect(point, to);
+    });
+  }
+
   for (final entry in <String?, String>{
     ' male ': 'Macho',
     'FEMALE': 'Hembra',
@@ -1499,6 +1526,96 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'sibling parent lines clear intermediate circles above the tree',
+    (tester) async {
+      final repository = _Repository();
+      final relatives = [
+        for (final id in ['parent', 'Chocolate', 'Pelos'])
+          GenealogyRelative(
+            id: id,
+            relativeAnimalId: id,
+            name: id,
+            relationship: id == 'parent'
+                ? GenealogyRelationship.father
+                : GenealogyRelationship.sibling,
+          ),
+      ];
+      when(() => repository.tree('root')).thenAnswer((_) async => relatives);
+      for (final id in ['Chocolate', 'Pelos']) {
+        when(() => repository.connected('root', id)).thenAnswer(
+          (_) async => (
+            relatives: [
+              GenealogyRelative(
+                id: 'mother-$id',
+                relativeAnimalId: 'mother-$id',
+                name: 'Mama $id',
+                relationship: GenealogyRelationship.mother,
+              ),
+            ],
+            branches: <PersistentGenealogyBranch>[],
+          ),
+        );
+      }
+      await openTree(tester, repository);
+      final diagram = tester.widget<CustomPaint>(
+        find.byWidgetPredicate(
+          (w) =>
+              w is CustomPaint &&
+              w.painter?.runtimeType.toString() == '_GenealogyLines',
+        ),
+      );
+      final dynamic painter = diagram.painter;
+      final circles = painter.circleClearances as List<Rect>;
+      final lines = painter.lines as List<(Offset, Offset)>;
+      expect(circles, hasLength(7));
+      expect(painter.verticalOffset, greaterThan(0));
+      final upperLink = lines.firstWhere(
+        (line) => line.$1.dy < 0 && line.$1.dy == line.$2.dy,
+      );
+      final origin = Offset(painter.horizontalOffset, painter.verticalOffset);
+      final sample = upperLink.$2 + origin - const Offset(12, 0);
+      final canvasSize = tester.getSize(find.byWidget(diagram));
+      final recorder = ui.PictureRecorder();
+      diagram.painter!.paint(Canvas(recorder), canvasSize);
+      final picture = recorder.endRecording();
+      await tester.runAsync(() async {
+        final image = await picture.toImage(
+          canvasSize.width.ceil(),
+          canvasSize.height.ceil(),
+        );
+        try {
+          final pixels = (await image.toByteData())!;
+          final x = sample.dx.round();
+          final y = sample.dy.round();
+          expect(
+            [y - 1, y].any(
+              (row) => pixels.getUint8((row * image.width + x) * 4 + 3) > 0,
+            ),
+            isTrue,
+            reason: 'The upper parent connector must survive canvas clipping',
+          );
+        } finally {
+          image.dispose();
+          picture.dispose();
+        }
+      });
+      for (final (start, end) in lines) {
+        expect(start.dy + painter.verticalOffset, greaterThanOrEqualTo(0));
+        expect(end.dy + painter.verticalOffset, greaterThanOrEqualTo(0));
+        if (start.dx != end.dx) continue;
+        for (final circle in circles) {
+          if (circle.center.dy > start.dy && circle.center.dy < end.dy) {
+            expect(
+              (circle.center.dx - start.dx).abs(),
+              greaterThan(circle.width / 2 + 7),
+            );
+          }
+        }
+      }
+    },
+  );
 
   TransformationController genealogyZoom(WidgetTester tester) =>
       tester
@@ -7180,7 +7297,7 @@ void main() {
     final lines = painter.lines as List<(Offset, Offset)>;
     final offset =
         tester.getTopLeft(diagram) +
-        Offset(painter.horizontalOffset as double, 0);
+        Offset(painter.horizontalOffset, painter.verticalOffset);
     expect(
       lines.any(
         (line) => line.$1 + offset == tester.getCenter(circle('Kiara')),

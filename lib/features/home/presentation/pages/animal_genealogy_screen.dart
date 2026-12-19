@@ -1,4 +1,5 @@
 import '../../domain/services/genealogy_tree_labels.dart';
+import '../utils/genealogy_line_router.dart';
 import 'package:animal_record/features/home/presentation/utils/genealogy_species_feedback.dart';
 import 'dart:ui' show ClipOp, PathOperation;
 import 'dart:async' show Timer, unawaited;
@@ -3326,11 +3327,13 @@ class _AnimalTreeState extends State<_AnimalTree> {
       bool connected = false,
     }) {
       var position = source.translate(-childSpacing, 0);
+      var previous = source;
       for (final sibling in siblings) {
         while (isOccupied(position)) {
           position = position.translate(-childSpacing, 0);
         }
-        (sibling.pending ? pendingLines : lines).add((source, position));
+        (sibling.pending ? pendingLines : lines).add((previous, position));
+        previous = position;
         node(
           position,
           sibling.name,
@@ -3407,6 +3410,22 @@ class _AnimalTreeState extends State<_AnimalTree> {
           parents.any(
             (parent) => parent.pending && parent.familyBranchId != null,
           );
+      // Connected families can span several occupied generations. Reserve a
+      // clear column for the whole descent, including the labels above nodes.
+      var column = descendant.dx;
+      if (connected) {
+        final direction = descendant.dx > rootPosition.dx ? 1 : -1;
+        while (circleClearances.any(
+              (circle) =>
+                  circle.center.dy > rowY &&
+                  circle.center.dy < descendant.dy &&
+                  (circle.center.dx - column).abs() < labelHalfWidth + 7,
+            ) ||
+            isOccupied(Offset(column - parentGap, rowY)) ||
+            isOccupied(Offset(column + parentGap, rowY))) {
+          column += direction * (labelHalfWidth + 7);
+        }
+      }
       final needsSideLane =
           !connected &&
           anchor != null &&
@@ -3424,13 +3443,16 @@ class _AnimalTreeState extends State<_AnimalTree> {
             ? side == 1
                   ? rightEdge + parentGap + 52
                   : leftEdge - parentGap - 52
-            : descendant.dx,
+            : column,
         rowY,
       );
       final leftPosition = junction.translate(-parentGap, 0);
       final rightPosition = junction.translate(parentGap, 0);
-      if (needsSideLane) {
-        final attachment = descendant.translate(0, nodeGutter);
+      if (needsSideLane || column != descendant.dx) {
+        final attachment = descendant.translate(
+          0,
+          connected ? nodeGutter - generationGap : nodeGutter,
+        );
         final elbow = Offset(junction.dx, attachment.dy);
         lines.addAll([
           (junction, elbow),
@@ -3517,6 +3539,17 @@ class _AnimalTreeState extends State<_AnimalTree> {
     }
 
     Widget diagramContent() {
+      final router = GenealogyLineRouter(circleClearances, labelClearances);
+      final routedLines = router.route(lines);
+      final routedPending = router.route(pendingLines);
+      for (final (a, b) in routedLines.followedBy(routedPending)) {
+        for (final point in [a, b]) {
+          if (point.dx - 2 < leftEdge) leftEdge = point.dx - 2;
+          if (point.dx + 2 > rightEdge) rightEdge = point.dx + 2;
+          if (point.dy - 2 < topEdge) topEdge = point.dy - 2;
+          if (point.dy + 2 > bottom) bottom = point.dy + 2;
+        }
+      }
       final content = Column(
         children: [
           const SizedBox(height: 4),
@@ -3553,16 +3586,14 @@ class _AnimalTreeState extends State<_AnimalTree> {
                       clipBehavior: Clip.none,
                       children: [
                         Positioned.fill(
-                          child: Transform.translate(
-                            offset: Offset(0, -topEdge),
-                            child: CustomPaint(
-                              painter: _GenealogyLines(
-                                lines,
-                                pendingLines,
-                                circleClearances,
-                                labelClearances,
-                                -leftEdge,
-                              ),
+                          child: CustomPaint(
+                            painter: _GenealogyLines(
+                              routedLines,
+                              routedPending,
+                              circleClearances,
+                              labelClearances,
+                              -leftEdge,
+                              -topEdge,
                             ),
                           ),
                         ),
@@ -4829,12 +4860,14 @@ class _GenealogyLines extends CustomPainter {
   final List<Rect> circleClearances;
   final List<Rect> labelClearances;
   final double horizontalOffset;
+  final double verticalOffset;
   const _GenealogyLines(
     this.lines,
     this.pendingLines,
     this.circleClearances,
     this.labelClearances,
     this.horizontalOffset,
+    this.verticalOffset,
   );
 
   @override
@@ -4846,7 +4879,7 @@ class _GenealogyLines extends CustomPainter {
     final horizontal = _mergeLines(horizontal: true);
     final vertical = _mergeLines(horizontal: false);
     canvas.save();
-    canvas.translate(horizontalOffset, 0);
+    canvas.translate(horizontalOffset, verticalOffset);
     final circles = Path();
     for (final circle in circleClearances) {
       // Leave a visible gap around nodes for solid and pending connections.
@@ -4856,7 +4889,12 @@ class _GenealogyLines extends CustomPainter {
       Path.combine(
         PathOperation.difference,
         Path()..addRect(
-          Rect.fromLTWH(-horizontalOffset, 0, size.width, size.height),
+          Rect.fromLTWH(
+            -horizontalOffset,
+            -verticalOffset,
+            size.width,
+            size.height,
+          ),
         ),
         circles,
       ),
@@ -4938,7 +4976,8 @@ class _GenealogyLines extends CustomPainter {
       oldDelegate.pendingLines != pendingLines ||
       oldDelegate.circleClearances != circleClearances ||
       oldDelegate.labelClearances != labelClearances ||
-      oldDelegate.horizontalOffset != horizontalOffset;
+      oldDelegate.horizontalOffset != horizontalOffset ||
+      oldDelegate.verticalOffset != verticalOffset;
 }
 
 class _GenealogyCircle extends StatelessWidget {
