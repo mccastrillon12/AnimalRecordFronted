@@ -967,7 +967,7 @@ class _AnimalInfoStep extends StatelessWidget {
                           inputFormatters: const [
                             InitialCapitalTextFormatter(),
                           ],
-                          label: 'Nombre',
+                          label: 'Nombre *',
                           controller: nameController,
                           maxLength: 50,
                           strictValidation: true,
@@ -978,8 +978,8 @@ class _AnimalInfoStep extends StatelessWidget {
                         // Productive purpose
                         AppDropdown<String>(
                           label: selectedSpecies.name.toLowerCase() == 'bovino'
-                              ? 'Propósito productivo'
-                              : 'Propósito',
+                              ? 'Propósito productivo *'
+                              : 'Propósito *',
                           hint: 'Buscar o escribir',
                           value: selectedPurpose,
                           searchable: true,
@@ -992,7 +992,7 @@ class _AnimalInfoStep extends StatelessWidget {
 
                         // Breed dropdown
                         AppDropdown<String>(
-                          label: 'Raza',
+                          label: 'Raza *',
                           hint: breedsLoading
                               ? 'Cargando razas...'
                               : 'Buscar o escribir',
@@ -1050,7 +1050,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         const SizedBox(height: AppSpacing.m),
 
                         // Sex
-                        Text('Sexo', style: AppTypography.body6),
+                        Text('Sexo *', style: AppTypography.body6),
                         const SizedBox(height: AppSpacing.xs),
                         Row(
                           children: [
@@ -1072,7 +1072,10 @@ class _AnimalInfoStep extends StatelessWidget {
                         const SizedBox(height: AppSpacing.m),
 
                         // Reproductive state
-                        Text('Estado reproductivo', style: AppTypography.body6),
+                        Text(
+                          'Estado reproductivo *',
+                          style: AppTypography.body6,
+                        ),
                         const SizedBox(height: AppSpacing.xs),
                         CustomRadioButton<String>(
                           value: 'esterilizado',
@@ -1098,7 +1101,9 @@ class _AnimalInfoStep extends StatelessWidget {
 
                         // Birth date
                         CustomDateField(
-                          label: 'Fecha de nacimiento',
+                          label: unknownExactDate
+                              ? 'Fecha de nacimiento'
+                              : 'Fecha de nacimiento *',
                           value: birthDate,
                           onChanged: onBirthDateChanged,
                           enabled: !unknownExactDate,
@@ -1117,7 +1122,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         // Approximate age dropdown (only when unknown date is checked)
                         if (unknownExactDate) ...[
                           AppDropdown<String>(
-                            label: 'Edad aproximada',
+                            label: 'Edad aproximada *',
                             hint: 'Seleccionar',
                             value: selectedApproximateAge,
                             isInline: true,
@@ -1204,7 +1209,7 @@ class _AnimalInfoStep extends StatelessWidget {
 
                         // Has identification?
                         Text(
-                          '¿Tiene identificación? (Chip, arete, otros)',
+                          '¿Tiene identificación? (Chip, arete, otros) *',
                           style: AppTypography.body6,
                         ),
                         const SizedBox(height: AppSpacing.xs),
@@ -1256,7 +1261,7 @@ class _AnimalInfoStep extends StatelessWidget {
 
                         // Belongs to association?
                         Text(
-                          '¿Pertenece a alguna asociación?',
+                          '¿Pertenece a alguna asociación? *',
                           style: AppTypography.body6,
                         ),
                         const SizedBox(height: AppSpacing.xs),
@@ -1280,9 +1285,10 @@ class _AnimalInfoStep extends StatelessWidget {
                         if (belongsToAssociation == 'si') ...[
                           const SizedBox(height: AppSpacing.m),
                           AppMultiSearchDropdown<String>(
-                            label: 'Asociaciones',
+                            label: 'Asociaciones *',
                             hint: 'Buscar o escribir',
                             selectedItems: selectedAssociations,
+                            closeOnSelection: true,
                             searchable: true,
                             isInline: true,
                             items: associationOptions
@@ -1296,7 +1302,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         const SizedBox(height: AppSpacing.m),
 
                         // Is Adopted?
-                        Text('¿Es adoptado?', style: AppTypography.body6),
+                        Text('¿Es adoptado? *', style: AppTypography.body6),
                         const SizedBox(height: AppSpacing.xs),
                         Row(
                           children: [
@@ -1318,7 +1324,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         if (isAdopted == true) ...[
                           const SizedBox(height: AppSpacing.m),
                           AppDropdown<String>(
-                            label: '¿Dónde fue adoptado?',
+                            label: '¿Dónde fue adoptado? *',
                             hint: 'Buscar o escribir',
                             value: selectedAdoptionSource,
                             searchable: true,
@@ -1607,7 +1613,7 @@ class _AdditionalInfoStep extends StatelessWidget {
                       children: [
                         // Temperament
                         AppMultiSearchDropdown<String>(
-                          label: 'Temperamento',
+                          label: 'Temperamento *',
                           hint: 'Seleccionar',
                           selectedItems: selectedTemperaments,
                           isInline: true,
@@ -1635,7 +1641,7 @@ class _AdditionalInfoStep extends StatelessWidget {
 
                         // Diagnoses checkboxes
                         Text(
-                          'Diagnosticado con',
+                          'Diagnosticado con *',
                           style: AppTypography.body6.copyWith(
                             color: AppColors.greyNegroV2,
                           ),
@@ -1662,7 +1668,7 @@ class _AdditionalInfoStep extends StatelessWidget {
                             inputFormatters: const [
                               InitialCapitalTextFormatter(),
                             ],
-                            label: '¿Cuál?',
+                            label: '¿Cuál? *',
                             controller: otherDiagnosisController,
                             maxLength: 80,
                             strictValidation: true,

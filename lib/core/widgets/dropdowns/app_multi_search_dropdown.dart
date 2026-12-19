@@ -197,6 +197,13 @@ class _AppMultiSearchDropdownState<T> extends State<AppMultiSearchDropdown<T>> {
     });
   }
 
+  bool _closeAfterSelection() {
+    if (!widget.closeOnSelection) return false;
+    _focusNode.unfocus();
+    _closeDropdown();
+    return true;
+  }
+
   void _closeDropdown() {
     if (!_isOpen) return;
     _removeOverlay();
@@ -289,6 +296,7 @@ class _AppMultiSearchDropdownState<T> extends State<AppMultiSearchDropdown<T>> {
                   onTap: () {
                     final text = _searchController.text.trim();
                     widget.onAddItem?.call(text);
+                    if (_closeAfterSelection()) return;
                     _searchController.clear();
                     _filter('');
                   },
@@ -330,11 +338,7 @@ class _AppMultiSearchDropdownState<T> extends State<AppMultiSearchDropdown<T>> {
             return InkWell(
               onTap: () {
                 _toggleItem(item);
-                if (widget.closeOnSelection) {
-                  _focusNode.unfocus();
-                  _closeDropdown();
-                  return;
-                }
+                if (_closeAfterSelection()) return;
                 _searchController.clear();
                 _filter('');
                 if (!widget.isInline) {
