@@ -43,7 +43,6 @@ internal class ForegroundPushAlerts(private val activity: MainActivity, messenge
                                 Uri.parse("package:${activity.packageName}")))
                         }
                     }
-                    activity.openedNotificationSettings = opened.isSuccess
                     result.success(opened.isSuccess)
                 }
                 "show" -> {

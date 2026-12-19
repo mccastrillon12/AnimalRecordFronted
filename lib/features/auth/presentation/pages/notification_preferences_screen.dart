@@ -6,7 +6,6 @@ import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/core/widgets/buttons/app_close_button.dart';
-import 'package:animal_record/core/widgets/feedback/app_loading_indicator.dart';
 import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/core/widgets/layout/modal_page_layout.dart';
 import 'package:flutter/gestures.dart';
@@ -25,7 +24,14 @@ enum _Preference {
 }
 
 class NotificationPreferencesScreen extends StatefulWidget {
-  const NotificationPreferencesScreen({super.key, required this.accountId});
+  const NotificationPreferencesScreen({super.key, required this.accountId})
+    : _preview = false;
+
+  const NotificationPreferencesScreen._preview()
+    : accountId = null,
+      _preview = true;
+
+  final bool _preview;
 
   final String? accountId;
 
@@ -45,9 +51,9 @@ class NotificationPreferencesScreen extends StatefulWidget {
 
   static bool get hasPendingReturn => _pendingAccount != null;
 
-  static const loading = ColoredBox(
-    color: AppColors.bgBlancoAntiFlash,
-    child: Center(child: AppLoadingIndicator()),
+  // Keep the same layout while authentication runs, without account data.
+  static const restoring = IgnorePointer(
+    child: NotificationPreferencesScreen._preview(),
   );
 
   static void open(BuildContext context, String? accountId) {
@@ -86,13 +92,14 @@ class _NotificationPreferencesScreenState
   final _push = di.sl<FirebasePushNotifications>();
   final _preferences = di.sl<SharedPreferences>();
   final _settingsLink = TapGestureRecognizer();
-  late final AppLifecycleListener _lifecycle;
+  AppLifecycleListener? _lifecycle;
   bool? _enabled;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
+    if (widget._preview) return;
     _settingsLink.onTap = _openSettings;
     _lifecycle = AppLifecycleListener(
       onResume: () {
@@ -105,7 +112,7 @@ class _NotificationPreferencesScreenState
 
   @override
   void dispose() {
-    _lifecycle.dispose();
+    _lifecycle?.dispose();
     _settingsLink.dispose();
     super.dispose();
   }
@@ -167,9 +174,7 @@ class _NotificationPreferencesScreenState
   }
 
   @override
-  Widget build(BuildContext context) => _loading
-      ? NotificationPreferencesScreen.loading
-      : _preferencesPage(context);
+  Widget build(BuildContext context) => _preferencesPage(context);
 
   Widget _preferencesPage(BuildContext context) => ModalPageLayout(
     title: 'Notificaciones',
@@ -204,11 +209,13 @@ class _NotificationPreferencesScreenState
                   children: [
                     Text('Notificaciones push', style: AppTypography.body4),
                     Text(
-                      switch (_enabled) {
-                        true => 'Habilitadas',
-                        false => 'Deshabilitadas',
-                        null => 'No disponible',
-                      },
+                      _loading
+                          ? ''
+                          : switch (_enabled) {
+                              true => 'Habilitadas',
+                              false => 'Deshabilitadas',
+                              null => 'No disponible',
+                            },
                       textAlign: TextAlign.end,
                       style: AppTypography.body6.copyWith(
                         color: AppColors.greyBordes,
@@ -282,6 +289,27 @@ class _NotificationPreferencesScreenState
   );
 
   Widget _toggle(_Preference preference, {bool push = false}) {
+    if (widget._preview) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.s),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                preference.label,
+                style: AppTypography.body4.copyWith(
+                  color: AppColors.greyTextos,
+                ),
+              ),
+            ),
+            const SizedBox(
+              width: 44 + AppSpacing.xs,
+              height: AppSpacing.iconSizeSmall,
+            ),
+          ],
+        ),
+      );
+    }
     final key = 'notifications.${widget.accountId}.${preference.name}';
     final value =
         _preferences.getBool(key) ?? (preference != _Preference.marketing);

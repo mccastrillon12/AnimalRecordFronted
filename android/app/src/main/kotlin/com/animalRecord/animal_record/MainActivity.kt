@@ -1,9 +1,7 @@
 package com.animalRecord.animal_record
 
 import android.Manifest
-import android.app.Dialog
 import android.app.PendingIntent
-import android.content.res.ColorStateList
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,9 +13,6 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import android.view.Gravity
-import android.widget.FrameLayout
-import android.widget.ProgressBar
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -27,20 +22,18 @@ import io.flutter.embedding.android.FlutterFragment
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterShellArgs
-import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
 
-class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
+class MainActivity : FlutterFragmentActivity() {
     private companion object {
         const val SHARED_FILES_CHANNEL = "com.animalrecord/shared_files"
         const val FILE_DOWNLOAD_CHANNEL = "com.animalrecord/file_download"
         const val PDF_MIME_TYPE = "application/pdf"
         const val WRITE_STORAGE_PERMISSION_REQUEST = 8042
         const val DOWNLOAD_FOLDER_NAME = "Animal Record"
-        const val NOTIFICATION_SETTINGS = "returningFromNotificationSettings"
     }
 
     private data class PendingDownload(
@@ -54,51 +47,7 @@ class MainActivity : FlutterFragmentActivity(), FlutterUiDisplayListener {
     private var methodChannel: MethodChannel? = null
     private var pendingDownload: PendingDownload? = null
     private var foregroundPushAlerts: ForegroundPushAlerts? = null
-    internal var openedNotificationSettings = false
-    private var startupLoader: Dialog? = null
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (savedInstanceState?.getBoolean(NOTIFICATION_SETTINGS) != true) return
-
-        // Flutter delays drawing its window until the first frame is ready.
-        window.setBackgroundDrawableResource(R.drawable.launch_background)
-        val size = (36 * resources.displayMetrics.density).toInt()
-        val panel = FrameLayout(this).apply {
-            setBackgroundResource(R.drawable.launch_background)
-            val indicator = ProgressBar(context).apply {
-                indeterminateTintList = ColorStateList.valueOf(0xFF0072BB.toInt())
-            }
-            addView(indicator, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
-        }
-        startupLoader = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar).apply {
-            window?.setBackgroundDrawableResource(R.drawable.launch_background)
-            window?.setWindowAnimations(0)
-            setContentView(panel)
-            setCancelable(false)
-            show()
-        }
-    }
-
-    override fun onFlutterUiDisplayed() {
-        startupLoader?.dismiss()
-        startupLoader = null
-    }
-
-    override fun onFlutterUiNoLongerDisplayed() = Unit
-
-    override fun onResume() {
-        super.onResume()
-        openedNotificationSettings = false
-    }
-
-    override fun onDestroy() {
-        startupLoader?.dismiss()
-        super.onDestroy()
-    }
-
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean(NOTIFICATION_SETTINGS, openedNotificationSettings)
         // Android can kill the process when a permission is revoked. The debugger
         // only resumes the initial launch, never a restored FlutterFragment.
         for (fragment in supportFragmentManager.fragments.filterIsInstance<FlutterFragment>()) {

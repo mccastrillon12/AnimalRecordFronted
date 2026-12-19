@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/notifications/data/firebase_push_notifications.dart';
-import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/widgets/buttons/app_close_button.dart';
 import 'package:animal_record/core/widgets/feedback/app_loading_indicator.dart';
 import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
@@ -76,11 +75,12 @@ void main() {
       ),
     );
     await tester.pump();
-    expect(find.byType(AppLoadingIndicator), findsOneWidget);
-    expect(
-      NotificationPreferencesScreen.loading.color,
-      AppColors.bgBlancoAntiFlash,
-    );
+    expect(find.byType(AppLoadingIndicator), findsNothing);
+    expect(find.text('Notificaciones push'), findsOneWidget);
+    expect(find.byType(LabeledToggle), findsNothing);
+    expect(find.text('Recordatorios de Agenda'), findsOneWidget);
+    expect(find.text('Habilitadas'), findsNothing);
+    expect(find.text('Deshabilitadas'), findsNothing);
     expect(find.byType(Image), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     final permission = Completer<bool>();
@@ -95,7 +95,8 @@ void main() {
     NotificationPreferencesScreen.restoreAfterSettings(home, 'a');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
-    expect(find.byType(AppLoadingIndicator), findsOneWidget);
+    expect(find.byType(AppLoadingIndicator), findsNothing);
+    expect(find.text('Notificaciones push'), findsOneWidget);
     expect(find.text('Perfil'), findsNothing);
     expect(find.text('Inicio'), findsNothing);
     expect(find.text('No disponible'), findsNothing);

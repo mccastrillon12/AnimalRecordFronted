@@ -109,7 +109,7 @@ class _SplashScreenState extends State<SplashScreen> {
         }
       },
       child: _restoringNotifications
-          ? NotificationPreferencesScreen.loading
+          ? NotificationPreferencesScreen.restoring
           : _splash(),
     );
   }

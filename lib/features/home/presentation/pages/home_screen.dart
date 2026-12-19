@@ -178,7 +178,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_restoringNotifications) return NotificationPreferencesScreen.loading;
+    if (_restoringNotifications) return NotificationPreferencesScreen.restoring;
     final keyboard = _activeSection == homeMyAnimalsSection
         ? MediaQuery.viewInsetsOf(context).bottom
         : 0.0;
