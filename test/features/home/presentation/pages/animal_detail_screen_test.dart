@@ -2,6 +2,7 @@ import '../../../../helpers/tooltip_finder.dart';
 import 'dart:async';
 
 import 'package:animal_record/core/constants/app_routes.dart';
+import 'package:animal_record/core/errors/failure.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/layout/top_menu_overlay.dart';
@@ -168,34 +169,33 @@ void main() {
     expect(find.byType(AnimalPhotoEditButton), findsNothing);
   });
 
-  testWidgets('deleting photo shows feedback and keeps the edit button', (
+  testWidgets('deleting photo requires confirmation and waits for success', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(600, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final animalCubit = _MockAnimalCubit();
+    final changes = StreamController<AnimalState>.broadcast();
+    addTearDown(changes.close);
     when(() => animalCubit.state).thenReturn(AnimalInitial());
-    when(() => animalCubit.stream).thenAnswer((_) => const Stream.empty());
-    final deletion = Completer<void>();
+    when(() => animalCubit.stream).thenAnswer((_) => changes.stream);
+    final deletion = Completer<Failure?>();
+    const animal = AnimalModel(
+      id: 'animal-1',
+      name: 'Umi',
+      code: 'AR-F025',
+      family: 'Felino',
+      imageUrl: 'https://example.com/umi.jpg',
+    );
     when(
-      () => animalCubit.deleteProfilePicture('animal-1'),
+      () => animalCubit.deleteProfilePicture(animal.toEntity()),
     ).thenAnswer((_) => deletion.future);
 
     await tester.pumpWidget(
       BlocProvider<AnimalCubit>.value(
         value: animalCubit,
-        child: const MaterialApp(
-          home: AnimalDetailScreen(
-            animal: AnimalModel(
-              id: 'animal-1',
-              name: 'Umi',
-              code: 'AR-F025',
-              family: 'Felino',
-              imageUrl: 'https://example.com/umi.jpg',
-            ),
-          ),
-        ),
+        child: const MaterialApp(home: AnimalDetailScreen(animal: animal)),
       ),
     );
     await tester.pumpAndSettle();
@@ -213,17 +213,27 @@ void main() {
     expect(find.text('Eliminar foto'), findsOneWidget);
 
     await tester.tap(find.text('Eliminar foto'));
+    await tester.pumpAndSettle();
+    verifyNever(() => animalCubit.deleteProfilePicture(animal.toEntity()));
+
+    await tester.tap(find.text('Eliminar'));
+    await tester.pumpAndSettle();
+    verify(() => animalCubit.deleteProfilePicture(animal.toEntity())).called(1);
+    expect(find.text('Foto eliminada exitosamente.'), findsNothing);
+    expect(find.byType(CachedNetworkImage), findsOneWidget);
+
+    const withoutPhoto = AnimalModel(
+      id: 'animal-1',
+      name: 'Umi',
+      code: 'AR-F025',
+      family: 'Felino',
+    );
+    changes.add(AnimalsLoaded([withoutPhoto.toEntity()]));
+    deletion.complete(null);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
-    await tester.pump();
-
-    verify(() => animalCubit.deleteProfilePicture('animal-1')).called(1);
     expect(find.byType(AnimalPhotoEditButton), findsOneWidget);
     expect(find.text('Foto eliminada exitosamente.'), findsOneWidget);
-    expect(
-      tester.widget<AnimalCard>(find.byType(AnimalCard)).photoDeleted,
-      isTrue,
-    );
     expect(
       find.descendant(
         of: find.byType(AnimalCard),
@@ -238,7 +248,6 @@ void main() {
       ),
       findsOneWidget,
     );
-    deletion.complete();
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });

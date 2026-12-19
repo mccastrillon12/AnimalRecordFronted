@@ -99,6 +99,10 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
           allAnimals = state.existingAnimals
               .map((e) => AnimalModel.fromEntity(e))
               .toList();
+        } else if (state is AnimalPictureUploading) {
+          allAnimals = state.existingAnimals
+              .map((e) => AnimalModel.fromEntity(e))
+              .toList();
         } else if (state is AnimalError) {
           allAnimals = state.existingAnimals
               .map((e) => AnimalModel.fromEntity(e))

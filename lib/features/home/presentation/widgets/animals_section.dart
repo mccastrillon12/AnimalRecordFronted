@@ -56,6 +56,10 @@ class _AnimalsSectionState extends State<AnimalsSection> {
           animals = state.existingAnimals
               .map((e) => AnimalModel.fromEntity(e))
               .toList();
+        } else if (state is AnimalPictureUploading) {
+          animals = state.existingAnimals
+              .map((e) => AnimalModel.fromEntity(e))
+              .toList();
         } else if (state is AnimalError) {
           animals = state.existingAnimals
               .map((e) => AnimalModel.fromEntity(e))

@@ -64,10 +64,14 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
 
   // — Step 1 state —
   SpeciesEntity? _selectedSpecies;
+  int _speciesRequest = 0;
 
   // — Step 2 state —
   final _nameController = TextEditingController();
-  String? _selectedBreed;
+  BreedEntity? _selectedBreed;
+  List<BreedEntity> _breeds = const [];
+  bool _breedsLoading = false;
+  int _breedsRequest = 0;
   String? _selectedSex;
   String? _reproductiveState;
   DateTime? _birthDate;
@@ -83,7 +87,8 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
   String? _belongsToAssociation;
   List<String> _selectedAssociations = [];
   String? _selectedPhotoPath;
-  String? _selectedPurpose;
+  CatalogItemEntity? _selectedPurpose;
+  bool _purposesLoading = false;
   bool? _isAdopted;
   String? _selectedAdoptionSource;
   final _adoptionPlaceNameController = TextEditingController();
@@ -168,45 +173,71 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
     }
   }
 
-  void _onFamilySelected(SpeciesEntity species) {
+  Future<void> _onFamilySelected(SpeciesEntity species) async {
+    final request = ++_speciesRequest;
+    ++_breedsRequest;
     setState(() {
       _selectedSpecies = species;
       _selectedBreed = null;
+      _breeds = const [];
+      _breedsLoading = false;
       _selectedPurpose = null;
+      _purposesLoading = true;
       _currentStep = 2;
     });
     final catalogsCubit = context.read<CatalogsCubit>();
-    // Load breeds without purpose filter initially only if not bovino
-    if (species.name.toLowerCase() != 'bovino') {
-      catalogsCubit.loadBreeds(species.id);
+    final isBovine = species.name.toLowerCase() == 'bovino';
+    if (!isBovine) _loadBreeds(species);
+    await catalogsCubit.loadAnimalCatalogs(
+      speciesId: species.id,
+      forceRefresh: isBovine,
+    );
+    if (mounted && request == _speciesRequest) {
+      setState(() => _purposesLoading = false);
     }
-    // Load all animal-specific catalogs filtered by species
-    catalogsCubit.loadAnimalCatalogs(speciesId: species.id);
   }
 
-  void _onPurposeChanged(String? purposeName) {
-    final cubit = context.read<CatalogsCubit>();
-    // Find the purpose ID from the catalog items
-    String? purposeId;
-    if (purposeName != null) {
-      final match = cubit.animalPurposes.where((p) => p.name == purposeName);
-      if (match.isNotEmpty) purposeId = match.first.id;
+  void _onPurposeChanged(CatalogItemEntity? purpose) {
+    final species = _selectedSpecies!;
+    setState(() => _selectedPurpose = purpose);
+    if (species.name.toLowerCase() != 'bovino') return;
+
+    if (purpose != null) {
+      _loadBreeds(species, purposeId: purpose.id);
+    } else {
+      ++_breedsRequest;
+      setState(() {
+        _selectedBreed = null;
+        _breeds = const [];
+        _breedsLoading = false;
+      });
     }
+  }
 
-    final isBovino =
-        _selectedSpecies != null &&
-        _selectedSpecies!.name.toLowerCase() == 'bovino';
-
-    setState(() {
-      _selectedPurpose = purposeName;
-      if (isBovino) {
-        _selectedBreed = null; // Reset breed when purpose changes
-      }
-    });
-
-    // Reload breeds filtered by purpose only for bovinos
-    if (isBovino) {
-      cubit.loadBreeds(_selectedSpecies!.id, purposeId: purposeId);
+  Future<void> _loadBreeds(SpeciesEntity species, {String? purposeId}) async {
+    final request = ++_breedsRequest;
+    setState(() => _breedsLoading = true);
+    try {
+      final breeds = await context.read<CatalogsCubit>().loadBreeds(
+        species.id,
+        purposeId: purposeId,
+      );
+      if (!mounted || request != _breedsRequest) return;
+      setState(() {
+        _breeds = breeds;
+        _selectedBreed = breeds
+            .where((breed) => breed.id == _selectedBreed?.id)
+            .firstOrNull;
+        _breedsLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || request != _breedsRequest) return;
+      setState(() {
+        _breeds = const [];
+        _selectedBreed = null;
+        _breedsLoading = false;
+      });
+      ErrorDisplay.showError(context, 'No se pudieron cargar las razas.');
     }
   }
 
@@ -231,6 +262,8 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
 
   bool get _isStep2Valid {
     return _nameController.text.trim().isNotEmpty &&
+        _selectedPurpose != null &&
+        !_breedsLoading &&
         _selectedBreed != null &&
         _selectedSex != null &&
         _reproductiveState != null &&
@@ -316,7 +349,7 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
       id: uuid.v4(),
       name: _nameController.text.trim(),
       species: _mapSpeciesToApi(_selectedSpecies!.name),
-      breed: _selectedBreed!,
+      breed: _selectedBreed!.name,
       sex: _selectedSex == 'macho' ? 'MALE' : 'FEMALE',
       reproductiveStatus: _reproductiveState!, // ej: "esterilizado"
       birthdate: _birthDate != null
@@ -341,7 +374,7 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
       allergies: _allergyController.text.trim().isNotEmpty
           ? _allergyController.text.trim()
           : null,
-      purpose: _selectedPurpose,
+      purpose: _selectedPurpose?.name,
       identificationType: _hasIdentification == 'si'
           ? _selectedIdentificationType
           : null,
@@ -381,11 +414,15 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
   bool _pendingAddAnother = false;
 
   void _resetForm() {
+    ++_speciesRequest;
+    ++_breedsRequest;
     setState(() {
       _currentStep = 1;
       _selectedSpecies = null;
       _nameController.clear();
       _selectedBreed = null;
+      _breeds = const [];
+      _breedsLoading = false;
       _selectedSex = null;
       _reproductiveState = null;
       _birthDate = null;
@@ -401,6 +438,7 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
       _selectedAssociations = [];
       _selectedPhotoPath = null;
       _selectedPurpose = null;
+      _purposesLoading = false;
       _isAdopted = null;
       _selectedAdoptionSource = null;
       _adoptionPlaceNameController.clear();
@@ -541,16 +579,16 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
         return BlocBuilder<CatalogsCubit, CatalogsState>(
           builder: (context, catalogState) {
             final cubit = context.watch<CatalogsCubit>();
-            final breeds = cubit.breeds;
-            final breedsLoading = catalogState is BreedsLoading;
             return _AnimalInfoStep(
               selectedSpecies: _selectedSpecies!,
               nameController: _nameController,
               selectedBreed: _selectedBreed,
               onBreedChanged: (v) => setState(() => _selectedBreed = v),
-              onAddBreed: (name) => setState(() => _selectedBreed = name),
-              breeds: breeds,
-              breedsLoading: breedsLoading,
+              onAddBreed: (name) => setState(
+                () => _selectedBreed = BreedEntity(id: '', name: name),
+              ),
+              breeds: _breeds,
+              breedsLoading: _breedsLoading,
               selectedSex: _selectedSex,
               onSexChanged: (v) => setState(() => _selectedSex = v),
               reproductiveState: _reproductiveState,
@@ -625,7 +663,10 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
               associationOptions: cubit.registrationAssociations,
               selectedPurpose: _selectedPurpose,
               onPurposeChanged: _onPurposeChanged,
-              purposeOptions: cubit.animalPurposes,
+              purposeOptions: cubit.animalPurposesForSpecies(
+                _selectedSpecies!.id,
+              ),
+              purposesLoading: _purposesLoading,
               identificationTypeOptions: cubit.identificationTypes,
             );
           },
@@ -807,8 +848,8 @@ class _FamilyCard extends StatelessWidget {
 class _AnimalInfoStep extends StatelessWidget {
   final SpeciesEntity selectedSpecies;
   final TextEditingController nameController;
-  final String? selectedBreed;
-  final ValueChanged<String?> onBreedChanged;
+  final BreedEntity? selectedBreed;
+  final ValueChanged<BreedEntity?> onBreedChanged;
   final ValueChanged<String> onAddBreed;
   final List<BreedEntity> breeds;
   final bool breedsLoading;
@@ -850,9 +891,10 @@ class _AnimalInfoStep extends StatelessWidget {
 
   // Dynamic catalog data from API
   final List<CatalogItemEntity> associationOptions;
-  final String? selectedPurpose;
-  final ValueChanged<String?> onPurposeChanged;
+  final CatalogItemEntity? selectedPurpose;
+  final ValueChanged<CatalogItemEntity?> onPurposeChanged;
   final List<CatalogItemEntity> purposeOptions;
+  final bool purposesLoading;
   final List<CatalogItemEntity> identificationTypeOptions;
   final List<CatalogItemEntity> adoptionSourceOptions;
 
@@ -903,12 +945,14 @@ class _AnimalInfoStep extends StatelessWidget {
     this.selectedPurpose,
     required this.onPurposeChanged,
     this.purposeOptions = const [],
+    required this.purposesLoading,
     this.identificationTypeOptions = const [],
     this.adoptionSourceOptions = const [],
   });
 
   @override
   Widget build(BuildContext context) {
+    final isBovine = selectedSpecies.name.toLowerCase() == 'bovino';
     return Column(
       children: [
         // Scrollable content
@@ -967,7 +1011,7 @@ class _AnimalInfoStep extends StatelessWidget {
                           inputFormatters: const [
                             InitialCapitalTextFormatter(),
                           ],
-                          label: 'Nombre *',
+                          label: 'Nombre',
                           controller: nameController,
                           maxLength: 50,
                           strictValidation: true,
@@ -976,39 +1020,42 @@ class _AnimalInfoStep extends StatelessWidget {
                         const SizedBox(height: AppSpacing.m),
 
                         // Productive purpose
-                        AppDropdown<String>(
-                          label: selectedSpecies.name.toLowerCase() == 'bovino'
-                              ? 'Propósito productivo *'
-                              : 'Propósito *',
-                          hint: 'Buscar o escribir',
+                        AppDropdown<CatalogItemEntity>(
+                          label: isBovine
+                              ? 'Propósito productivo'
+                              : 'Propósito',
+                          hint: purposesLoading
+                              ? 'Cargando propósitos...'
+                              : 'Buscar o escribir',
                           value: selectedPurpose,
                           searchable: true,
                           isInline: true,
-                          items: purposeOptions.map((p) => p.name).toList(),
-                          itemAsString: (name) => name,
+                          enabled:
+                              !purposesLoading && purposeOptions.isNotEmpty,
+                          items: purposeOptions,
+                          itemAsString: (purpose) => purpose.name,
                           onChanged: onPurposeChanged,
                         ),
                         const SizedBox(height: AppSpacing.m),
 
                         // Breed dropdown
-                        AppDropdown<String>(
-                          label: 'Raza *',
+                        AppDropdown<BreedEntity>(
+                          key: ValueKey(isBovine ? selectedPurpose?.id : null),
+                          label: 'Raza',
                           hint: breedsLoading
                               ? 'Cargando razas...'
                               : 'Buscar o escribir',
-                          value: selectedBreed,
+                          value: breedsLoading ? null : selectedBreed,
                           searchable: true,
                           isInline: true,
                           preserveOrder: true,
-                          enabled:
-                              (!breedsLoading && breeds.isNotEmpty) &&
-                              (selectedSpecies.name.toLowerCase() != 'bovino' ||
-                                  selectedPurpose != null),
+                          enabled: !breedsLoading && breeds.isNotEmpty,
                           items: () {
-                            final names = breeds.map((b) => b.name).toList();
-                            names.sort(
-                              (a, b) =>
-                                  a.toLowerCase().compareTo(b.toLowerCase()),
+                            final options = breeds.toList();
+                            options.sort(
+                              (a, b) => a.name.toLowerCase().compareTo(
+                                b.name.toLowerCase(),
+                              ),
                             );
 
                             int topIndex = -1;
@@ -1021,16 +1068,16 @@ class _AnimalInfoStep extends StatelessWidget {
                               'criollo',
                             ];
                             for (final target in exactMatches) {
-                              topIndex = names.indexWhere(
-                                (name) => name.toLowerCase() == target,
+                              topIndex = options.indexWhere(
+                                (breed) => breed.name.toLowerCase() == target,
                               );
                               if (topIndex != -1) break;
                             }
 
                             // Si no hay coincidencia exacta, buscamos por subcadena
                             if (topIndex == -1) {
-                              topIndex = names.indexWhere((name) {
-                                final lower = name.toLowerCase();
+                              topIndex = options.indexWhere((breed) {
+                                final lower = breed.name.toLowerCase();
                                 return lower.contains('mestizo comercial') ||
                                     lower.contains('criollo') ||
                                     lower.contains('mestizo');
@@ -1038,19 +1085,19 @@ class _AnimalInfoStep extends StatelessWidget {
                             }
 
                             if (topIndex > 0) {
-                              final topBreed = names.removeAt(topIndex);
-                              names.insert(0, topBreed);
+                              final topBreed = options.removeAt(topIndex);
+                              options.insert(0, topBreed);
                             }
-                            return names;
+                            return options;
                           }(),
-                          itemAsString: (name) => name,
+                          itemAsString: (breed) => breed.name,
                           onChanged: onBreedChanged,
-                          onAddItem: onAddBreed,
+                          onAddItem: isBovine ? null : onAddBreed,
                         ),
                         const SizedBox(height: AppSpacing.m),
 
                         // Sex
-                        Text('Sexo *', style: AppTypography.body6),
+                        Text('Sexo', style: AppTypography.body6),
                         const SizedBox(height: AppSpacing.xs),
                         Row(
                           children: [
@@ -1072,10 +1119,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         const SizedBox(height: AppSpacing.m),
 
                         // Reproductive state
-                        Text(
-                          'Estado reproductivo *',
-                          style: AppTypography.body6,
-                        ),
+                        Text('Estado reproductivo', style: AppTypography.body6),
                         const SizedBox(height: AppSpacing.xs),
                         CustomRadioButton<String>(
                           value: 'esterilizado',
@@ -1101,9 +1145,7 @@ class _AnimalInfoStep extends StatelessWidget {
 
                         // Birth date
                         CustomDateField(
-                          label: unknownExactDate
-                              ? 'Fecha de nacimiento'
-                              : 'Fecha de nacimiento *',
+                          label: 'Fecha de nacimiento',
                           value: birthDate,
                           onChanged: onBirthDateChanged,
                           enabled: !unknownExactDate,
@@ -1122,7 +1164,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         // Approximate age dropdown (only when unknown date is checked)
                         if (unknownExactDate) ...[
                           AppDropdown<String>(
-                            label: 'Edad aproximada *',
+                            label: 'Edad aproximada',
                             hint: 'Seleccionar',
                             value: selectedApproximateAge,
                             isInline: true,
@@ -1209,7 +1251,7 @@ class _AnimalInfoStep extends StatelessWidget {
 
                         // Has identification?
                         Text(
-                          '¿Tiene identificación? (Chip, arete, otros) *',
+                          '¿Tiene identificación? (Chip, arete, otros)',
                           style: AppTypography.body6,
                         ),
                         const SizedBox(height: AppSpacing.xs),
@@ -1233,7 +1275,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         if (hasIdentification == 'si') ...[
                           const SizedBox(height: AppSpacing.m),
                           AppDropdown<String>(
-                            label: 'Tipo de identificación',
+                            label: 'Tipo de identificación (Opcional)',
                             hint: 'Buscar o escribir',
                             value: selectedIdentificationType,
                             searchable: true,
@@ -1250,7 +1292,7 @@ class _AnimalInfoStep extends StatelessWidget {
                             inputFormatters: const [
                               InitialCapitalTextFormatter(),
                             ],
-                            label: 'Número de identificación',
+                            label: 'Número de identificación (Opcional)',
                             controller: identificationNumberController,
                             maxLength: 15,
                             strictValidation: true,
@@ -1261,7 +1303,7 @@ class _AnimalInfoStep extends StatelessWidget {
 
                         // Belongs to association?
                         Text(
-                          '¿Pertenece a alguna asociación? *',
+                          '¿Pertenece a alguna asociación?',
                           style: AppTypography.body6,
                         ),
                         const SizedBox(height: AppSpacing.xs),
@@ -1285,7 +1327,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         if (belongsToAssociation == 'si') ...[
                           const SizedBox(height: AppSpacing.m),
                           AppMultiSearchDropdown<String>(
-                            label: 'Asociaciones *',
+                            label: 'Asociaciones',
                             hint: 'Buscar o escribir',
                             selectedItems: selectedAssociations,
                             closeOnSelection: true,
@@ -1302,7 +1344,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         const SizedBox(height: AppSpacing.m),
 
                         // Is Adopted?
-                        Text('¿Es adoptado? *', style: AppTypography.body6),
+                        Text('¿Es adoptado?', style: AppTypography.body6),
                         const SizedBox(height: AppSpacing.xs),
                         Row(
                           children: [
@@ -1324,7 +1366,7 @@ class _AnimalInfoStep extends StatelessWidget {
                         if (isAdopted == true) ...[
                           const SizedBox(height: AppSpacing.m),
                           AppDropdown<String>(
-                            label: '¿Dónde fue adoptado? *',
+                            label: '¿Dónde fue adoptado?',
                             hint: 'Buscar o escribir',
                             value: selectedAdoptionSource,
                             searchable: true,
@@ -1613,7 +1655,7 @@ class _AdditionalInfoStep extends StatelessWidget {
                       children: [
                         // Temperament
                         AppMultiSearchDropdown<String>(
-                          label: 'Temperamento *',
+                          label: 'Temperamento',
                           hint: 'Seleccionar',
                           selectedItems: selectedTemperaments,
                           isInline: true,
@@ -1641,7 +1683,7 @@ class _AdditionalInfoStep extends StatelessWidget {
 
                         // Diagnoses checkboxes
                         Text(
-                          'Diagnosticado con *',
+                          'Diagnosticado con',
                           style: AppTypography.body6.copyWith(
                             color: AppColors.greyNegroV2,
                           ),
@@ -1668,7 +1710,7 @@ class _AdditionalInfoStep extends StatelessWidget {
                             inputFormatters: const [
                               InitialCapitalTextFormatter(),
                             ],
-                            label: '¿Cuál? *',
+                            label: '¿Cuál?',
                             controller: otherDiagnosisController,
                             maxLength: 80,
                             strictValidation: true,

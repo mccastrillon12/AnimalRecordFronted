@@ -68,33 +68,31 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
   bool _isPhotoUpdating = false;
   bool _isOptionNavigationInProgress = false;
   String? _localPhotoPath;
-  bool _photoDeleted = false;
 
   void _showPhotoEditor(AnimalModel animal) {
-    if (!animal.canWrite) return;
+    final state = context.read<AnimalCubit>().state;
+    if (!animal.canWrite ||
+        (state is AnimalPictureUploading && state.animalId == animal.id)) {
+      return;
+    }
     showAnimalPhotoSourceSheet(
       context: context,
       hasPhoto:
           _localPhotoPath != null ||
-          (!_photoDeleted && (animal.imageUrl?.trim().isNotEmpty ?? false)),
+          (animal.imageUrl?.trim().isNotEmpty ?? false),
       onPhotoSelected: (path) {
         setState(() {
           _localPhotoPath = path;
-          _photoDeleted = false;
           _isPhotoUpdating = true;
         });
         ErrorDisplay.showSuccess(context, 'Foto actualizada exitosamente.');
         context.read<AnimalCubit>().updateProfilePicture(animal.id, path);
       },
-      onPhotoRemoved: () {
-        setState(() {
-          _localPhotoPath = null;
-          _photoDeleted = true;
-          _isPhotoUpdating = true;
-        });
-        ErrorDisplay.showSuccess(context, 'Foto eliminada exitosamente.');
-        context.read<AnimalCubit>().deleteProfilePicture(animal.id);
-      },
+      onPhotoRemoved: () => confirmAnimalPhotoDeletion(
+        context,
+        animal,
+        clearLocalPreview: () => setState(() => _localPhotoPath = null),
+      ),
     );
   }
 
@@ -161,13 +159,13 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
             state.animal.id == widget.animal.id) {
           setState(() {
             _isPhotoUpdating = false;
+            _localPhotoPath = null;
           });
           context.read<AnimalCubit>().resetToLoaded();
         } else if (state is AnimalError) {
           setState(() {
             _isPhotoUpdating = false;
             _localPhotoPath = null;
-            _photoDeleted = false;
           });
           ErrorDisplay.showError(context, state.message);
           context.read<AnimalCubit>().resetToLoaded();
@@ -327,7 +325,6 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
                                         animal: currentAnimal,
                                         mode: AnimalCardMode.detailHeader,
                                         localPhotoPath: _localPhotoPath,
-                                        photoDeleted: _photoDeleted,
                                         onEditPhoto:
                                             currentAnimal.isActive &&
                                                 currentAnimal.canWrite
@@ -553,7 +550,6 @@ class _AnimalDetailScreenState extends State<AnimalDetailScreen> {
                   if (mounted) {
                     setState(() {
                       _localPhotoPath = null;
-                      _photoDeleted = false;
                     });
                   }
                 } else if (entry.value == 'Historia clínica') {

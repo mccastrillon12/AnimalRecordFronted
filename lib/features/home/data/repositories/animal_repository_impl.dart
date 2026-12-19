@@ -112,6 +112,34 @@ class AnimalRepositoryImpl implements AnimalRepository {
   }
 
   @override
+  Future<Either<Failure, void>> deleteProfilePicture(String animalId) async {
+    try {
+      await writeAccess.ensureWritable([animalId]);
+      await remoteDataSource.deleteProfilePicture(animalId);
+      return const Right(null);
+    } on ApiException catch (error) {
+      final message = switch (error.statusCode) {
+        403 => 'Tu cuenta no tiene permiso para editar este animal.',
+        409 =>
+          'La foto cambió. Revisa la foto actual antes de intentar de nuevo.',
+        _ => error.message,
+      };
+      return Left(ServerFailure(message, statusCode: error.statusCode));
+    } on AnimalReadOnlyException {
+      return const Left(
+        ServerFailure(
+          'Tu cuenta no tiene permiso para editar este animal.',
+          statusCode: 403,
+        ),
+      );
+    } catch (error) {
+      return Left(
+        ServerFailure(error.toString().replaceFirst('Exception: ', '')),
+      );
+    }
+  }
+
+  @override
   Future<Either<Failure, List<AnimalEntity>>> searchAnimals(
     Map<String, dynamic> queryParams,
   ) async {

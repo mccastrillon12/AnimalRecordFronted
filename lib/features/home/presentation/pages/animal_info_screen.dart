@@ -79,7 +79,6 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
 
   // — Photo state (for instant visual feedback) —
   String? _localPhotoPath;
-  bool _photoDeleted = false;
 
   // — Saving state —
   bool _isSavingNameOnly = false;
@@ -597,18 +596,21 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
   }
 
   Future<void> _showImageSourceSheet() {
-    if (!_currentAnimal.canWrite) return Future.value();
+    final state = context.read<AnimalCubit>().state;
+    if (!_currentAnimal.canWrite ||
+        (state is AnimalPictureUploading &&
+            state.animalId == _currentAnimal.id)) {
+      return Future.value();
+    }
     return showAnimalPhotoSourceSheet(
       context: context,
       hasPhoto:
-          !_photoDeleted &&
-          ((_currentAnimal.imageUrl?.trim().isNotEmpty ?? false) ||
-              _localPhotoPath != null),
+          (_currentAnimal.imageUrl?.trim().isNotEmpty ?? false) ||
+          _localPhotoPath != null,
       onPhotoSelected: (croppedPath) {
         // Show the crop immediately, then upload it in the background.
         setState(() {
           _localPhotoPath = croppedPath;
-          _photoDeleted = false;
         });
         ErrorDisplay.showSuccess(context, 'Foto actualizada exitosamente.');
         context.read<AnimalCubit>().updateProfilePicture(
@@ -616,15 +618,11 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
           croppedPath,
         );
       },
-      onPhotoRemoved: () {
-        // Show the placeholder immediately, then delete it in the background.
-        setState(() {
-          _localPhotoPath = null;
-          _photoDeleted = true;
-        });
-        ErrorDisplay.showSuccess(context, 'Foto eliminada exitosamente.');
-        context.read<AnimalCubit>().deleteProfilePicture(_currentAnimal.id);
-      },
+      onPhotoRemoved: () => confirmAnimalPhotoDeletion(
+        context,
+        _currentAnimal,
+        clearLocalPreview: () => setState(() => _localPhotoPath = null),
+      ),
     );
   }
 
@@ -938,7 +936,8 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
 
           _updateOriginalsToCurrent();
           context.read<AnimalCubit>().resetToLoaded();
-        } else if (state is AnimalPictureUploaded) {
+        } else if (state is AnimalPictureUploaded &&
+            state.animal.id == _currentAnimal.id) {
           // Refresh _currentAnimal with updated picture URL
           try {
             final updatedEntity = state.allAnimals.firstWhere(
@@ -946,6 +945,7 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
             );
             setState(() {
               _currentAnimal = AnimalModel.fromEntity(updatedEntity);
+              _localPhotoPath = null;
             });
           } catch (_) {}
           context.read<AnimalCubit>().resetToLoaded();
@@ -1249,7 +1249,6 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
                                           context.watch<AnimalCubit>().state
                                               is AnimalPictureUploading,
                                       localPhotoPath: _localPhotoPath,
-                                      photoDeleted: _photoDeleted,
                                       onNameSaved: _saveNameOnly,
                                       isAdopted: _isAdopted,
                                       onIsAdoptedChanged: (v) => setState(() {

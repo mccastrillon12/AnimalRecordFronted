@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:animal_record/core/network/api_client.dart';
+import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/features/home/data/models/animal_data_model.dart';
 
 abstract class AnimalRemoteDataSource {
@@ -15,6 +16,7 @@ abstract class AnimalRemoteDataSource {
     int fileSize,
   );
   Future<void> confirmProfilePicture(String animalId, String finalUrl);
+  Future<void> deleteProfilePicture(String animalId);
   Future<List<AnimalDataModel>> searchAnimals(Map<String, dynamic> queryParams);
 }
 
@@ -113,6 +115,19 @@ class AnimalRemoteDataSourceImpl implements AnimalRemoteDataSource {
       '/animals/$animalId/profile-picture',
       data: {'finalUrl': finalUrl},
     );
+  }
+
+  @override
+  Future<void> deleteProfilePicture(String animalId) async {
+    final path = '/animals/$animalId/profile-picture';
+    final response = await apiClient.delete<void>(path);
+    if (response.statusCode != 204) {
+      throw ApiException(
+        statusCode: response.statusCode,
+        path: path,
+        message: 'No se pudo confirmar que la foto se eliminó.',
+      );
+    }
   }
 
   @override
