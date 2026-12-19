@@ -39,6 +39,8 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
   final _scrollController = _TransferScrollController();
   final _resultsHeading = GlobalKey();
   final _firstResult = GlobalKey();
+  double _temporarySpace = 0;
+  bool _openingBehindKeyboard = false;
   double _keyboardInset = 0;
   bool _revealScheduled = false;
   bool _animalsExpanded = false;
@@ -116,8 +118,44 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
   }
 
   void _scrollToTop() {
+    _openingBehindKeyboard = false;
     _scrollController.reasonOpen = false;
     if (_scrollController.hasClients) _scrollController.jumpTo(0);
+  }
+
+  void _onReasonOpenChanged(bool open) {
+    setState(() {
+      _openingBehindKeyboard = open && _keyboardInset > 0;
+      // Keep the old offset valid even when the full viewport is taller.
+      _temporarySpace = _openingBehindKeyboard ? _keyboardInset : 0;
+    });
+    _scrollController.reasonOpen = open && !_openingBehindKeyboard;
+    if (!open) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_scrollController.hasClients ||
+          !(_scrollController.reasonOpen || _openingBehindKeyboard)) {
+        return;
+      }
+      final position = _scrollController.position;
+      if (_openingBehindKeyboard) {
+        final target = (position.maxScrollExtent - _temporarySpace)
+            .clamp(0.0, position.maxScrollExtent)
+            .toDouble();
+        position
+            .animateTo(
+              target,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOut,
+            )
+            .whenComplete(() {
+              if (mounted && _openingBehindKeyboard)
+                setState(() => _temporarySpace = 0);
+            });
+      } else if (position.extentAfter > 0) {
+        position.jumpTo(position.maxScrollExtent);
+      }
+    });
   }
 
   Future<void> _cancel() async {
@@ -168,6 +206,7 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
         final verifying = state.step == AnimalTransferStep.verifyContact;
         final completed = state.step == AnimalTransferStep.completed;
         final cubit = context.read<AnimalTransferCubit>();
+        final media = MediaQuery.of(context);
         return PopScope(
           canPop: _allowPop,
           onPopInvokedWithResult: (didPop, result) {
@@ -181,223 +220,233 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
               _cancel();
             }
           },
-          child: completed
-              ? AnimalTransferSuccessScreen(
-                  recipientName: state.selectedRecipient!.name,
-                  onFinish: _finish,
-                )
-              : verifying
-              ? AnimalTransferVerificationScreen(
-                  challenge: state.challenge!,
-                  onBack: _backToConfirmation,
-                  onVerify: cubit.verifyAndCreate,
-                  onResend: cubit.resendCode,
-                  isLoading: state.isLoading,
-                  error: state.error,
-                  canRetryCreation: state.canRetryCreation,
-                  onRetryCreation: cubit.retryCreation,
-                  onRenewAuthorization: cubit.renewAuthorization,
-                  authorizationExpiresAt: state.authorizationExpiresAt,
-                  canRenewAuthorization: cubit.canRenewAuthorization,
-                  canBack: !cubit.hasPendingIntent,
-                  onInspectRequests: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => AnimalTransferRequestsScreen(
-                        repository: cubit.repository,
-                        initialDirection: 'OUTGOING',
+          child: MediaQuery(
+            data: confirming && _openingBehindKeyboard
+                ? media.copyWith(
+                    viewInsets: EdgeInsets.zero,
+                    padding: media.viewPadding,
+                  )
+                : media,
+            child: completed
+                ? AnimalTransferSuccessScreen(
+                    recipientName: state.selectedRecipient!.name,
+                    onFinish: _finish,
+                  )
+                : verifying
+                ? AnimalTransferVerificationScreen(
+                    challenge: state.challenge!,
+                    onBack: _backToConfirmation,
+                    onVerify: cubit.verifyAndCreate,
+                    onResend: cubit.resendCode,
+                    isLoading: state.isLoading,
+                    error: state.error,
+                    canRetryCreation: state.canRetryCreation,
+                    onRetryCreation: cubit.retryCreation,
+                    onRenewAuthorization: cubit.renewAuthorization,
+                    authorizationExpiresAt: state.authorizationExpiresAt,
+                    canRenewAuthorization: cubit.canRenewAuthorization,
+                    canBack: !cubit.hasPendingIntent,
+                    onInspectRequests: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AnimalTransferRequestsScreen(
+                          repository: cubit.repository,
+                          initialDirection: 'OUTGOING',
+                        ),
                       ),
                     ),
-                  ),
-                )
-              : ModalPageLayout(
-                  title: 'Transferencia de animal(es)',
-                  titlePadding: EdgeInsets.only(
-                    top: confirming ? 80 : 88,
-                    bottom: 6,
-                  ),
-                  fixedTitle: true,
-                  fixedHeaderHeight: confirming ? 152 : 176,
-                  fixedHeaderChild: Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.xl),
-                    child: Text.rich(
-                      TextSpan(
-                        text: confirming
-                            ? 'Confirmar usuario'
-                            : 'Buscar usuario',
-                        style: AppTypography.body4.copyWith(
-                          color: AppColors.greyTextos,
+                  )
+                : ModalPageLayout(
+                    title: 'Transferencia de animal(es)',
+                    titlePadding: EdgeInsets.only(
+                      top: confirming ? 80 : 88,
+                      bottom: 6,
+                    ),
+                    fixedTitle: true,
+                    fixedHeaderHeight: confirming ? 152 : 176,
+                    fixedHeaderChild: Padding(
+                      padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+                      child: Text.rich(
+                        TextSpan(
+                          text: confirming
+                              ? 'Confirmar usuario'
+                              : 'Buscar usuario',
+                          style: AppTypography.body4.copyWith(
+                            color: AppColors.greyTextos,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: confirming ? ' - 2 de 2' : ' - 1 de 2',
+                              style: AppTypography.body4.copyWith(
+                                color: AppColors.greyBordes,
+                              ),
+                            ),
+                          ],
                         ),
+                      ),
+                    ),
+                    bottomSafeAreaColor: AppColors.white,
+                    showBottomActionWhenUnobstructed: true,
+                    scrollController: _scrollController,
+                    onClose: _cancel,
+                    headerChildren: [
+                      if (confirming)
+                        Positioned(
+                          top: 18,
+                          left: 16,
+                          child: IconButton(
+                            key: const Key('transfer-back'),
+                            tooltip: 'Volver a buscar usuario',
+                            onPressed: _backToSearch,
+                            icon: const Icon(Icons.arrow_back, size: 20),
+                            color: AppColors.greyMedio,
+                          ),
+                        ),
+                    ],
+                    bottomPadding: !confirming && state.results.isNotEmpty
+                        ? const EdgeInsets.only(
+                            left: AppSpacing.l,
+                            top: AppSpacing.l,
+                            right: AppSpacing.l,
+                          )
+                        : null,
+                    bottomChild: confirming
+                        ? CustomButton(
+                            key: const Key('transfer-confirm'),
+                            text: 'Transferir',
+                            isLoading: state.isLoading,
+                            onPressed: state.canTransfer
+                                ? () {
+                                    FocusScope.of(context).unfocus();
+                                    cubit.startVerification();
+                                    _scrollToTop();
+                                  }
+                                : null,
+                          )
+                        : state.results.isEmpty
+                        ? const SizedBox.shrink()
+                        : CustomButton(
+                            key: const Key('transfer-select-recipient'),
+                            text: 'Seleccionar',
+                            onPressed: state.canContinue
+                                ? () {
+                                    FocusScope.of(context).unfocus();
+                                    cubit.confirmRecipient();
+                                    _scrollToTop();
+                                  }
+                                : null,
+                          ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.l,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          TextSpan(
-                            text: confirming ? ' - 2 de 2' : ' - 1 de 2',
-                            style: AppTypography.body4.copyWith(
-                              color: AppColors.greyBordes,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  bottomSafeAreaColor: AppColors.white,
-                  showBottomActionWhenUnobstructed: true,
-                  scrollController: _scrollController,
-                  onClose: _cancel,
-                  headerChildren: [
-                    if (confirming)
-                      Positioned(
-                        top: 18,
-                        left: 16,
-                        child: IconButton(
-                          key: const Key('transfer-back'),
-                          tooltip: 'Volver a buscar usuario',
-                          onPressed: _backToSearch,
-                          icon: const Icon(Icons.arrow_back, size: 20),
-                          color: AppColors.greyMedio,
-                        ),
-                      ),
-                  ],
-                  bottomPadding: !confirming && state.results.isNotEmpty
-                      ? const EdgeInsets.only(
-                          left: AppSpacing.l,
-                          top: AppSpacing.l,
-                          right: AppSpacing.l,
-                        )
-                      : null,
-                  bottomChild: confirming
-                      ? CustomButton(
-                          key: const Key('transfer-confirm'),
-                          text: 'Transferir',
-                          isLoading: state.isLoading,
-                          onPressed: state.canTransfer
-                              ? () {
-                                  FocusScope.of(context).unfocus();
-                                  cubit.startVerification();
-                                  _scrollToTop();
-                                }
-                              : null,
-                        )
-                      : state.results.isEmpty
-                      ? const SizedBox.shrink()
-                      : CustomButton(
-                          key: const Key('transfer-select-recipient'),
-                          text: 'Seleccionar',
-                          onPressed: state.canContinue
-                              ? () {
-                                  FocusScope.of(context).unfocus();
-                                  cubit.confirmRecipient();
-                                  _scrollToTop();
-                                }
-                              : null,
-                        ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.l,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!confirming) ...[
-                          Text(
-                            'Enviarás una solicitud de transferencia. Mientras '
-                            'esté pendiente, sigues siendo el propietario y '
-                            'puedes consultar sus datos.',
-                            style: AppTypography.body4.copyWith(height: 1.6),
-                          ),
-                          const SizedBox(height: AppSpacing.l),
-                        ],
-                        TransferAnimalsSummary(
-                          animals: state.animals,
-                          expanded: _animalsExpanded,
-                          onToggle: () => setState(
-                            () => _animalsExpanded = !_animalsExpanded,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.l),
-                        if (confirming) ...[
-                          TransferRecipientConfirmationForm(
-                            state: state,
-                            onReasonOpenChanged: (open) =>
-                                _scrollController.reasonOpen = open,
-                            onIdentificationChanged:
-                                cubit.updateIdentificationNumber,
-                            onReasonChanged: cubit.selectTransferReason,
-                            onOtherReasonChanged: cubit.updateOtherReasonDetail,
-                          ),
-                          if (state.error != null)
+                          if (!confirming) ...[
                             Text(
-                              state.error!,
-                              style: AppTypography.body4.copyWith(
-                                color: AppColors.error,
-                              ),
+                              'Enviarás una solicitud de transferencia. Mientras '
+                              'esté pendiente, sigues siendo el propietario y '
+                              'puedes consultar sus datos.',
+                              style: AppTypography.body4.copyWith(height: 1.6),
                             ),
-                        ] else ...[
-                          Text(
-                            'Utiliza la barra de búsqueda para encontrar el '
-                            'usuario al que se le realizará la transferencia.',
-                            style: AppTypography.body4.copyWith(height: 1.6),
-                          ),
-                          const SizedBox(height: AppSpacing.l),
-                          AnimalRecordSearchField(
-                            controller: _searchController,
-                            focusNode: _searchFocus,
-                            fieldKey: const Key('transfer-recipient-search'),
-                            maxLength: 20,
-                            onClear: state.query.isEmpty
-                                ? null
-                                : _searchController.clear,
-                          ),
-                          const SizedBox(height: AppSpacing.l),
-                          const Divider(
-                            height: 1,
-                            color: AppColors.greyDelineante,
-                          ),
-                          const SizedBox(height: AppSpacing.l),
-                          Text(
-                            'Resultados',
-                            key: _resultsHeading,
-                            style: AppTypography.body3,
-                          ),
-                          const SizedBox(height: AppSpacing.l),
-                          if (state.isLoading)
-                            const Center(child: CircularProgressIndicator()),
-                          if (!state.isLoading &&
-                              state.query.trim().length >= 2 &&
-                              state.results.isEmpty)
-                            Text(
-                              'No se han encontrado resultados',
-                              style: AppTypography.body4.copyWith(
-                                color: AppColors.greyMedio,
-                              ),
-                            ),
-                          for (final (index, recipient)
-                              in state.results.indexed)
-                            _RecipientTile(
-                              key: index == 0
-                                  ? _firstResult
-                                  : ValueKey(recipient.id),
-                              recipient: recipient,
-                              selected: state.selectedRecipient == recipient,
-                              onTap: () {
-                                FocusScope.of(context).unfocus();
-                                cubit.selectRecipient(recipient);
-                              },
-                            ),
-                          if (state.nextRecipientCursor != null)
-                            TextButton(
-                              onPressed: state.isLoading
-                                  ? null
-                                  : cubit.loadMoreRecipients,
-                              child: const Text('Cargar más usuarios'),
-                            ),
-                          if (state.results.isNotEmpty) ...[
                             const SizedBox(height: AppSpacing.l),
                           ],
+                          TransferAnimalsSummary(
+                            animals: state.animals,
+                            expanded: _animalsExpanded,
+                            onToggle: () => setState(
+                              () => _animalsExpanded = !_animalsExpanded,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.l),
+                          if (confirming) ...[
+                            TransferRecipientConfirmationForm(
+                              state: state,
+                              onReasonOpenChanged: _onReasonOpenChanged,
+                              onIdentificationChanged:
+                                  cubit.updateIdentificationNumber,
+                              onReasonChanged: cubit.selectTransferReason,
+                              onOtherReasonChanged:
+                                  cubit.updateOtherReasonDetail,
+                            ),
+                            if (state.error != null)
+                              Text(
+                                state.error!,
+                                style: AppTypography.body4.copyWith(
+                                  color: AppColors.error,
+                                ),
+                              ),
+                          ] else ...[
+                            Text(
+                              'Utiliza la barra de búsqueda para encontrar el '
+                              'usuario al que se le realizará la transferencia.',
+                              style: AppTypography.body4.copyWith(height: 1.6),
+                            ),
+                            const SizedBox(height: AppSpacing.l),
+                            AnimalRecordSearchField(
+                              controller: _searchController,
+                              focusNode: _searchFocus,
+                              fieldKey: const Key('transfer-recipient-search'),
+                              maxLength: 20,
+                              onClear: state.query.isEmpty
+                                  ? null
+                                  : _searchController.clear,
+                            ),
+                            const SizedBox(height: AppSpacing.l),
+                            const Divider(
+                              height: 1,
+                              color: AppColors.greyDelineante,
+                            ),
+                            const SizedBox(height: AppSpacing.l),
+                            Text(
+                              'Resultados',
+                              key: _resultsHeading,
+                              style: AppTypography.body3,
+                            ),
+                            const SizedBox(height: AppSpacing.l),
+                            if (state.isLoading)
+                              const Center(child: CircularProgressIndicator()),
+                            if (!state.isLoading &&
+                                state.query.trim().length >= 2 &&
+                                state.results.isEmpty)
+                              Text(
+                                'No se han encontrado resultados',
+                                style: AppTypography.body4.copyWith(
+                                  color: AppColors.greyMedio,
+                                ),
+                              ),
+                            for (final (index, recipient)
+                                in state.results.indexed)
+                              _RecipientTile(
+                                key: index == 0
+                                    ? _firstResult
+                                    : ValueKey(recipient.id),
+                                recipient: recipient,
+                                selected: state.selectedRecipient == recipient,
+                                onTap: () {
+                                  FocusScope.of(context).unfocus();
+                                  cubit.selectRecipient(recipient);
+                                },
+                              ),
+                            if (state.nextRecipientCursor != null)
+                              TextButton(
+                                onPressed: state.isLoading
+                                    ? null
+                                    : cubit.loadMoreRecipients,
+                                child: const Text('Cargar más usuarios'),
+                              ),
+                            if (state.results.isNotEmpty) ...[
+                              const SizedBox(height: AppSpacing.l),
+                            ],
+                          ],
+                          if (confirming && _temporarySpace > 0)
+                            SizedBox(height: _temporarySpace),
+                          const SizedBox(height: AppSpacing.l),
                         ],
-                        const SizedBox(height: AppSpacing.l),
-                      ],
+                      ),
                     ),
                   ),
-                ),
+          ),
         );
       },
     );

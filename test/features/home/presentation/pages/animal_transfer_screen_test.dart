@@ -216,25 +216,31 @@ void main() {
     await tester.ensureVisible(reason);
     final form = Scrollable.of(tester.element(reason)).position;
     final before = form.pixels;
+    await tester.showKeyboard(
+      find.descendant(
+        of: find.byType(IdSelector),
+        matching: find.byType(TextFormField),
+      ),
+    );
     addTearDown(tester.view.resetViewInsets);
     tester.view.viewInsets = const FakeViewPadding(bottom: 240);
     await tester.pumpAndSettle();
     await tester.ensureVisible(reason);
+    final openingOffset = form.pixels;
     await tester.tap(find.text('Seleccionar'));
     await tester.pump();
-    expect(form.extentAfter, 0);
+    expect(find.text('Venta'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(form.pixels, openingOffset);
+    final viewport = form.viewportDimension;
     for (final inset in [160.0, 80.0, 12.0, 0.0]) {
       tester.view.viewInsets = FakeViewPadding(bottom: inset);
       await tester.pump(const Duration(milliseconds: 16));
-      expect(form.extentAfter, 0);
-      if (inset <= 12) {
-        final button = find.byKey(const Key('transfer-confirm'));
-        expect(
-          tester.getTopLeft(button).dy - tester.getBottomLeft(reason).dy,
-          24,
-        );
-      }
+      expect(form.viewportDimension, viewport);
+      expect((form.pixels - openingOffset).abs(), lessThan(60));
     }
+    await tester.pumpAndSettle();
+    expect(form.extentAfter, 0);
     await tester.tap(find.text('Seleccionar'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Seleccionar'));
