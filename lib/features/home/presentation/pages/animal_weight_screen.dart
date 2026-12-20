@@ -61,10 +61,25 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
         : parse(_lbController.text) != parse(_initialLb);
   }
 
-  bool get _canSaveEdit =>
-      _editing == null ||
-      _weightChanged ||
-      !DateUtils.isSameDay(_date, _editing!.date);
+  double? get _weight {
+    if (_editing != null && !_weightChanged) return _editing!.weightKg;
+    final controller = _unit == 'KG' ? _kgController : _lbController;
+    return double.tryParse(controller.text.replaceAll(',', '.'));
+  }
+
+  bool get _canSave {
+    final date = _date;
+    final weight = _weight;
+    return !_saving &&
+        widget.animal.canWrite &&
+        !date.isAfter(_bogotaToday()) &&
+        weight != null &&
+        weight > 0 &&
+        (_editing == null ||
+            _weightChanged ||
+            !DateUtils.isSameDay(date, _editing!.date));
+  }
+
   String? _weightError;
 
   @override
@@ -232,6 +247,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
     _editing = record;
     _unit = 'KG';
     _date = record?.date ?? _bogotaToday();
+    _weightError = null;
     _intentKey = AnimalWeightService.newKey();
     _syncing = true;
     _kgController.text = record == null
@@ -249,26 +265,16 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
   }
 
   Future<void> _save() async {
-    if (_saving || !widget.animal.canWrite || !_canSaveEdit) return;
-    final controller = _unit == 'KG' ? _kgController : _lbController;
+    if (!_canSave) return;
+    final date = _date;
+    final weight = _weight!;
     final dateOnly = _editing != null && !_weightChanged;
-    final weight = dateOnly
-        ? _editing!.weightKg
-        : double.tryParse(controller.text.replaceAll(',', '.'));
-    if (weight == null || weight <= 0) {
-      _error('Ingresa un peso mayor que cero.');
-      return;
-    }
-    if (_date.isAfter(_bogotaToday())) {
-      _error(const ApiException(statusCode: 400, message: 'Fecha futura'));
-      return;
-    }
     setState(() => _saving = true);
     try {
       if (_editing == null) {
         await _service.create(
           widget.animal.id,
-          _date,
+          date,
           weight,
           _unit,
           _intentKey,
@@ -277,7 +283,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
         await _service.update(
           widget.animal.id,
           _editing!,
-          _date,
+          date,
           weight,
           dateOnly ? 'KG' : _unit,
         );
@@ -342,7 +348,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
         ? ''
         : (value * factor).toStringAsFixed(1).replaceAll('.', ',');
     _syncing = false;
-    if (_showForm && _editing != null) setState(() {});
+    if (_showForm) setState(() {});
   }
 
   @override
@@ -485,7 +491,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                   : (_records.isEmpty ? '+ Registrar peso' : 'Registrar peso'),
               isLoading: _saving,
               onPressed: _showForm
-                  ? (_canSaveEdit ? _save : null)
+                  ? (_canSave ? _save : null)
                   : () => _openForm(),
             ),
       child: _showForm
