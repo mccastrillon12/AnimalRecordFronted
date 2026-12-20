@@ -3341,6 +3341,85 @@ void main() {
     verify(() => repository.findAnimal('root', 'AR-F002')).called(1);
   });
 
+  for (final editing in [false, true]) {
+    testWidgets(
+      'seleccionar un rango para progenitor de cría de 2 años (edición: $editing)',
+      (tester) async {
+        tester.view.physicalSize = const Size(420, 850);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final now = DateTime.now();
+        final birth = DateTime(now.year - 2, now.month, now.day);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GenealogyRelativeForm(
+              animal: AnimalModel(
+                id: 'root',
+                name: 'Thor',
+                code: 'AR-F001',
+                family: 'Felino',
+                species: 'CAT',
+                birthdate: birth.toIso8601String(),
+              ),
+              repository: _Repository(),
+              relationship: GenealogyRelationship.parent,
+              title: 'Progenitor',
+              searchById: false,
+              editing: editing
+                  ? GenealogyRelative(
+                      id: 'parent',
+                      treeAnimalId: 'root',
+                      name: 'Luna',
+                      isManual: true,
+                      relationship: GenealogyRelationship.parent,
+                      birthDate: DateTime(now.year - 5),
+                    )
+                  : null,
+            ),
+          ),
+        );
+        await tester.enterText(find.byType(EditableText).first, 'Luna');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        final toggle = find.text('No sé la fecha exacta');
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        final save = find.widgetWithText(
+          ElevatedButton,
+          editing ? 'Guardar cambios' : 'Guardar',
+        );
+        for (final label in ['0-6 meses', '1-3 años', '7-11 meses']) {
+          final dropdown = find.byType(AppDropdown<(int, int)>);
+          final arrow = find.descendant(
+            of: dropdown,
+            matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+          );
+          await tester.ensureVisible(arrow);
+          await tester.tap(arrow);
+          await tester.pumpAndSettle();
+          final option = find.descendant(
+            of: dropdown,
+            matching: find.text(label),
+          );
+          await tester.ensureVisible(option);
+          await tester.tap(option);
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<AppDropdown<(int, int)>>(dropdown).value,
+            AnimalModel.approximateAgeRanges[label],
+          );
+          final valid = label == '1-3 años';
+          expect(tester.widget<ElevatedButton>(save).onPressed != null, valid);
+          expect(
+            find.text('El progenitor debe haber nacido antes que la cría.'),
+            valid ? findsNothing : findsOneWidget,
+          );
+        }
+      },
+    );
+  }
   for (final estimatedChild in [false, true]) {
     testWidgets(
       'progenitor manual debe ser mayor que la cría (edad estimada: $estimatedChild)',

@@ -2073,6 +2073,15 @@ class _AnimalTreeState extends State<_AnimalTree> {
                       relationship: item.relationship,
                       title: item.name,
                       anchorId: item.anchorId,
+                      relationshipAnchor: item.anchorId == null
+                          ? null
+                          : _lastRelatives
+                                .where(
+                                  (child) =>
+                                      child.id == item.anchorId ||
+                                      child.relativeAnimalId == item.anchorId,
+                                )
+                                .firstOrNull,
                       searchById: false,
                       editing: item,
                       currentPhoto: _picture(item, 120, connected: true),

@@ -443,7 +443,18 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   }
 
   String? get _birthDateError {
-    if (_original != null) return null;
+    if (_original case final original?) {
+      if (!original.relationship.isParent) return null;
+      // A nested parent's child is the anchor, not the root of the tree.
+      if (widget.anchorId != null && widget.relationshipAnchor == null) {
+        return null;
+      }
+      final changed = _unknownExactDate
+          ? original.birthDate != null ||
+                _approximateAge != _storedAge(original)
+          : !DateUtils.isSameDay(_birthDate, original.birthDate);
+      if (!changed) return null;
+    }
     final birth = _manualBirthForValidation;
     return birth == null
         ? null
@@ -1134,6 +1145,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   }
 
   List<Widget> _manualFields() {
+    final birthError = _birthDateError;
     final creating = widget.editing == null;
     final editable = !_writeStarted && widget.editing?.readOnly != true;
     return [
@@ -1216,8 +1228,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           _intentId = _uuid.v4();
         }),
       ),
-      if (!_unknownExactDate)
-        if (_birthDateError case final message?) _dateError(message),
+      if (!_unknownExactDate && birthError != null) _dateError(birthError),
       if (editable || _unknownExactDate) ...[
         const SizedBox(height: AppSpacing.m),
         LabeledToggle(
@@ -1239,6 +1250,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           const SizedBox(height: AppSpacing.m),
           AppDropdown<(int, int)>(
             label: 'Edad aproximada',
+            errorText: birthError,
             hint: 'Seleccionar',
             value: _approximateAge,
             enabled: editable,
@@ -1255,7 +1267,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             }),
             preserveOrder: true,
           ),
-          if (_birthDateError case final message?) _dateError(message),
         ],
       ],
       const SizedBox(height: AppSpacing.m),
