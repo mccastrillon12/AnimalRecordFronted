@@ -36,6 +36,39 @@ void main() {
     },
   );
 
+  test('vínculo directo exige el mismo aviso, tipo y animal autorizado', () {
+    const type = NotificationItem.genealogyLinkAdded;
+    const animal = '44444444-4444-4444-8444-444444444444';
+    final data = {
+      'schemaVersion': '1',
+      'type': type,
+      'notificationId': valid['notificationId'],
+      'animalId': animal,
+      'relationship': 'SIBLING',
+      'sourceName': 'Luna',
+      'targetName': 'Thor',
+    };
+    final target = TransferPushTarget.parse(data)!;
+    NotificationItem notice(String id, String kind, String animalId) =>
+        NotificationItem(
+          id: id,
+          transferId: '',
+          type: kind,
+          animalId: animalId,
+          title: '',
+          text: '',
+        );
+    final id = target.notificationId;
+    expect(target.matches(notice(id, type, animal)), isTrue);
+    expect(target.matches(notice('other', type, animal)), isFalse);
+    expect(
+      target.matches(notice(id, NotificationItem.genealogyLinkRemoved, animal)),
+      isFalse,
+    );
+    expect(target.matches(notice(id, type, 'other')), isFalse);
+    expect(TransferPushTarget.parse({...data, 'animalId': '../other'}), isNull);
+  });
+
   test('rechaza los pushes que no son solicitudes recibidas', () {
     expect(TransferPushTarget.parse(valid), isNotNull);
     for (final changes in [
@@ -99,7 +132,13 @@ void main() {
       TransferPushTarget.parse({...data, 'genealogyRequestId': '../other'}),
       isNull,
     );
-    for (final type in NotificationItem.genealogyResultTypes) {
+    for (final type in [
+      NotificationItem.genealogyResponseAccepted,
+      NotificationItem.genealogyResponseRejected,
+    ]) {
+      expect(TransferPushTarget.parse({...data, 'type': type}), isNull);
+    }
+    for (final type in NotificationItem.genealogySenderResults) {
       final result = TransferPushTarget.parse({...data, 'type': type})!;
       NotificationItem notice(String kind, String id) => NotificationItem(
         id: valid['notificationId'] as String,

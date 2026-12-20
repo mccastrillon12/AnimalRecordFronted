@@ -478,11 +478,16 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
               requestId,
               () => di.sl<AnimalGenealogyRepository>().request(requestId),
             );
-      if (!mounted || !_sameAccount || request?.incoming == true) return;
+      if (!mounted ||
+          !_sameAccount ||
+          request == null ||
+          request.id != requestId ||
+          request.incoming ||
+          (request.status != 'ACCEPTED' && request.status != 'REJECTED')) {
+        return;
+      }
       final id =
-          request?.initiatorAnimalId ??
-          request?.sourceAnimalId ??
-          item.animalId;
+          request.initiatorAnimalId ?? request.sourceAnimalId ?? item.animalId;
       if (id == null || id.trim().isEmpty) {
         ErrorDisplay.showError(
           context,
@@ -618,7 +623,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
               final received = item.type == NotificationItem.genealogyReceived;
               final isSenderResult =
                   request?.incoming != true &&
-                  NotificationItem.genealogyResultTypes.contains(item.type);
+                  NotificationItem.genealogySenderResults.contains(item.type);
               final canDecide = received && request?.canDecide == true;
               return FutureBuilder<({String code, String species})?>(
                 future:
@@ -748,9 +753,10 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                 final rows = _notificationRows(
                   _itemsWithFocus(state.items),
                   focusedId:
-                      NotificationItem.senderResults.contains(
-                        _focusedNotification?.type,
-                      )
+                      widget.openInitialNotification ||
+                          NotificationItem.senderResults.contains(
+                            _focusedNotification?.type,
+                          )
                       ? _focusedNotification?.id
                       : null,
                 ).toList();

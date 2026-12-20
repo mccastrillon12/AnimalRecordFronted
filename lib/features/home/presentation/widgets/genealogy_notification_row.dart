@@ -63,8 +63,25 @@ class GenealogyNotificationRow extends StatelessWidget {
     };
   }
 
+  TextSpan _siblingEstablished(String from, String to) {
+    final useNotice =
+        item.type == NotificationItem.genealogyLinkAdded ||
+        item.type == NotificationItem.genealogyAccepted ||
+        item.type == NotificationItem.genealogyResponseAccepted;
+    return _emphasis(
+      useNotice && item.title.trim().isNotEmpty
+          ? item.title
+          : 'Vínculo de hermanos establecido',
+      '\n${useNotice && item.text.trim().isNotEmpty ? item.text : '$from y $to ahora son hermanos.'}',
+    );
+  }
+
   TextSpan _message(GenealogyRequest? details, bool? outcome, bool? decision) {
+    final sibling = item.genealogySibling;
     if (item.type == NotificationItem.genealogyLinkAdded) {
+      if (sibling != null) {
+        return _siblingEstablished(sibling.sourceName, sibling.targetName);
+      }
       final actor = item.genealogyAdditionActorName?.trim();
       final name = actor == null || actor.isEmpty ? 'Un tutor' : actor;
       return _emphasis(
@@ -80,11 +97,42 @@ class GenealogyNotificationRow extends StatelessWidget {
         '\n${item.text.trim().isEmpty ? '$name eliminó un vínculo de genealogía.' : item.text}',
       );
     }
+    if (sibling != null ||
+        details?.relationship == GenealogyRelationship.sibling) {
+      if (details == null) {
+        return _emphasis('Solicitud de vínculo de hermanos', '');
+      }
+      final from = sibling?.sourceName ?? details.sourceName;
+      final to = sibling?.targetName ?? details.targetName;
+      if (details.status == 'ACCEPTED') return _siblingEstablished(from, to);
+      if (details.status == 'PENDING' || details.status == 'READY') {
+        return details.incoming
+            ? _emphasis(
+                _tutorName ?? 'Otro tutor',
+                ' quiere vincular a $from y $to como hermanos.',
+              )
+            : _emphasis(
+                'Solicitud pendiente',
+                '\nVincular a $from y $to como hermanos.',
+              );
+      }
+      if (details.status == 'REJECTED') {
+        if ((item.type == NotificationItem.genealogyRejected ||
+                item.type == NotificationItem.genealogyResponseRejected) &&
+            item.title.trim().isNotEmpty &&
+            item.text.trim().isNotEmpty) {
+          return _emphasis(item.title, '\n${item.text}');
+        }
+        return _emphasis(
+          details.incoming && decision == false ? 'Rechazaste' : 'Se rechazó',
+          ' la solicitud de parentesco para vincular a $from y $to como hermanos.',
+        );
+      }
+      return _emphasis('Solicitud de vínculo de hermanos', '');
+    }
     if (details == null ||
         (item.type != NotificationItem.genealogyReceived && outcome == null)) {
       final title = switch (item.type) {
-        NotificationItem.genealogyAccepted ||
-        NotificationItem.genealogyResponseAccepted => 'Parentesco confirmado',
         'ANIMAL_GENEALOGY_REJECTED' ||
         NotificationItem.genealogyResponseRejected =>
           'Solicitud de parentesco rechazada',

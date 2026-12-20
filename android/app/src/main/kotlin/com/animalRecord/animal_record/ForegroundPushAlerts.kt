@@ -15,18 +15,19 @@ import io.flutter.plugin.common.MethodChannel
 
 internal class ForegroundPushAlerts(private val activity: MainActivity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "com.animalrecord/push_alerts")
+    private val linkAdded = "ANIMAL_GENEALOGY_LINK_ADDED"
     private val genealogyTypes = setOf(
+        linkAdded,
         "ANIMAL_GENEALOGY_REQUEST_RECEIVED",
         "ANIMAL_GENEALOGY_ACCEPTED",
-        "ANIMAL_GENEALOGY_REJECTED",
-        "ANIMAL_GENEALOGY_RESPONSE_ACCEPTED",
-        "ANIMAL_GENEALOGY_RESPONSE_REJECTED"
+        "ANIMAL_GENEALOGY_REJECTED"
     )
     private val vaccinationType = "ANIMAL_VACCINATION_REMINDER"
     private val dewormingType = "ANIMAL_DEWORMING_REMINDER"
     private val calendarType = "CALENDAR_EVENT_REMINDER"
     private fun routingFields(type: String?) =
         listOf("schemaVersion", "type", "notificationId") + when (type) {
+            linkAdded -> listOf("animalId")
             in genealogyTypes -> listOf("genealogyRequestId")
             vaccinationType -> listOf("animalId", "documentId", "vaccinationId")
             dewormingType -> listOf("animalId", "dewormingRecordId")

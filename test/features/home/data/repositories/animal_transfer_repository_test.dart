@@ -11,6 +11,39 @@ class _TransferDataSource extends Mock
 class _AnimalDataSource extends Mock implements AnimalRemoteDataSource {}
 
 void main() {
+  for (final key in ['genealogySibling', 'genealogyAddition']) {
+    test('conserva los datos del vínculo en $key al marcar leído', () async {
+      final remote = _TransferDataSource();
+      final repo = AnimalTransferRepositoryImpl(
+        remote,
+        animalsRemote: _AnimalDataSource(),
+      );
+      when(() => remote.getNotification('notice')).thenAnswer(
+        (_) async => {
+          'id': 'notice',
+          'type': key == 'genealogySibling'
+              ? NotificationItem.genealogyAccepted
+              : NotificationItem.genealogyLinkAdded,
+          'title': 'Vínculo de hermanos establecido',
+          'text': 'Luna y Thor ahora son hermanos.',
+          key: {
+            'relationship': 'SIBLING',
+            'sourceName': 'Luna',
+            'targetName': 'Thor',
+            'relativeAnimalId': 'thor',
+          },
+        },
+      );
+      final notice = (await repo.getNotification(
+        'notice',
+      )).withReadAt(DateTime.utc(2026));
+      expect(notice.genealogySibling, (sourceName: 'Luna', targetName: 'Thor'));
+      expect(notice.text, 'Luna y Thor ahora son hermanos.');
+      if (key == 'genealogyAddition') {
+        expect(notice.genealogyAdditionRelativeAnimalId, 'thor');
+      }
+    });
+  }
   test(
     'carga edades exactas, rangos y resúmenes anteriores desde el detalle',
     () async {

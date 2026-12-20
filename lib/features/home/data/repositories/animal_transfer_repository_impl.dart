@@ -399,6 +399,18 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
         (json['genealogyAddition'] as Map?)?['actorName'] as String?,
     genealogyAdditionFamilyBranchId:
         (json['genealogyAddition'] as Map?)?['familyBranchId'] as String?,
+    genealogyAdditionRelativeAnimalId:
+        (json['genealogyAddition'] as Map?)?['relativeAnimalId'] as String?,
+    genealogySibling: switch (json['genealogySibling'] ??
+        json['genealogyAddition']) {
+      {
+        'relationship': 'SIBLING',
+        'sourceName': final String from,
+        'targetName': final String to,
+      } =>
+        (sourceName: from, targetName: to),
+      _ => null,
+    },
     animalId: json['animalId'] as String?,
     dewormingRecordId:
         (json['dewormingRecordId'] ??

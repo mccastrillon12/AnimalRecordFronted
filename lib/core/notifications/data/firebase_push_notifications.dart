@@ -130,10 +130,15 @@ class FirebasePushNotifications implements PushNotifications {
     final title = switch (type) {
       calendarEventReminderType => 'Recordatorio de Agenda',
       'ANIMAL_GENEALOGY_REQUEST_RECEIVED' => 'Nueva solicitud de parentesco',
-      'ANIMAL_GENEALOGY_ACCEPTED' || 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED' =>
-        'Solicitud de parentesco aceptada',
-      'ANIMAL_GENEALOGY_REJECTED' || 'ANIMAL_GENEALOGY_RESPONSE_REJECTED' =>
-        'Solicitud de parentesco rechazada',
+      'ANIMAL_GENEALOGY_LINK_ADDED' =>
+        message.data['relationship'] == 'SIBLING'
+            ? 'Vínculo de hermanos establecido'
+            : 'Vínculo de genealogía agregado',
+      'ANIMAL_GENEALOGY_ACCEPTED'
+          when message.data['relationship'] == 'SIBLING' =>
+        'Vínculo de hermanos establecido',
+      'ANIMAL_GENEALOGY_ACCEPTED' => 'Solicitud de parentesco aceptada',
+      'ANIMAL_GENEALOGY_REJECTED' => 'Solicitud de parentesco rechazada',
       'ANIMAL_DEWORMING_REMINDER' => 'Recordatorio de desparasitación',
       'ANIMAL_VACCINATION_REMINDER' => 'Recordatorio de vacunación',
       'ANIMAL_TRANSFER_ACCEPTED' => 'Aceptaron tu transferencia',

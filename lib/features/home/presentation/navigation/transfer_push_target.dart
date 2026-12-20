@@ -17,11 +17,11 @@ class TransferPushTarget {
     this.notificationId,
     this.genealogyRequestId, {
     this.genealogyType = NotificationItem.genealogyReceived,
+    this.animalId,
   }) : transferId = '',
        transferType = null,
        documentId = null,
        vaccinationId = null,
-       animalId = null,
        calendarEventId = null,
        dewormingRecordId = null;
 
@@ -116,8 +116,18 @@ class TransferPushTarget {
       );
     }
     final type = data['type'];
+    if (type == NotificationItem.genealogyLinkAdded) {
+      final animal = data['animalId'];
+      if (animal is! String || !_id.hasMatch(animal)) return null;
+      return TransferPushTarget.genealogy(
+        notification,
+        null,
+        genealogyType: NotificationItem.genealogyLinkAdded,
+        animalId: animal,
+      );
+    }
     if (type == NotificationItem.genealogyReceived ||
-        NotificationItem.genealogyResultTypes.contains(type)) {
+        NotificationItem.genealogySenderResults.contains(type)) {
       final request = data['genealogyRequestId'];
       if (request is! String || !_id.hasMatch(request)) return null;
       return TransferPushTarget.genealogy(
@@ -128,8 +138,9 @@ class TransferPushTarget {
     }
     if (type != NotificationItem.transferReceived &&
         type != 'TRANSFER_REQUEST_RECEIVED' &&
-        !NotificationItem.senderResults.contains(type))
+        !NotificationItem.senderResults.contains(type)) {
       return null;
+    }
     final id = data['transferId'];
     if (id is! String || !_id.hasMatch(id)) return null;
     return TransferPushTarget(
@@ -154,6 +165,9 @@ class TransferPushTarget {
           item.animalId == animalId &&
           item.vaccinationReminder?.documentId == documentId &&
           item.vaccinationReminder?.vaccinationId == vaccinationId;
+    }
+    if (genealogyType == NotificationItem.genealogyLinkAdded) {
+      return item.type == genealogyType && item.animalId == animalId;
     }
     if (genealogyRequestId != null) {
       return item.type == genealogyType &&

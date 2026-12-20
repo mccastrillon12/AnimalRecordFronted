@@ -444,6 +444,10 @@ void main() {
       WidgetTester tester, {
       bool fromPush = false,
     }) async {
+      const animalId = '44444444-4444-4444-8444-444444444444';
+      final senderResult = NotificationItem.genealogySenderResults.contains(
+        type,
+      );
       const requestId = '33333333-3333-4333-8333-333333333333';
       const noticeId = '11111111-1111-4111-8111-111111111111';
       final auth = _AuthBloc();
@@ -451,7 +455,7 @@ void main() {
       final loadAnimal = _GetAnimal();
       final genealogy = _GenealogyRepository();
       when(
-        () => genealogy.tree('thor', periodId: any(named: 'periodId')),
+        () => genealogy.tree(animalId, periodId: any(named: 'periodId')),
       ).thenAnswer((_) async => []);
       di.sl.registerSingleton<AnimalGenealogyRepository>(genealogy);
       addTearDown(() => di.sl.unregister<AnimalGenealogyRepository>());
@@ -465,20 +469,20 @@ void main() {
         when(() => genealogy.request(requestId)).thenAnswer(
           (_) async => GenealogyRequest(
             id: requestId,
-            sourceAnimalId: 'thor',
+            sourceAnimalId: animalId,
             sourceName: 'Thor',
             targetAnimalId: 'other',
             targetName: 'Otro',
             relationship: GenealogyRelationship.partner,
             status: alreadyRead ? 'REJECTED' : 'ACCEPTED',
-            incoming: false,
+            incoming: !senderResult,
           ),
         );
       }
       final item = NotificationItem(
         id: noticeId,
         transferId: '',
-        animalId: result ? 'other' : 'thor',
+        animalId: result ? 'other' : animalId,
         genealogyRequestId: result ? requestId : null,
         readAt: alreadyRead ? DateTime(2026) : null,
         title: '',
@@ -501,10 +505,10 @@ void main() {
       when(
         () => repository.markNotificationRead(item.id),
       ).thenAnswer((_) async => DateTime(2026));
-      when(() => loadAnimal('thor')).thenAnswer(
+      when(() => loadAnimal(animalId)).thenAnswer(
         (_) async => const Right(
           AnimalEntity(
-            id: 'thor',
+            id: animalId,
             name: 'Thor',
             species: 'CAT',
             breed: '',
@@ -525,7 +529,7 @@ void main() {
         'schemaVersion': '1',
         'type': type,
         'notificationId': noticeId,
-        'genealogyRequestId': requestId,
+        if (result) 'genealogyRequestId': requestId else 'animalId': animalId,
       };
       if (fromPush) {
         when(
@@ -553,9 +557,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      if (fromPush && alreadyRead) {
+      if (fromPush &&
+          (alreadyRead || type == NotificationItem.genealogyLinkAdded)) {
         opened.add(payload);
         await tester.pumpAndSettle();
+        verify(() => repository.getNotification(noticeId)).called(1);
       }
       if (!fromPush) {
         final message = result
@@ -573,7 +579,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.byType(AnimalGenealogyScreen),
-        type == NotificationItem.genealogyLinkRemoved
+        !senderResult && type != NotificationItem.genealogyLinkAdded
             ? findsNothing
             : findsOneWidget,
       );
@@ -582,8 +588,8 @@ void main() {
       } else {
         verify(() => repository.markNotificationRead(item.id)).called(1);
       }
-      if (result) {
-        verify(() => genealogy.tree('thor', periodId: null)).called(1);
+      if (senderResult) {
+        verify(() => genealogy.tree(animalId, periodId: null)).called(1);
       }
     }
 
@@ -591,7 +597,8 @@ void main() {
       'genealogy link notice navigation ($type)',
       (tester) => checkNavigation(tester),
     );
-    if (NotificationItem.genealogyResultTypes.contains(type)) {
+    if (NotificationItem.genealogySenderResults.contains(type) ||
+        type == NotificationItem.genealogyLinkAdded) {
       testWidgets(
         'push abre genealogía del emisor ($type)',
         (tester) => checkNavigation(tester, fromPush: true),
@@ -876,7 +883,7 @@ void main() {
           findsNothing,
         );
         final noticeText = find.textContaining(
-          'Lorena Villa quiere vincular a Thor como cría de los mismos progenitores de Luna.',
+          'Lorena Villa quiere vincular a Luna y Thor como hermanos.',
           findRichText: true,
         );
         await tester.tap(noticeText);
@@ -891,7 +898,10 @@ void main() {
         verify(() => repository.markNotificationRead(item.id)).called(1);
         if (partial) {
           expect(
-            find.textContaining('Aceptaste la solicitud', findRichText: true),
+            find.textContaining(
+              'quiere vincular a Luna y Thor como hermanos',
+              findRichText: true,
+            ),
             findsOneWidget,
           );
           expect(find.text('Pendiente de la otra aprobación'), findsOneWidget);
@@ -911,12 +921,15 @@ void main() {
           await tester.tap(find.bySemanticsLabel('Cerrar'));
           await tester.pumpAndSettle();
           expect(
-            find.textContaining('Aceptaste la solicitud', findRichText: true),
+            find.textContaining(
+              'Luna y Thor ahora son hermanos.',
+              findRichText: true,
+            ),
             findsOneWidget,
           );
         } else {
           final rejected = find.textContaining(
-            'Rechazaste la solicitud de parentesco para vincular a Thor',
+            'Rechazaste la solicitud de parentesco para vincular a Luna y Thor como hermanos.',
             findRichText: true,
           );
           expect(rejected, findsOneWidget);
@@ -1045,6 +1058,54 @@ void main() {
       },
     );
   }
+
+  testWidgets('el detalle vigente determina si el vínculo ya se estableció', (
+    tester,
+  ) async {
+    for (final status in ['PENDING', 'ACCEPTED']) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: GenealogyNotificationRow(
+              item: const NotificationItem(
+                id: 'notice',
+                transferId: '',
+                genealogyRequestId: 'request',
+                type: NotificationItem.genealogyAccepted,
+                title: 'Vínculo de hermanos establecido',
+                text: 'Luna y Thor ahora son hermanos.',
+                genealogySibling: (sourceName: 'Luna', targetName: 'Thor'),
+              ),
+              request: GenealogyRequest(
+                id: 'request',
+                sourceName: 'Luna',
+                targetName: 'Thor',
+                targetAnimalId: 'thor',
+                relationship: GenealogyRelationship.sibling,
+                status: status,
+                incoming: false,
+              ),
+              code: '',
+              species: '',
+              showActions: false,
+            ),
+          ),
+        ),
+      );
+      final accepted = status == 'ACCEPTED';
+      expect(
+        find.textContaining(
+          'Vínculo de hermanos establecido\nLuna y Thor ahora son hermanos.',
+          findRichText: true,
+        ),
+        accepted ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.textContaining('Solicitud pendiente', findRichText: true),
+        accepted ? findsNothing : findsOneWidget,
+      );
+    }
+  });
 
   for (final (relationship, message) in [
     (

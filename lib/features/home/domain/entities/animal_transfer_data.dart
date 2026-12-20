@@ -264,9 +264,9 @@ class NotificationItem extends Equatable {
   static const genealogyReceived = 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
   static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
   static const genealogyRejected = 'ANIMAL_GENEALOGY_REJECTED';
+  static const genealogySenderResults = {genealogyAccepted, genealogyRejected};
   static const genealogyResultTypes = {
-    genealogyAccepted,
-    genealogyRejected,
+    ...genealogySenderResults,
     genealogyResponseAccepted,
     genealogyResponseRejected,
   };
@@ -293,6 +293,8 @@ class NotificationItem extends Equatable {
   final String? genealogyRemovalActorName;
   final String? genealogyAdditionActorName;
   final String? genealogyAdditionFamilyBranchId;
+  final String? genealogyAdditionRelativeAnimalId;
+  final ({String sourceName, String targetName})? genealogySibling;
   final String? animalId;
   final String title;
   final String text;
@@ -328,6 +330,8 @@ class NotificationItem extends Equatable {
     this.genealogyRemovalActorName,
     this.genealogyAdditionActorName,
     this.genealogyAdditionFamilyBranchId,
+    this.genealogyAdditionRelativeAnimalId,
+    this.genealogySibling,
     this.animalId,
     required this.title,
     required this.text,
@@ -349,6 +353,8 @@ class NotificationItem extends Equatable {
     genealogyRemovalActorName: genealogyRemovalActorName,
     genealogyAdditionActorName: genealogyAdditionActorName,
     genealogyAdditionFamilyBranchId: genealogyAdditionFamilyBranchId,
+    genealogyAdditionRelativeAnimalId: genealogyAdditionRelativeAnimalId,
+    genealogySibling: genealogySibling,
     animalId: animalId,
     title: title,
     text: text,
@@ -371,6 +377,8 @@ class NotificationItem extends Equatable {
     genealogyRemovalActorName,
     genealogyAdditionActorName,
     genealogyAdditionFamilyBranchId,
+    genealogyAdditionRelativeAnimalId,
+    genealogySibling,
     animalId,
     title,
     text,

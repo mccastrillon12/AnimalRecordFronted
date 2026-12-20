@@ -161,13 +161,17 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       if (!sameSession()) return;
       widget.notifications?.invalidate();
       if (!target.matches(notice)) throw const FormatException();
-      if (target.isTransferResult || target.genealogyRequestId != null) {
+      if (target.isTransferResult || target.genealogyType != null) {
+        if (target.genealogyRequestId case final id?) {
+          widget.notifications?.updateGenealogyRequest(id, null);
+        }
         _loading.hide();
         await _openInbox(
           navigator,
           notice: notice,
-          openInitialNotification: NotificationItem.genealogyResultTypes
-              .contains(notice.type),
+          openInitialNotification:
+              notice.type == NotificationItem.genealogyLinkAdded ||
+              NotificationItem.genealogySenderResults.contains(notice.type),
         );
         return;
       }
