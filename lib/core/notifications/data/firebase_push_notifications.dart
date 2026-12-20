@@ -136,6 +136,9 @@ class FirebasePushNotifications implements PushNotifications {
         'Solicitud de parentesco rechazada',
       'ANIMAL_DEWORMING_REMINDER' => 'Recordatorio de desparasitación',
       'ANIMAL_VACCINATION_REMINDER' => 'Recordatorio de vacunación',
+      'ANIMAL_TRANSFER_ACCEPTED' => 'Aceptaron tu transferencia',
+      'ANIMAL_TRANSFER_REJECTED' => 'Rechazaron tu transferencia',
+      'ANIMAL_TRANSFER_MIXED_RESULT' => 'Aceptaron parte de tu transferencia',
       _ => 'Te acaban de transferir animales.',
     };
     try {

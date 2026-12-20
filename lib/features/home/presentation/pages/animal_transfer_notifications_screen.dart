@@ -747,6 +747,12 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
               builder: (context, state) => _whenInboxReady(state, () {
                 final rows = _notificationRows(
                   _itemsWithFocus(state.items),
+                  focusedId:
+                      NotificationItem.senderResults.contains(
+                        _focusedNotification?.type,
+                      )
+                      ? _focusedNotification?.id
+                      : null,
                 ).toList();
                 bool isNew(
                   ({NotificationItem item, List<String> unreadIds}) r,
@@ -907,10 +913,15 @@ int? _outcomeCount(NotificationItem item) => item.itemIds.isNotEmpty
       );
 
 Iterable<({NotificationItem item, List<String> unreadIds})> _notificationRows(
-  List<NotificationItem> items,
-) {
+  List<NotificationItem> items, {
+  String? focusedId,
+}) {
   final rows = _groupNotificationRows(items).indexed.toList();
   rows.sort((a, b) {
+    if (a.$2.item.id != b.$2.item.id) {
+      if (a.$2.item.id == focusedId) return -1;
+      if (b.$2.item.id == focusedId) return 1;
+    }
     final order = switch ((a.$2.item.createdAt, b.$2.item.createdAt)) {
       (final left?, final right?) => right.compareTo(left),
       (null, null) => 0,

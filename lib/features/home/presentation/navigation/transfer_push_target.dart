@@ -64,8 +64,7 @@ class TransferPushTarget {
   final String transferId;
   final String? transferType;
   bool get isTransferResult =>
-      transferType == 'ANIMAL_TRANSFER_ACCEPTED' ||
-      transferType == 'ANIMAL_TRANSFER_REJECTED';
+      NotificationItem.senderResults.contains(transferType);
   final String? genealogyRequestId;
   final String? genealogyType;
   final String? documentId;
@@ -127,12 +126,11 @@ class TransferPushTarget {
         genealogyType: type as String,
       );
     }
-    final id = switch (data['type']) {
-      NotificationItem.transferReceived ||
-      'ANIMAL_TRANSFER_ACCEPTED' ||
-      'ANIMAL_TRANSFER_REJECTED' => data['transferId'],
-      _ => null,
-    };
+    if (type != NotificationItem.transferReceived &&
+        type != 'TRANSFER_REQUEST_RECEIVED' &&
+        !NotificationItem.senderResults.contains(type))
+      return null;
+    final id = data['transferId'];
     if (id is! String || !_id.hasMatch(id)) return null;
     return TransferPushTarget(
       notification,
@@ -161,6 +159,9 @@ class TransferPushTarget {
       return item.type == genealogyType &&
           item.genealogyRequestId == genealogyRequestId;
     }
-    return item.type == transferType && item.transferId == transferId;
+    if (item.transferId != transferId) return false;
+    return isTransferResult
+        ? item.type == transferType
+        : item.isTransferInvitation;
   }
 }

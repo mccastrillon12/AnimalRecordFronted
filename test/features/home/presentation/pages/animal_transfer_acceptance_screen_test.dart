@@ -8,6 +8,7 @@ import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
+import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_animals_summary.dart';
@@ -128,12 +129,19 @@ void main() {
   }
 
   for (final count in [1, 2]) {
-    testWidgets('acepta $count animal(es) y vuelve a Mis animales', (
+    testWidgets('acepta $count animal(es) y abre la ficha solo si es uno', (
       tester,
     ) async {
       final repository = _TransferRepository();
       final animals = _AnimalCubit();
       final refresh = Completer<void>();
+      const animal = AnimalModel(
+        id: 'animal-0',
+        name: 'Luna',
+        family: 'Felino',
+        code: 'AR-F001',
+      );
+      when(() => animals.animals).thenReturn([animal.toEntity()]);
       when(() => animals.stream).thenAnswer((_) => const Stream.empty());
       when(() => animals.currentOwnerId).thenReturn('owner-1');
       when(
@@ -175,6 +183,11 @@ void main() {
           value: animals,
           child: MaterialApp(
             routes: {
+              AppRoutes.animalDetail: (context) {
+                final model =
+                    ModalRoute.of(context)!.settings.arguments as AnimalModel;
+                return Scaffold(body: Text('Ficha de ${model.id}'));
+              },
               AppRoutes.home: (context) {
                 expect(ModalRoute.of(context)?.settings.arguments, {
                   homeInitialSectionArgument: homeMyAnimalsSection,
@@ -261,11 +274,16 @@ void main() {
       refresh.complete();
       await tester.pumpAndSettle();
       expect(spinner, findsNothing);
+      if (count == 1) {
+        expect(find.text('Ficha de animal-0'), findsOneWidget);
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+      }
       expect(find.text('Mis animales'), findsOneWidget);
       expect(
         find.text(
           count == 1
-              ? 'Los animales han sido recibidos exitosamente. Visualícelos en la sección “Mis animales”'
+              ? 'Recibiste el animal correctamente.'
               : 'Los animales seleccionados han sido recibidos exitosamente. Visualícelos en la sección “Mis animales”',
         ),
         findsOneWidget,

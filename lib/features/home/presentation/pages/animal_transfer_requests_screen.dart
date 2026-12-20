@@ -18,6 +18,7 @@ import 'package:animal_record/features/home/domain/services/animal_transfer_avai
 import 'package:animal_record/features/home/domain/services/historical_file_save_service.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_requests_cubit.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
+import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_history_screen.dart';
 import 'package:animal_record/features/home/presentation/widgets/transfer_acceptance_view.dart';
@@ -299,6 +300,7 @@ class _DetailBodyState extends State<_DetailBody> {
   );
   TransferDetailState? _decisionBackground;
   bool? _singleAnimalDecision;
+  String? _singleAnimalId;
   int? _submittedAcceptedCount;
   int? _submittedAnimalCount;
   String? _rejectionSender;
@@ -351,6 +353,9 @@ class _DetailBodyState extends State<_DetailBody> {
   ) async {
     if (state.submittingDecision) {
       _singleAnimalDecision = state.hasSingleAnimal;
+      _singleAnimalId = state.hasSingleAnimal
+          ? state.items.single.animalId
+          : null;
       _submittedAcceptedCount = state.submittedAcceptedCount;
       _submittedAnimalCount = state.items
           .map((item) => item.animalId)
@@ -390,6 +395,7 @@ class _DetailBodyState extends State<_DetailBody> {
     if (rejected || received) {
       _singleAnimalDecision = null;
       _rejectionSender = null;
+      AnimalModel? acceptedAnimal;
       if (received) {
         final animals = context.read<AnimalCubit?>();
         final authState = context.read<AuthBloc?>()?.state;
@@ -400,6 +406,13 @@ class _DetailBodyState extends State<_DetailBody> {
           _loadingOverlay.show(context);
           await animals.loadAnimals(ownerId, forceRefresh: true);
           if (!context.mounted) return;
+          final id = _singleAnimalId;
+          if (status == 'ACCEPTED' && id != null && id.isNotEmpty) {
+            final animal = animals.animals
+                .where((a) => a.id == id && !a.isHistorical)
+                .firstOrNull;
+            if (animal != null) acceptedAnimal = AnimalModel.fromEntity(animal);
+          }
         }
       }
       _isFinishingDecision = true;
@@ -412,6 +425,12 @@ class _DetailBodyState extends State<_DetailBody> {
             ? const {homeInitialSectionArgument: homeMyAnimalsSection}
             : null,
       );
+      if (acceptedAnimal != null) {
+        navigator.pushNamed<void>(
+          AppRoutes.animalDetail,
+          arguments: acceptedAnimal,
+        );
+      }
       final message = switch (status) {
         'PARTIALLY_ACCEPTED' =>
           '${recipientPartialTransferTitle(_submittedAcceptedCount, _submittedAnimalCount, sender)} '
@@ -420,9 +439,7 @@ class _DetailBodyState extends State<_DetailBody> {
           'Los animales han sido rechazados. '
               '${sender.isNotEmpty ? 'El usuario $sender' : 'El remitente'} '
               'será notificado.',
-        _ when singleAnimal =>
-          'Los animales han sido recibidos exitosamente. Visualícelos en la '
-              'sección “Mis animales”',
+        _ when singleAnimal => 'Recibiste el animal correctamente.',
         _ =>
           'Los animales seleccionados han sido recibidos exitosamente. '
               'Visualícelos en la sección “Mis animales”',

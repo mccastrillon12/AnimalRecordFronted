@@ -330,6 +330,8 @@ void main() {
 
   for (final (type, initial, status, wrongTransfer) in [
     ('ANIMAL_TRANSFER_ACCEPTED', true, null, false),
+    ('ANIMAL_TRANSFER_ACCEPTED', false, null, false),
+    ('ANIMAL_TRANSFER_MIXED_RESULT', true, null, false),
     ('ANIMAL_TRANSFER_REJECTED', false, null, false),
     ('ANIMAL_TRANSFER_ACCEPTED', true, 403, false),
     ('ANIMAL_TRANSFER_REJECTED', true, 404, false),
@@ -408,7 +410,17 @@ void main() {
             find.textContaining('Resultado recibido', findRichText: true),
             findsOneWidget,
           );
+          verifyNever(() => repository.markNotificationRead(noticeId));
+          await tester.tap(
+            find.textContaining('Resultado recibido', findRichText: true),
+          );
+          await tester.pumpAndSettle();
           verify(() => repository.markNotificationRead(noticeId)).called(1);
+          verifyNever(() => repository.getDetail(any()));
+          expect(
+            find.byType(AnimalTransferNotificationsScreen),
+            findsOneWidget,
+          );
         } else {
           expect(
             find.textContaining('Resultado recibido', findRichText: true),
@@ -1254,7 +1266,9 @@ void main() {
     'ANIMAL_TRANSFER_EXPIRED',
     'RECHAZO_HISTORICO',
   ]) {
-    testWidgets('$type solo marca como leída sin navegar', (tester) async {
+    testWidgets('$type conserva la bandeja si no hay destino disponible', (
+      tester,
+    ) async {
       final auth = _AuthBloc();
       when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
       when(
@@ -1386,6 +1400,7 @@ void main() {
       await tester.tap(message);
       await tester.pumpAndSettle();
       verifyNever(() => repository.markNotificationRead(item.id));
+      await tester.pump(const Duration(seconds: 5));
     });
   }
 

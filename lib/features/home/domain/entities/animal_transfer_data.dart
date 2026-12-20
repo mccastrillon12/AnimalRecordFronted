@@ -256,6 +256,11 @@ class VaccinationReminderNotification extends Equatable {
 
 class NotificationItem extends Equatable {
   static const transferReceived = 'ANIMAL_TRANSFER_RECEIVED';
+  static const senderResults = {
+    'ANIMAL_TRANSFER_ACCEPTED',
+    'ANIMAL_TRANSFER_REJECTED',
+    'ANIMAL_TRANSFER_MIXED_RESULT',
+  };
   static const genealogyReceived = 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
   static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
   static const genealogyRejected = 'ANIMAL_GENEALOGY_REJECTED';
