@@ -2387,7 +2387,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
       code: owned != null && owned.code.isNotEmpty ? owned.code : link.code,
       relationship: link.relationship,
       readOnly: link.readOnly || readOnly,
-      birthDate: preview.birthDate,
+      birthDate: preview.birthDate ?? link.birthDate,
       deathDate: preview.deathDate,
       approximateAgeMinMonths:
           preview.approximateAgeMinMonths ?? link.approximateAgeMinMonths,

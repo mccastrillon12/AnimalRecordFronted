@@ -3341,6 +3341,66 @@ void main() {
     verify(() => repository.findAnimal('root', 'AR-F002')).called(1);
   });
 
+  for (final estimatedChild in [false, true]) {
+    testWidgets(
+      'progenitor manual debe ser mayor que la cría (edad estimada: $estimatedChild)',
+      (tester) async {
+        final now = DateTime.now();
+        final birth = DateTime(now.year - 7, 1, 1);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GenealogyRelativeForm(
+              animal: AnimalModel(
+                id: 'root',
+                name: 'Thor',
+                code: 'AR-F001',
+                family: 'Felino',
+                species: 'CAT',
+                birthdate: estimatedChild
+                    ? null
+                    : '${birth.year}-01-01T00:00:00+05:00',
+                unknownBirthDate: estimatedChild,
+                approximateAgeMinMonths: estimatedChild ? 72 : null,
+                approximateAgeMaxMonths: estimatedChild ? 96 : null,
+              ),
+              repository: _Repository(),
+              relationship: GenealogyRelationship.father,
+              title: 'Padre',
+              searchById: false,
+            ),
+          ),
+        );
+        await tester.enterText(find.byType(EditableText).first, 'Pino');
+        final save = find.widgetWithText(ElevatedButton, 'Guardar');
+        void check(bool valid) {
+          expect(tester.widget<ElevatedButton>(save).onPressed != null, valid);
+          expect(
+            find.text('El progenitor debe haber nacido antes que la cría.'),
+            valid ? findsNothing : findsOneWidget,
+          );
+        }
+
+        final date = tester.widget<CustomDateField>(
+          find.byType(CustomDateField).first,
+        );
+        date.onChanged!(birth);
+        await tester.pump();
+        check(false);
+        date.onChanged!(DateTime(now.year - 9));
+        await tester.pump();
+        check(true);
+        await tester.tap(find.text('No sé la fecha exacta'));
+        await tester.pumpAndSettle();
+        final ranges = find.byType(AppDropdown<(int, int)>);
+        for (final age in [(48, 72), (72, 96), (84, 120)]) {
+          tester.widget<AppDropdown<(int, int)>>(ranges).onChanged!(age);
+          await tester.pumpAndSettle();
+          check(age == (84, 120) || (age == (72, 96) && !estimatedChild));
+        }
+      },
+    );
+  }
+
   testWidgets('shows birth date errors inline and updates save on selection', (
     tester,
   ) async {
