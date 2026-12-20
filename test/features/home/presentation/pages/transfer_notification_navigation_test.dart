@@ -428,7 +428,12 @@ void main() {
     NotificationItem.genealogyResponseAccepted,
     NotificationItem.genealogyResponseRejected,
   ]) {
-    testWidgets('genealogy link notice navigation ($type)', (tester) async {
+    Future<void> checkNavigation(
+      WidgetTester tester, {
+      bool fromPush = false,
+    }) async {
+      const requestId = '33333333-3333-4333-8333-333333333333';
+      const noticeId = '11111111-1111-4111-8111-111111111111';
       final auth = _AuthBloc();
       final repository = _Repository();
       final loadAnimal = _GetAnimal();
@@ -445,9 +450,9 @@ void main() {
           type != NotificationItem.genealogyLinkAdded;
       final alreadyRead = type.endsWith('REJECTED');
       if (result) {
-        when(() => genealogy.request('request')).thenAnswer(
+        when(() => genealogy.request(requestId)).thenAnswer(
           (_) async => GenealogyRequest(
-            id: 'request',
+            id: requestId,
             sourceAnimalId: 'thor',
             sourceName: 'Thor',
             targetAnimalId: 'other',
@@ -459,10 +464,10 @@ void main() {
         );
       }
       final item = NotificationItem(
-        id: 'removal',
+        id: noticeId,
         transferId: '',
         animalId: result ? 'other' : 'thor',
-        genealogyRequestId: result ? 'request' : null,
+        genealogyRequestId: result ? requestId : null,
         readAt: alreadyRead ? DateTime(2026) : null,
         title: '',
         text: '',
@@ -501,26 +506,58 @@ void main() {
           ),
         ),
       );
+      final push = _Push();
+      final opened = StreamController<Map<String, dynamic>>.broadcast();
+      addTearDown(opened.close);
+      final payload = {
+        'schemaVersion': '1',
+        'type': type,
+        'notificationId': noticeId,
+        'genealogyRequestId': requestId,
+      };
+      if (fromPush) {
+        when(
+          () => repository.getNotification(noticeId),
+        ).thenAnswer((_) async => item);
+        when(() => push.received).thenAnswer((_) => const Stream.empty());
+        when(() => push.opened).thenAnswer((_) => opened.stream);
+        when(() => push.syncInstallation(any())).thenAnswer((_) async {});
+        when(
+          () => push.takeInitialMessage(),
+        ).thenAnswer((_) async => alreadyRead ? null : payload);
+      }
       await tester.pumpWidget(
         BlocProvider<AuthBloc>.value(
           value: auth,
           child: MaterialApp(
-            home: AnimalTransferNotificationsScreen(repository: repository),
+            home: fromPush
+                ? TransferPushCoordinator(
+                    push: push,
+                    repository: repository,
+                    child: const Scaffold(),
+                  )
+                : AnimalTransferNotificationsScreen(repository: repository),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      final message = result
-          ? find.byType(GenealogyNotificationRow)
-          : find.textContaining(
-              type == NotificationItem.genealogyLinkAdded
-                  ? 'María Ruiz agregó'
-                  : 'María Ruiz eliminó',
-              findRichText: true,
-            );
-      expect(message, findsOneWidget);
-      expect(find.text('Confirmar'), findsNothing);
-      await tester.tap(message);
+      if (fromPush && alreadyRead) {
+        opened.add(payload);
+        await tester.pumpAndSettle();
+      }
+      if (!fromPush) {
+        final message = result
+            ? find.byType(GenealogyNotificationRow)
+            : find.textContaining(
+                type == NotificationItem.genealogyLinkAdded
+                    ? 'María Ruiz agregó'
+                    : 'María Ruiz eliminó',
+                findRichText: true,
+              );
+        expect(message, findsOneWidget);
+        expect(find.text('Confirmar'), findsNothing);
+        await tester.tap(message);
+      }
       await tester.pumpAndSettle();
       expect(
         find.byType(AnimalGenealogyScreen),
@@ -533,9 +570,21 @@ void main() {
       } else {
         verify(() => repository.markNotificationRead(item.id)).called(1);
       }
-      if (result)
+      if (result) {
         verify(() => genealogy.tree('thor', periodId: null)).called(1);
-    });
+      }
+    }
+
+    testWidgets(
+      'genealogy link notice navigation ($type)',
+      (tester) => checkNavigation(tester),
+    );
+    if (NotificationItem.genealogyResultTypes.contains(type)) {
+      testWidgets(
+        'push abre genealogía del emisor ($type)',
+        (tester) => checkNavigation(tester, fromPush: true),
+      );
+    }
   }
 
   testWidgets('muestra carga y reutiliza el aviso de genealogía al reabrir', (

@@ -148,6 +148,32 @@ const _animal = AnimalModel(
 );
 
 void main() {
+  for (final pending in [false, true]) {
+    test('separates crossing family lines (pending: $pending)', () {
+      const vertical = (Offset(74, 0), Offset(74, 156));
+      const horizontal = (Offset(-106, 49), Offset(320, 49));
+      final router = GenealogyLineRouter([
+        Rect.fromCircle(center: vertical.$2, radius: 31),
+      ], []);
+      final (solid, dashed) = router.routeTree(
+        [vertical, if (!pending) horizontal],
+        [if (pending) horizontal],
+      );
+      final links = [...solid, ...dashed];
+      for (final (a, b) in links) {
+        for (final (c, d) in links) {
+          expect(
+            Rect.fromPoints(a, b).overlaps(Rect.fromPoints(c, d)),
+            isFalse,
+          );
+        }
+      }
+      final path = pending ? dashed : solid.skip(1);
+      expect(path.first.$1, horizontal.$1);
+      expect(path.last.$2, horizontal.$2);
+    });
+  }
+
   for (final vertical in [true, false]) {
     test('routes around a grazing circle (vertical: $vertical)', () {
       const from = Offset.zero;
@@ -1651,6 +1677,47 @@ void main() {
   Finder animalNode(String name) => find.byWidgetPredicate(
     (widget) => widget is Semantics && widget.properties.label == name,
   );
+
+  testWidgets('moves a sibling family below an occupied union', (tester) async {
+    final repository = _Repository();
+    GenealogyRelative member(String id, GenealogyRelationship role) =>
+        GenealogyRelative(
+          id: id,
+          relativeAnimalId: id,
+          name: id,
+          relationship: role,
+        );
+    when(() => repository.tree('root')).thenAnswer(
+      (_) async => [
+        member('Hermana', GenealogyRelationship.sibling),
+        member('Hijo', GenealogyRelationship.child),
+      ],
+    );
+    when(() => repository.connected('root', 'Hermana')).thenAnswer(
+      (_) async => (
+        relatives: [member('Sobrino', GenealogyRelationship.child)],
+        branches: <PersistentGenealogyBranch>[],
+      ),
+    );
+    await openTree(tester, repository);
+    expect(
+      tester.getCenter(animalNode('Sobrino')).dy,
+      greaterThan(tester.getCenter(animalNode('Hijo')).dy),
+    );
+    final diagram = tester.widget<CustomPaint>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is CustomPaint &&
+            widget.painter?.runtimeType.toString() == '_GenealogyLines',
+      ),
+    );
+    final lines = (diagram.painter as dynamic).lines as List<GenealogySegment>;
+    for (final (a, b) in lines) {
+      for (final (c, d) in lines) {
+        expect(Rect.fromPoints(a, b).overlaps(Rect.fromPoints(c, d)), isFalse);
+      }
+    }
+  });
 
   testWidgets('pinching across the genealogy viewport zooms in and out', (
     tester,

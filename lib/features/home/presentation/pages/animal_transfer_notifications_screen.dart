@@ -205,6 +205,10 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       }
       return;
     }
+    if (NotificationItem.genealogyResultTypes.contains(item.type)) {
+      await _openGenealogyResult(item, unreadIds);
+      return;
+    }
     if (item.isGenealogy) {
       await _markRead(unreadIds);
       return;
@@ -460,7 +464,6 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
 
   Future<void> _openGenealogyResult(
     NotificationItem item,
-    GenealogyRequest? request,
     List<String> unreadIds,
   ) async {
     if (_opening || !_sameAccount) return;
@@ -468,7 +471,18 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     try {
       await _markRead(unreadIds);
       if (!mounted || !_sameAccount) return;
-      final id = request?.sourceAnimalId ?? item.animalId;
+      final requestId = item.genealogyRequestId;
+      final request = requestId == null
+          ? null
+          : await _cubit.genealogyRequest(
+              requestId,
+              () => di.sl<AnimalGenealogyRepository>().request(requestId),
+            );
+      if (!mounted || !_sameAccount || request?.incoming == true) return;
+      final id =
+          request?.initiatorAnimalId ??
+          request?.sourceAnimalId ??
+          item.animalId;
       if (id == null || id.trim().isEmpty) {
         ErrorDisplay.showError(
           context,
@@ -604,12 +618,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
               final received = item.type == NotificationItem.genealogyReceived;
               final isSenderResult =
                   request?.incoming != true &&
-                  const {
-                    NotificationItem.genealogyAccepted,
-                    'ANIMAL_GENEALOGY_REJECTED',
-                    NotificationItem.genealogyResponseAccepted,
-                    NotificationItem.genealogyResponseRejected,
-                  }.contains(item.type);
+                  NotificationItem.genealogyResultTypes.contains(item.type);
               final canDecide = received && request?.canDecide == true;
               return FutureBuilder<({String code, String species})?>(
                 future:
@@ -627,9 +636,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                   code: code.isEmpty ? icon.data?.code ?? '' : code,
                   species: code.isEmpty ? icon.data?.species ?? '' : '',
                   onOpen: isSenderResult
-                      ? () => unawaited(
-                          _openGenealogyResult(item, request, unreadIds),
-                        )
+                      ? () => unawaited(_open(item, unreadIds))
                       : null,
                   onRead: item.type == NotificationItem.genealogyLinkAdded
                       ? () => unawaited(_open(item, unreadIds))

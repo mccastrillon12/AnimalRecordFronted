@@ -166,7 +166,9 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
         await _openInbox(
           navigator,
           notice: notice,
-          openInitialNotification: target.isTransferResult,
+          openInitialNotification:
+              target.isTransferResult ||
+              NotificationItem.genealogyResultTypes.contains(notice.type),
         );
         return;
       }

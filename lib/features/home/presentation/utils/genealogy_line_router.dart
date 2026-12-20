@@ -9,16 +9,88 @@ class GenealogyLineRouter {
   final List<Rect> circles;
   final List<Rect> labels;
 
-  List<GenealogySegment> route(List<GenealogySegment> links) => [
-    for (final (a, b) in links) ..._route(a, b),
-  ];
+  List<GenealogySegment> route(List<GenealogySegment> links) =>
+      routeTree(links, const []).$1;
 
-  List<GenealogySegment> _route(Offset a, Offset b) {
+  (List<GenealogySegment>, List<GenealogySegment>) routeTree(
+    List<GenealogySegment> confirmed,
+    List<GenealogySegment> pending,
+  ) {
+    final paths = [
+      for (final (a, b) in confirmed.followedBy(pending)) _route(a, b),
+    ];
+    // A T junction belongs to the family. Only a through-crossing needs a detour.
+    final junctions = {
+      for (final (a, b) in confirmed.followedBy(pending)) ...[a, b],
+    };
+    for (var i = paths.length - 1; i >= 0; i--) {
+      final path = paths[i];
+      final replacement = <GenealogySegment>[];
+      for (final segment in path) {
+        final (a, b) = segment;
+        final span = Rect.fromPoints(a, b);
+        final crosses = paths.any(
+          (other) =>
+              !identical(other, path) &&
+              other.any(
+                (line) => span.overlaps(Rect.fromPoints(line.$1, line.$2)),
+              ),
+        );
+        if (!crosses) {
+          replacement.add(segment);
+          continue;
+        }
+        // Keep every attachment on the original rail when bending around
+        // another branch. A line may be shared by several children.
+        final stops =
+            [
+              a,
+              for (final point in junctions)
+                if (point != a &&
+                    point != b &&
+                    span.inflate(0.001).contains(point))
+                  point,
+              b,
+            ]..sort(
+              (p, q) =>
+                  (p - a).distanceSquared.compareTo((q - a).distanceSquared),
+            );
+        for (var j = 1; j < stops.length; j++) {
+          final from = stops[j - 1];
+          final to = stops[j];
+          final barriers = <Rect>[];
+          for (final other in paths) {
+            if (identical(other, path)) continue;
+            for (final (start, end) in other) {
+              final rect = Rect.fromPoints(start, end).inflate(6);
+              if (!rect.contains(from) && !rect.contains(to)) {
+                barriers.add(rect);
+              }
+            }
+          }
+          final detour = _route(from, to, barriers);
+          replacement.addAll(detour);
+        }
+      }
+      paths[i] = replacement;
+    }
+    return (
+      paths.take(confirmed.length).expand((path) => path).toList(),
+      paths.skip(confirmed.length).expand((path) => path).toList(),
+    );
+  }
+
+  List<GenealogySegment> _route(
+    Offset a,
+    Offset b, [
+    List<Rect> barriers = const [],
+  ]) {
     if (a == b) return [(a, b)];
     // The endpoint circles and their own labels are clipped by the painter.
     bool ownLabel(Rect r, Offset p) =>
         r.center.dx == p.dx && p.dy >= r.bottom && p.dy - r.bottom <= 38;
     final blocks = [
+      ...barriers,
       for (final r in circles)
         if (!r.inflate(13).contains(a) && !r.inflate(13).contains(b))
           r.inflate(13),

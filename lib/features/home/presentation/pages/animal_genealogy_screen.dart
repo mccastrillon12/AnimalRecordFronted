@@ -3540,8 +3540,10 @@ class _AnimalTreeState extends State<_AnimalTree> {
 
     Widget diagramContent() {
       final router = GenealogyLineRouter(circleClearances, labelClearances);
-      final routedLines = router.route(lines);
-      final routedPending = router.route(pendingLines);
+      final (routedLines, routedPending) = router.routeTree(
+        lines,
+        pendingLines,
+      );
       for (final (a, b) in routedLines.followedBy(routedPending)) {
         for (final point in [a, b]) {
           if (point.dx - 2 < leftEdge) leftEdge = point.dx - 2;
@@ -4487,20 +4489,51 @@ class _AnimalTreeState extends State<_AnimalTree> {
           } else {
             if (partner == null && children.isEmpty) continue;
             var span = halfSpan;
-            final offsets = siblingOffsets(children);
-            final childWidth = offsets.lastOrNull ?? 0;
-            bool rowOccupied(double y) =>
-                isOccupied(Offset(source.dx + 2 * span, y)) ||
-                offsets.any(
-                  (offset) => isOccupied(
-                    Offset(
-                      source.dx + span - childWidth / 2 + offset,
-                      y + generationGap,
-                    ),
-                  ),
-                );
-            while (rowOccupied(rowY)) {
-              span += childSpacing;
+            final childWidth = siblingOffsets(children).lastOrNull ?? 0;
+            // Widen the union for descendants only while its rail is clear.
+            // If the rail would cut through a family, start a new row below it.
+            bool railBlocked() {
+              final right = source.dx + 2 * span;
+              final rail = Rect.fromLTRB(
+                source.dx + 1,
+                rowY - 6,
+                right + 1,
+                rowY + 6,
+              );
+              return circleClearances.any(
+                    (circle) =>
+                        circle.center.dx > source.dx &&
+                        circle.center.dx < right + 84 &&
+                        (circle.center.dy - rowY).abs() < 104,
+                  ) ||
+                  lines
+                      .followedBy(pendingLines)
+                      .any(
+                        (line) =>
+                            rail.overlaps(Rect.fromPoints(line.$1, line.$2)),
+                      );
+            }
+
+            bool childrenBlocked() {
+              if (children.isEmpty) return false;
+              final center = source.dx + span;
+              return circleClearances.any(
+                (circle) =>
+                    circle.center.dy > rowY &&
+                    circle.center.dy < rowY + generationGap + 104 &&
+                    (circle.center.dx - center).abs() < childWidth / 2 + 84,
+              );
+            }
+
+            while (true) {
+              if (railBlocked()) {
+                rowY += generationGap;
+                span = halfSpan;
+              } else if (childrenBlocked()) {
+                span += childSpacing;
+              } else {
+                break;
+              }
             }
             final start = Offset(source.dx, rowY);
             final junction = start.translate(span, 0);

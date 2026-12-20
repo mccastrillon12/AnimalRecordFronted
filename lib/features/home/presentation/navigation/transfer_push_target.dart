@@ -6,6 +6,7 @@ class TransferPushTarget {
     this.transferId, {
     this.transferType = NotificationItem.transferReceived,
   }) : genealogyRequestId = null,
+       genealogyType = null,
        documentId = null,
        vaccinationId = null,
        animalId = null,
@@ -14,14 +15,15 @@ class TransferPushTarget {
 
   const TransferPushTarget.genealogy(
     this.notificationId,
-    this.genealogyRequestId,
-  ) : transferId = '',
-      transferType = null,
-      documentId = null,
-      vaccinationId = null,
-      animalId = null,
-      calendarEventId = null,
-      dewormingRecordId = null;
+    this.genealogyRequestId, {
+    this.genealogyType = NotificationItem.genealogyReceived,
+  }) : transferId = '',
+       transferType = null,
+       documentId = null,
+       vaccinationId = null,
+       animalId = null,
+       calendarEventId = null,
+       dewormingRecordId = null;
 
   const TransferPushTarget.vaccination(
     this.notificationId,
@@ -31,6 +33,7 @@ class TransferPushTarget {
   ) : transferId = '',
       transferType = null,
       genealogyRequestId = null,
+      genealogyType = null,
       calendarEventId = null,
       dewormingRecordId = null;
 
@@ -38,6 +41,7 @@ class TransferPushTarget {
     : transferId = '',
       transferType = null,
       genealogyRequestId = null,
+      genealogyType = null,
       documentId = null,
       vaccinationId = null,
       animalId = null,
@@ -50,6 +54,7 @@ class TransferPushTarget {
   ) : transferId = '',
       transferType = null,
       genealogyRequestId = null,
+      genealogyType = null,
       documentId = null,
       vaccinationId = null,
       calendarEventId = null;
@@ -62,6 +67,7 @@ class TransferPushTarget {
       transferType == 'ANIMAL_TRANSFER_ACCEPTED' ||
       transferType == 'ANIMAL_TRANSFER_REJECTED';
   final String? genealogyRequestId;
+  final String? genealogyType;
   final String? documentId;
   final String? vaccinationId;
   final String? animalId;
@@ -110,21 +116,29 @@ class TransferPushTarget {
         animal,
       );
     }
+    final type = data['type'];
+    if (type == NotificationItem.genealogyReceived ||
+        NotificationItem.genealogyResultTypes.contains(type)) {
+      final request = data['genealogyRequestId'];
+      if (request is! String || !_id.hasMatch(request)) return null;
+      return TransferPushTarget.genealogy(
+        notification,
+        request,
+        genealogyType: type as String,
+      );
+    }
     final id = switch (data['type']) {
       NotificationItem.transferReceived ||
       'ANIMAL_TRANSFER_ACCEPTED' ||
       'ANIMAL_TRANSFER_REJECTED' => data['transferId'],
-      NotificationItem.genealogyReceived => data['genealogyRequestId'],
       _ => null,
     };
     if (id is! String || !_id.hasMatch(id)) return null;
-    return data['type'] == NotificationItem.genealogyReceived
-        ? TransferPushTarget.genealogy(notification, id)
-        : TransferPushTarget(
-            notification,
-            id,
-            transferType: data['type'] as String,
-          );
+    return TransferPushTarget(
+      notification,
+      id,
+      transferType: data['type'] as String,
+    );
   }
 
   bool matches(NotificationItem item) {
@@ -144,7 +158,7 @@ class TransferPushTarget {
           item.vaccinationReminder?.vaccinationId == vaccinationId;
     }
     if (genealogyRequestId != null) {
-      return item.type == NotificationItem.genealogyReceived &&
+      return item.type == genealogyType &&
           item.genealogyRequestId == genealogyRequestId;
     }
     return item.type == transferType && item.transferId == transferId;

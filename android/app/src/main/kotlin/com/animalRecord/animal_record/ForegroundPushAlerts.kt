@@ -15,13 +15,19 @@ import io.flutter.plugin.common.MethodChannel
 
 internal class ForegroundPushAlerts(private val activity: MainActivity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "com.animalrecord/push_alerts")
-    private val genealogyType = "ANIMAL_GENEALOGY_REQUEST_RECEIVED"
+    private val genealogyTypes = setOf(
+        "ANIMAL_GENEALOGY_REQUEST_RECEIVED",
+        "ANIMAL_GENEALOGY_ACCEPTED",
+        "ANIMAL_GENEALOGY_REJECTED",
+        "ANIMAL_GENEALOGY_RESPONSE_ACCEPTED",
+        "ANIMAL_GENEALOGY_RESPONSE_REJECTED"
+    )
     private val vaccinationType = "ANIMAL_VACCINATION_REMINDER"
     private val dewormingType = "ANIMAL_DEWORMING_REMINDER"
     private val calendarType = "CALENDAR_EVENT_REMINDER"
     private fun routingFields(type: String?) =
         listOf("schemaVersion", "type", "notificationId") + when (type) {
-            genealogyType -> listOf("genealogyRequestId")
+            in genealogyTypes -> listOf("genealogyRequestId")
             vaccinationType -> listOf("animalId", "documentId", "vaccinationId")
             dewormingType -> listOf("animalId", "dewormingRecordId")
             calendarType -> listOf("calendarEventId")
@@ -89,7 +95,7 @@ internal class ForegroundPushAlerts(private val activity: MainActivity, messenge
         }
         val tap = PendingIntent.getActivity(activity, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val channelId = when (type) {
-            genealogyType -> R.string.animal_genealogy_channel_id
+            in genealogyTypes -> R.string.animal_genealogy_channel_id
             vaccinationType, dewormingType -> R.string.animal_vaccination_channel_id
             calendarType -> R.string.animal_calendar_channel_id
             else -> R.string.animal_transfers_channel_id

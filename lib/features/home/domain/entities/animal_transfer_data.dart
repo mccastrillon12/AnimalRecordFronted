@@ -258,6 +258,13 @@ class NotificationItem extends Equatable {
   static const transferReceived = 'ANIMAL_TRANSFER_RECEIVED';
   static const genealogyReceived = 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
   static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
+  static const genealogyRejected = 'ANIMAL_GENEALOGY_REJECTED';
+  static const genealogyResultTypes = {
+    genealogyAccepted,
+    genealogyRejected,
+    genealogyResponseAccepted,
+    genealogyResponseRejected,
+  };
   static const genealogyResponseAccepted = 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED';
   static const genealogyResponseRejected = 'ANIMAL_GENEALOGY_RESPONSE_REJECTED';
   static const genealogyLinkRemoved = 'ANIMAL_GENEALOGY_LINK_REMOVED';

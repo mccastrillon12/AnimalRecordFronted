@@ -91,7 +91,8 @@ class FirebasePushNotifications implements PushNotifications {
   }
 
   Future<bool> openNotificationSettings() async =>
-      _mobile && await _alertsChannel.invokeMethod<bool>('openSettings') == true;
+      _mobile &&
+      await _alertsChannel.invokeMethod<bool>('openSettings') == true;
 
   bool _active = false;
 
@@ -129,6 +130,10 @@ class FirebasePushNotifications implements PushNotifications {
     final title = switch (type) {
       calendarEventReminderType => 'Recordatorio de Agenda',
       'ANIMAL_GENEALOGY_REQUEST_RECEIVED' => 'Nueva solicitud de parentesco',
+      'ANIMAL_GENEALOGY_ACCEPTED' || 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED' =>
+        'Solicitud de parentesco aceptada',
+      'ANIMAL_GENEALOGY_REJECTED' || 'ANIMAL_GENEALOGY_RESPONSE_REJECTED' =>
+        'Solicitud de parentesco rechazada',
       'ANIMAL_DEWORMING_REMINDER' => 'Recordatorio de desparasitación',
       'ANIMAL_VACCINATION_REMINDER' => 'Recordatorio de vacunación',
       _ => 'Te acaban de transferir animales.',

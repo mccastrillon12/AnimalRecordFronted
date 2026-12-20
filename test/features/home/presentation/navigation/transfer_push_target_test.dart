@@ -99,15 +99,27 @@ void main() {
       TransferPushTarget.parse({...data, 'genealogyRequestId': '../other'}),
       isNull,
     );
-    for (final type in [
-      NotificationItem.genealogyAccepted,
-      'ANIMAL_GENEALOGY_REJECTED',
-      'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED',
-      'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
-      'ANIMAL_GENEALOGY_EXPIRED',
-    ]) {
-      expect(TransferPushTarget.parse({...data, 'type': type}), isNull);
+    for (final type in NotificationItem.genealogyResultTypes) {
+      final result = TransferPushTarget.parse({...data, 'type': type})!;
+      NotificationItem notice(String kind, String id) => NotificationItem(
+        id: valid['notificationId'] as String,
+        transferId: '',
+        genealogyRequestId: id,
+        type: kind,
+        title: '',
+        text: '',
+      );
+      expect(result.matches(notice(type, requestId)), isTrue);
+      expect(result.matches(notice(type, 'other')), isFalse);
+      expect(
+        result.matches(notice(NotificationItem.genealogyReceived, requestId)),
+        isFalse,
+      );
     }
+    expect(
+      TransferPushTarget.parse({...data, 'type': 'ANIMAL_GENEALOGY_EXPIRED'}),
+      isNull,
+    );
   });
 
   test('exige que el aviso del servidor corresponda a la ruta del push', () {
