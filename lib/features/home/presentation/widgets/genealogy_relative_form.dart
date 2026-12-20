@@ -1250,7 +1250,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           const SizedBox(height: AppSpacing.m),
           AppDropdown<(int, int)>(
             label: 'Edad aproximada',
-            errorText: birthError,
             hint: 'Seleccionar',
             value: _approximateAge,
             enabled: editable,
@@ -1267,6 +1266,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             }),
             preserveOrder: true,
           ),
+          if (birthError != null) _dateError(birthError),
         ],
       ],
       const SizedBox(height: AppSpacing.m),

@@ -3411,6 +3411,10 @@ void main() {
             AnimalModel.approximateAgeRanges[label],
           );
           final valid = label == '1-3 años';
+          expect(
+            tester.widget<AppDropdown<(int, int)>>(dropdown).errorText,
+            isNull,
+          );
           expect(tester.widget<ElevatedButton>(save).onPressed != null, valid);
           expect(
             find.text('El progenitor debe haber nacido antes que la cría.'),
