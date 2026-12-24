@@ -73,12 +73,13 @@ class _HomeAgendaCardsState extends State<HomeAgendaCards>
     _opening = true;
     try {
       final source = (await widget.repository.get(event.id)).source;
-      final preview = source == null ? null : await loadDosePreview(source);
+      final destination =
+          source == null ? null : await loadAgendaDoseDestination(source);
       if (!mounted || !_current) return;
-      if (preview != null) {
+      if (destination != null) {
         await Navigator.of(
           context,
-        ).push(MaterialPageRoute(builder: (_) => preview));
+        ).push(MaterialPageRoute(builder: (_) => destination));
         return;
       }
     } catch (_) {

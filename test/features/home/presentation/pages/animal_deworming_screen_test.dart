@@ -1,4 +1,5 @@
 import 'package:animal_record/core/injection_container.dart' as di;
+import 'package:animal_record/features/home/data/services/animal_deworming_service.dart';
 import 'package:animal_record/core/network/api_client.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
@@ -32,6 +33,53 @@ class _CapturePdfExport extends Fake
 }
 
 void main() {
+  test('agenda opens editing only for writable records under 48 hours', () {
+    final dio = Dio();
+    addTearDown(dio.close);
+    final service = AnimalDewormingService(
+      ApiClient(dio: dio, logger: Logger(level: Level.off)),
+    );
+    final now = DateTime.now().toUtc();
+    final recent = now.subtract(const Duration(hours: 47, minutes: 59));
+    DewormingCertificate certificate(
+      DateTime? created, {
+      bool writable = true,
+      String? periodId,
+      Map<String, dynamic> flags = const {},
+    }) => DewormingCertificate(
+      animal: AnimalModel(
+        id: 'animal-1',
+        name: 'Brownie',
+        code: 'AR-C012',
+        family: 'Canino',
+        readOnly: !writable,
+      ),
+      periodId: periodId,
+      service: service,
+      record: DewormingRecord({
+        'id': 'record-1',
+        'createdAt': created?.toIso8601String(),
+        'appliedOn': '2020-01-01',
+        ...flags,
+      }),
+    );
+
+    final editable = certificate(recent);
+    expect(editable.agendaDestination(), isNot(isA<DewormingCertificate>()));
+    for (final preview in [
+      certificate(now.subtract(const Duration(hours: 48))),
+      certificate(now.subtract(const Duration(hours: 49))),
+      certificate(null),
+      certificate(recent, flags: {'createdAt': 'invalid'}),
+      certificate(recent, flags: {'readOnly': true}),
+      certificate(recent, flags: {'canEdit': false}),
+      certificate(recent, writable: false),
+      certificate(recent, periodId: 'previous'),
+    ]) {
+      expect(preview.agendaDestination(), same(preview));
+    }
+  });
+
   test('Numeric doses round-trip for every catalog product', () {
     for (final entry in {
       'Suspensión oral': 'ml',

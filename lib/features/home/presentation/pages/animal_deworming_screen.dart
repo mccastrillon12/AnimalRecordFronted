@@ -551,6 +551,17 @@ class DewormingCertificate extends StatefulWidget {
     this.periodId,
   });
 
+  Widget agendaDestination() {
+    if (periodId != null ||
+        animal.ownershipHistory?.periodId != null ||
+        !animal.canWrite ||
+        record.editingDeadline == null ||
+        !record.canEdit) {
+      return this;
+    }
+    return _DewormingForm(animal: animal, service: service, editing: record);
+  }
+
   @override
   State<DewormingCertificate> createState() => _DewormingCertificateState();
 }

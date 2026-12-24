@@ -223,17 +223,18 @@ class _AgendaContentState extends State<AgendaContent> {
       final event = await widget.repository.get(id);
       if (!mounted || !widget.active) return;
       final source = event.source;
-      final preview = source == null ? null : await loadDosePreview(source);
+      final destination =
+          source == null ? null : await loadAgendaDoseDestination(source);
       if (!mounted || !widget.active) return;
       _eventLoadingOverlay.hide();
       if (fromNotice) _selectDay(event.viewStart);
       if (source != null) {
-        if (preview == null) {
+        if (destination == null) {
           _unavailable();
         } else {
           await Navigator.of(
             context,
-          ).push(MaterialPageRoute(builder: (_) => preview));
+          ).push(MaterialPageRoute(builder: (_) => destination));
         }
         return;
       }
