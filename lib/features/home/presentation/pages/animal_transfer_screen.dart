@@ -43,7 +43,7 @@ class _AnimalTransferScreenState extends State<AnimalTransferScreen> {
   bool _openingBehindKeyboard = false;
   double _keyboardInset = 0;
   bool _revealScheduled = false;
-  bool _animalsExpanded = false;
+  bool _animalsExpanded = true;
   bool _allowPop = false;
   bool _isCancelling = false;
   bool _isFinishing = false;

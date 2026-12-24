@@ -31,8 +31,12 @@ void main() {
         ),
       ),
     );
+    expect(find.text('Cancelar'), findsNothing);
+    final closePosition = tester.getCenter(find.byIcon(Icons.close));
     await tester.tap(find.textContaining('Registrar peso').last);
     await tester.pumpAndSettle();
+    expect(find.text('Cancelar'), findsOneWidget);
+    expect(tester.getCenter(find.byIcon(Icons.close)), closePosition);
     bool enabled() =>
         tester
             .widget<CustomButton>(find.widgetWithText(CustomButton, 'Guardar'))

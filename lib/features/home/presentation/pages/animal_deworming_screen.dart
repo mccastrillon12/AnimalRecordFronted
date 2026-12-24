@@ -1853,7 +1853,8 @@ String dewormingDoseUnit(String? productName) =>
       'tableta o comprimido' ||
       'tableta masticable' ||
       'tabletas masticables' => 'Tabletas',
-      'pipeta' || 'collar' => 'ud',
+      'pipeta' || 'collar' || 'collares' => 'ud',
+      final String name when name.startsWith('collar ') => 'ud',
       'pasta oral' => 'g',
       _ => 'ml',
     };

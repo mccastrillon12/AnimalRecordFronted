@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
+import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:animal_record/features/catalogs/domain/entities/breed_entity.dart';
 import 'package:animal_record/features/catalogs/domain/entities/catalog_item_entity.dart';
 import 'package:animal_record/features/catalogs/domain/entities/species_entity.dart';
@@ -19,20 +21,22 @@ class _AnimalCubit extends Mock implements AnimalCubit {}
 class _CatalogsCubit extends Mock implements CatalogsCubit {}
 
 void main() {
-  testWidgets('filtra las razas bovinas y conserva la selección por ID', (
-    tester,
-  ) async {
+  const speciesId = 'bovine-id';
+  const meat = CatalogItemEntity(id: 'meat-id', name: 'Carne');
+  const milk = CatalogItemEntity(id: 'milk-id', name: 'Leche');
+  const dual = CatalogItemEntity(id: 'dual-id', name: 'Doble propósito');
+  const shared = BreedEntity(id: 'shared-id', name: 'Cebú');
+  const renamed = BreedEntity(id: 'shared-id', name: 'Cebú seleccionado');
+  const sameName = BreedEntity(id: 'other-id', name: 'Cebú seleccionado');
+  late _CatalogsCubit catalogs;
+  late Completer<List<BreedEntity>> milkResponse, dualResponse;
+
+  Future<void> openForm(WidgetTester tester) async {
     final animals = _AnimalCubit();
-    final catalogs = _CatalogsCubit();
-    const speciesId = 'bovine-id';
-    const meat = CatalogItemEntity(id: 'meat-id', name: 'Carne');
-    const milk = CatalogItemEntity(id: 'milk-id', name: 'Leche');
-    const dual = CatalogItemEntity(id: 'dual-id', name: 'Doble propósito');
-    const shared = BreedEntity(id: 'shared-id', name: 'Cebú');
-    const renamed = BreedEntity(id: 'shared-id', name: 'Cebú seleccionado');
-    const sameName = BreedEntity(id: 'other-id', name: 'Cebú seleccionado');
-    final milkResponse = Completer<List<BreedEntity>>();
-    final dualResponse = Completer<List<BreedEntity>>();
+    catalogs = _CatalogsCubit();
+    milkResponse = Completer<List<BreedEntity>>();
+    dualResponse = Completer<List<BreedEntity>>();
+    when(() => catalogs.temperaments).thenReturn(const []);
     when(() => animals.state).thenReturn(AnimalInitial());
     when(() => animals.stream).thenAnswer((_) => const Stream.empty());
     when(() => catalogs.state).thenReturn(CatalogsInitial());
@@ -79,7 +83,69 @@ void main() {
     );
     await tester.tap(find.text('Bovino'));
     await tester.pumpAndSettle();
+  }
 
+  testWidgets('solo Info. Adicional queda sin barra y permanece fija si cabe', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await openForm(tester);
+    Finder barOf(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.byType(RawScrollbar),
+    );
+    expect(barOf('Macho'), findsOneWidget);
+    tester
+        .widget<AppDropdown<CatalogItemEntity>>(
+          find.byType(AppDropdown<CatalogItemEntity>),
+        )
+        .onChanged!(meat);
+    await tester.pumpAndSettle();
+    tester
+        .widget<AppDropdown<BreedEntity>>(find.byType(AppDropdown<BreedEntity>))
+        .onChanged!(shared);
+    await tester.enterText(find.byType(EditableText).first, 'Luna');
+    for (final radio in tester.widgetList<CustomRadioButton<String>>(
+      find.byType(CustomRadioButton<String>),
+    )) {
+      if (['hembra', 'desconocido', 'no'].contains(radio.value)) {
+        radio.onChanged!(radio.value);
+      }
+    }
+    tester
+        .widget<CustomRadioButton<bool>>(
+          find.byType(CustomRadioButton<bool>).last,
+        )
+        .onChanged!(false);
+    tester
+        .widget<CustomDateField>(find.byType(CustomDateField).first)
+        .onChanged!(DateTime(2020));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continuar'));
+    await tester.pumpAndSettle();
+    final label = find.text('Diagnosticado con');
+    expect(label, findsOneWidget);
+    expect(barOf('Diagnosticado con'), findsNothing);
+    final position = Scrollable.of(tester.element(label)).position;
+    expect(position.maxScrollExtent, 0);
+    await tester.drag(label, const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(position.pixels, 0);
+    await tester.tap(find.text('Otro'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 350);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(EditableText).last);
+    await tester.pumpAndSettle();
+    expect(find.byType(EditableText).last.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('filtra las razas bovinas y conserva la selección por ID', (
+    tester,
+  ) async {
+    await openForm(tester);
     AppDropdown<BreedEntity> breed() =>
         tester.widget(find.byType(AppDropdown<BreedEntity>));
     AppDropdown<CatalogItemEntity> purpose() =>

@@ -607,7 +607,7 @@ void main() {
                   'approximateAgeMinMonths': 0,
                   'approximateAgeMaxMonths': 6,
                 } else
-                  'birthDate': '2025-03-10',
+                  'birthDate': '2025-03-10T00:00:00+05:00',
               };
               handler.resolve(
                 Response(
@@ -2563,7 +2563,7 @@ void main() {
             find.descendant(
               of: find
                   .ancestor(
-                    of: find.text('$parentName'),
+                    of: find.text(parentName),
                     matching: find.byType(Column),
                   )
                   .first,
@@ -2613,7 +2613,7 @@ void main() {
           find.descendant(
             of: find
                 .ancestor(
-                  of: find.text('$parentName'),
+                  of: find.text(parentName),
                   matching: find.byType(Column),
                 )
                 .first,
@@ -3083,7 +3083,12 @@ void main() {
     ),
     (GenealogyRelationship.parent, 'MALE', '2019-01-01', null),
     (GenealogyRelationship.parent, 'FEMALE', '2019-12-31', null),
-    (GenealogyRelationship.parent, 'FEMALE', 'estimated', null),
+    (
+      GenealogyRelationship.parent,
+      'FEMALE',
+      'estimated',
+      'El progenitor debe haber nacido antes que la cría.',
+    ),
     (GenealogyRelationship.parent, 'MALE', null, null),
     (GenealogyRelationship.sibling, 'MALE', '2020-01-01', null),
   ]) {
@@ -3156,7 +3161,7 @@ void main() {
   }
 
   testWidgets(
-    'uses only the maximum approximate age to block a potential parent',
+    'a registered parent must be older even at the minimum of its range',
     (tester) async {
       final repository = _Repository();
       final now = DateTime.now();
@@ -3179,7 +3184,7 @@ void main() {
         sameOwner: false,
         species: 'CAT',
         unknownBirthDate: true,
-        approximateAgeMinMonths: 0,
+        approximateAgeMinMonths: 13,
         approximateAgeMaxMonths: 24,
       );
       const lowerOnly = GenealogyCandidate(
@@ -3390,7 +3395,12 @@ void main() {
           ElevatedButton,
           editing ? 'Guardar cambios' : 'Guardar',
         );
-        for (final label in ['0-6 meses', '1-3 años', '7-11 meses']) {
+        for (final label in [
+          '0-6 meses',
+          '1-3 años',
+          '7-11 meses',
+          '4-6 años',
+        ]) {
           final dropdown = find.byType(AppDropdown<(int, int)>);
           final arrow = find.descendant(
             of: dropdown,
@@ -3410,7 +3420,7 @@ void main() {
             tester.widget<AppDropdown<(int, int)>>(dropdown).value,
             AnimalModel.approximateAgeRanges[label],
           );
-          final valid = label == '1-3 años';
+          final valid = label == '4-6 años';
           expect(
             tester.widget<AppDropdown<(int, int)>>(dropdown).errorText,
             isNull,
@@ -3475,14 +3485,193 @@ void main() {
         await tester.tap(find.text('No sé la fecha exacta'));
         await tester.pumpAndSettle();
         final ranges = find.byType(AppDropdown<(int, int)>);
-        for (final age in [(48, 72), (72, 96), (84, 120)]) {
+        for (final age in [(48, 72), (72, 96), (84, 120), (132, 180)]) {
           tester.widget<AppDropdown<(int, int)>>(ranges).onChanged!(age);
           await tester.pumpAndSettle();
-          check(age == (84, 120) || (age == (72, 96) && !estimatedChild));
+          check(age == (132, 180));
         }
       },
     );
   }
+
+  for (final role in [
+    GenealogyRelationship.mother,
+    GenealogyRelationship.child,
+  ]) {
+    testWidgets('valida todos los rangos de edad al agregar $role', (
+      tester,
+    ) async {
+      final ranges = AnimalModel.approximateAgeRanges.values;
+      for (final root in ranges) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GenealogyRelativeForm(
+              key: ValueKey(root),
+              animal: AnimalModel(
+                id: 'root',
+                name: 'Thor',
+                code: 'AR-F001',
+                family: 'Felino',
+                unknownBirthDate: true,
+                approximateAgeMinMonths: root.$1,
+                approximateAgeMaxMonths: root.$2,
+              ),
+              repository: _Repository(),
+              relationship: role,
+              title: 'Parentesco',
+              searchById: false,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(EditableText).first, 'Luna');
+        final toggle = find.text('No sé la fecha exacta');
+        await tester.ensureVisible(toggle);
+        await tester.tap(toggle);
+        await tester.pumpAndSettle();
+        for (final selected in ranges) {
+          tester
+              .widget<AppDropdown<(int, int)>>(
+                find.byType(AppDropdown<(int, int)>),
+              )
+              .onChanged!(selected);
+          await tester.pump();
+          final parent = role.isParent ? selected : root;
+          final child = role.isParent ? root : selected;
+          final valid = parent.$1 > child.$2;
+          final save = find.widgetWithText(ElevatedButton, 'Guardar');
+          expect(
+            tester.widget<ElevatedButton>(save).onPressed != null,
+            valid,
+            reason: 'Progenitor $parent, cría $child',
+          );
+          expect(
+            find.text('El progenitor debe haber nacido antes que la cría.'),
+            valid ? findsNothing : findsOneWidget,
+          );
+        }
+      }
+    });
+  }
+
+  testWidgets('bloquea por ID el mismo rango de 1 a 3 años que la cría', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    const candidate = GenealogyCandidate(
+      id: 'father',
+      code: 'AR-F002',
+      name: 'Pino',
+      species: 'CAT',
+      sameOwner: true,
+      sex: 'MALE',
+      unknownBirthDate: true,
+      approximateAgeMinMonths: 12,
+      approximateAgeMaxMonths: 36,
+    );
+    when(
+      () => repository.suggestAnimals('root', 'AR-F002'),
+    ).thenAnswer((_) async => [candidate]);
+    when(
+      () => repository.findAnimal('root', 'AR-F002'),
+    ).thenAnswer((_) async => candidate);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GenealogyRelativeForm(
+          animal: const AnimalModel(
+            id: 'root',
+            name: 'Thor',
+            code: 'AR-F001',
+            family: 'Felino',
+            species: 'CAT',
+            unknownBirthDate: true,
+            approximateAgeMinMonths: 12,
+            approximateAgeMaxMonths: 36,
+          ),
+          repository: repository,
+          relationship: GenealogyRelationship.father,
+          title: 'Padre',
+          searchById: true,
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(EditableText), 'F002');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pino'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('El progenitor debe haber nacido antes que la cría.'),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<ElevatedButton>(
+            find.widgetWithText(ElevatedButton, 'Agregar'),
+          )
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('al editar se respetan las edades de ambas generaciones', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GenealogyRelativeForm(
+          animal: const AnimalModel(
+            id: 'root',
+            name: 'Thor',
+            code: 'AR-F001',
+            family: 'Felino',
+          ),
+          repository: _Repository(),
+          relationship: GenealogyRelationship.child,
+          title: 'Luna',
+          searchById: false,
+          editing: const GenealogyRelative(
+            id: 'middle',
+            treeAnimalId: 'root',
+            name: 'Luna',
+            isManual: true,
+            relationship: GenealogyRelationship.child,
+            approximateAgeMinMonths: 60,
+            approximateAgeMaxMonths: 60,
+          ),
+          parents: const [
+            GenealogyRelative(
+              id: 'father',
+              name: 'Pino',
+              relationship: GenealogyRelationship.father,
+              approximateAgeMinMonths: 84,
+              approximateAgeMaxMonths: 120,
+            ),
+          ],
+          children: const [
+            GenealogyRelative(
+              id: 'child',
+              name: 'Sol',
+              relationship: GenealogyRelationship.child,
+              approximateAgeMinMonths: 12,
+              approximateAgeMaxMonths: 36,
+            ),
+          ],
+        ),
+      ),
+    );
+    for (final age in [(12, 36), (84, 120), (48, 72)]) {
+      tester
+          .widget<AppDropdown<(int, int)>>(find.byType(AppDropdown<(int, int)>))
+          .onChanged!(age);
+      await tester.pumpAndSettle();
+      final save = find.widgetWithText(ElevatedButton, 'Guardar cambios');
+      expect(
+        tester.widget<ElevatedButton>(save).onPressed != null,
+        age == (48, 72),
+      );
+    }
+  });
 
   testWidgets('shows birth date errors inline and updates save on selection', (
     tester,
@@ -5003,21 +5192,22 @@ void main() {
   );
 
   testWidgets(
-    'discards empty child and partner slots without creating profiles',
+    'discards empty child, partner and sibling slots without creating profiles',
     (tester) async {
       final repository = _Repository();
       when(() => repository.tree('root')).thenAnswer((_) async => []);
       await openTree(tester, repository);
-      for (final role in ['Cría', 'Pareja']) {
+      for (final role in ['Cría', 'Pareja', 'Hermano']) {
         await tester.tap(configuredTooltip('Agregar parentesco de Thor'));
         await tester.pumpAndSettle();
         await tester.tap(find.text(role));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('$role 1'));
+        final slot = find.text(role == 'Hermano' ? role : '$role 1');
+        await tester.tap(slot);
         await tester.pumpAndSettle();
         await tester.tap(find.text('Eliminar'));
         await tester.pumpAndSettle();
-        expect(find.text('$role 1'), findsNothing);
+        expect(slot, findsNothing);
       }
     },
   );
@@ -5421,6 +5611,17 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Hermano'));
       await tester.pumpAndSettle();
+      expect(find.text('Agregar detalles'), findsNothing);
+      expect(find.text('Buscar ID'), findsNothing);
+      final slot = find.text('Hermano');
+      expect(slot, findsOneWidget);
+      expect(
+        tester.getCenter(slot).dx,
+        lessThan(tester.getCenter(find.text('Thor')).dx),
+      );
+      await tester.tap(slot);
+      await tester.pumpAndSettle();
+      expect(find.text('Eliminar'), findsOneWidget);
       await tester.tap(
         find.text(searchById ? 'Buscar ID' : 'Agregar detalles'),
       );
@@ -5436,6 +5637,64 @@ void main() {
       expect(form.parents, isEmpty);
     });
   }
+
+  testWidgets(
+    'guardar un hermano reemplaza el círculo y permite ampliar su rama',
+    (tester) async {
+      final repository = _Repository();
+      final rows = <GenealogyRelative>[];
+      when(
+        () => repository.tree('root'),
+      ).thenAnswer((_) async => List.of(rows));
+      when(() => repository.createManual('root', any(), any())).thenAnswer((
+        invocation,
+      ) async {
+        final input =
+            invocation.positionalArguments[1] as ManualGenealogyRelative;
+        expect(input.relationship, GenealogyRelationship.sibling);
+        expect(input.anchorId, isNull);
+        rows.add(
+          GenealogyRelative(
+            id: 'brother',
+            name: input.name,
+            relationship: input.relationship,
+            treeAnimalId: 'root',
+            isManual: true,
+          ),
+        );
+        return 'brother';
+      });
+      await openTree(tester, repository);
+      Future<void> openSibling(String name) async {
+        await tester.tap(configuredTooltip('Agregar parentesco de $name'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Hermano'));
+        await tester.pumpAndSettle();
+        expect(find.text('Agregar detalles'), findsNothing);
+        await tester.tap(find.text('Hermano'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Agregar detalles'));
+        await tester.pumpAndSettle();
+      }
+
+      await openSibling('Thor');
+      await tester.enterText(find.byType(EditableText).first, 'Pino');
+      tester
+          .widget<CustomDateField>(find.byType(CustomDateField).first)
+          .onChanged!(DateTime(2020));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Pino'), findsOneWidget);
+      expect(find.text('Hermano'), findsNothing);
+      await openSibling('Pino');
+      final form = tester.widget<GenealogyRelativeForm>(
+        find.byType(GenealogyRelativeForm),
+      );
+      expect(form.anchorId, 'brother');
+      expect(form.relationship, GenealogyRelationship.sibling);
+    },
+  );
 
   for (final startsWithRange in [false, true]) {
     testWidgets(

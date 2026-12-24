@@ -44,6 +44,8 @@ void main() {
       'Tabletas masticables': 'Tabletas',
       'Pipeta': 'ud',
       'Collar': 'ud',
+      'Collar antiparasitario': 'ud',
+      'Collares': 'ud',
       'Pasta oral': 'g',
     }.entries) {
       expect(dewormingDoseUnit(entry.key), entry.value);

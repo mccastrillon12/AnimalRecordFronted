@@ -3,6 +3,7 @@ import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_card.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_list_arrow.dart';
 import 'package:flutter/material.dart';
 
 /// Summary shared by the outgoing transfer and incoming reception screens.
@@ -12,7 +13,6 @@ class TransferAnimalsSummary extends StatelessWidget {
   final bool expanded;
   final VoidCallback onToggle;
   final Widget? headerLeading;
-  final bool incoming;
   final Widget Function(AnimalModel)? animalBuilder;
 
   const TransferAnimalsSummary({
@@ -22,7 +22,6 @@ class TransferAnimalsSummary extends StatelessWidget {
     required this.expanded,
     required this.onToggle,
     this.headerLeading,
-    this.incoming = false,
     this.animalBuilder,
   });
 
@@ -59,17 +58,7 @@ class TransferAnimalsSummary extends StatelessWidget {
                       style: AppTypography.body3,
                     ),
                   ),
-                  Icon(
-                    incoming
-                        ? (expanded
-                              ? Icons.keyboard_arrow_up
-                              : Icons.keyboard_arrow_down)
-                        : (expanded
-                              ? Icons.keyboard_arrow_down
-                              : Icons.chevron_right),
-                    color: AppColors.greyMedio,
-                    size: 20,
-                  ),
+                  AnimalListArrow(expanded: expanded),
                 ],
               ),
             ),

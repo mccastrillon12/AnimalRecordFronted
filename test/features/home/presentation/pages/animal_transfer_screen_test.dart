@@ -197,8 +197,15 @@ void main() {
   ) async {
     final cubit = await openFlow(tester, count: 5, size: const Size(320, 640));
     final toggle = find.byKey(const Key('transfer-animals-toggle'));
+    final arrow = find.descendant(of: toggle, matching: find.byType(RotatedBox));
+    expect(tester.widget<RotatedBox>(arrow).quarterTurns, 1);
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RotatedBox>(arrow).quarterTurns, 0);
+    expect(find.byKey(const Key('transfer-animal-animal-0')), findsNothing);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
+    expect(tester.widget<RotatedBox>(arrow).quarterTurns, 1);
     for (var index = 0; index < 5; index++) {
       expect(find.byKey(Key('transfer-animal-animal-$index')), findsOneWidget);
     }

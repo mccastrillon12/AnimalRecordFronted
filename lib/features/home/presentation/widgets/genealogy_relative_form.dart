@@ -404,11 +404,32 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     };
   }
 
-  DateTime? _relativeBirth(GenealogyRelative relative) =>
-      relative.approximateAgeMinMonths != null ||
-          relative.approximateAgeMaxMonths != null
-      ? null
-      : relative.birthDate;
+  // To guarantee strict order, compare the youngest possible parent
+  // with the oldest possible child, including when only one age is exact.
+  DateTime? _birthLimit(
+    DateTime? birth,
+    int? min,
+    int? max, {
+    required bool parent,
+  }) {
+    if (min == null && max == null) return birth;
+    return _monthsAgo(parent ? min ?? 0 : max ?? 1200);
+  }
+
+  DateTime? _relativeBirth(
+    GenealogyRelative relative, {
+    required bool parent,
+  }) => _birthLimit(
+    relative.birthDate,
+    relative.approximateAgeMinMonths,
+    relative.approximateAgeMaxMonths,
+    parent: parent,
+  );
+
+  bool get _isProgenitor {
+    final role = widget.validationRelationship ?? widget.relationship;
+    return role.isParent || role == GenealogyRelationship.partner;
+  }
 
   GenealogySex? get _lockedSex {
     if (widget.editing != null) return null;
@@ -432,44 +453,32 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     };
   }
 
-  DateTime? get _manualBirthForValidation {
-    final role = widget.validationRelationship ?? widget.relationship;
-    if (!_unknownExactDate ||
-        (!role.isParent && role != GenealogyRelationship.partner)) {
-      return _birthDate;
-    }
-    // Compare the upper age limit of each estimated range.
-    return _monthsAgo(_approximateAge?.$2);
-  }
+  DateTime? _manualBirth({required bool parent}) => _unknownExactDate
+      ? _birthLimit(
+          null,
+          _approximateAge?.$1,
+          _approximateAge?.$2,
+          parent: parent,
+        )
+      : _birthDate;
 
   String? get _birthDateError {
     if (_original case final original?) {
-      if (!original.relationship.isParent) return null;
-      // A nested parent's child is the anchor, not the root of the tree.
-      if (widget.anchorId != null && widget.relationshipAnchor == null) {
-        return null;
-      }
       final changed = _unknownExactDate
           ? original.birthDate != null ||
                 _approximateAge != _storedAge(original)
           : !DateUtils.isSameDay(_birthDate, original.birthDate);
       if (!changed) return null;
     }
-    final birth = _manualBirthForValidation;
+    final birth = _manualBirth(parent: _isProgenitor);
     return birth == null
         ? null
         : _relationshipError(null, birth, datesOnly: true);
   }
 
-  DateTime? _childBirth(GenealogyRelative child) =>
-      _relativeBirth(child) ?? _monthsAgo(child.approximateAgeMaxMonths);
-
   DateTime? _rootBirth() {
     if (widget.animal.unknownBirthDate) return null;
-    final value = widget.animal.birthdate?.trim();
-    if (value == null) return null;
-    // Keep the civil date even when the API includes a time zone.
-    return StringFormatters.parseCivilDate(value.split(RegExp(r'[Tt ]')).first);
+    return StringFormatters.parseBirthDate(widget.animal.birthdate);
   }
 
   String? get _deathDateError {
@@ -501,8 +510,19 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     final anchorSex = _manualSex(
       anchor == null ? widget.animal.sex : anchor.sex,
     );
-    final anchorBirth = anchor != null ? _relativeBirth(anchor) : _rootBirth();
     final role = widget.validationRelationship ?? widget.relationship;
+    final anchorBirth = anchor != null
+        ? _relativeBirth(anchor, parent: !role.isParent)
+        : widget.anchorId != null && _original != null
+        ? null
+        : _rootBirth() ??
+              _birthLimit(
+                null,
+                widget.animal.approximateAgeMinMonths,
+                widget.animal.approximateAgeMaxMonths,
+                parent: !role.isParent,
+              );
+
     String? parentOrder(DateTime? parent, DateTime? child) {
       if (parent != null &&
           child != null &&
@@ -519,13 +539,33 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       return null;
     }
 
+    // A member being edited can be a child in one branch and a parent in another.
+    if (_original != null) {
+      for (final parent in widget.parents) {
+        final error = parentOrder(
+          _relativeBirth(parent, parent: true),
+          _manualBirth(parent: false),
+        );
+        if (error != null) return error;
+      }
+      for (final child in widget.children) {
+        final error = parentOrder(
+          _manualBirth(parent: true),
+          _relativeBirth(child, parent: false),
+        );
+        if (error != null) return error;
+      }
+      if (role == GenealogyRelationship.partner ||
+          role == GenealogyRelationship.sibling) {
+        return null;
+      }
+    }
     if (role == GenealogyRelationship.partner) {
       final error = pairError(anchorSex, sex);
       if (error != null) return error;
       for (final child in widget.children) {
-        final childBirth = widget.searchById
-            ? _relativeBirth(child)
-            : _childBirth(child);
+        final childBirth = _relativeBirth(child, parent: false);
+
         final error =
             parentOrder(birth, childBirth) ??
             parentOrder(anchorBirth, childBirth);
@@ -545,23 +585,18 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         final error = pairError(_manualSex(other.sex), sex);
         if (error != null) return error;
       }
-      final childBirth = widget.searchById
-          ? anchorBirth
-          : anchor != null
-          ? _childBirth(anchor)
-          : anchorBirth ?? _monthsAgo(widget.animal.approximateAgeMaxMonths);
-      return parentOrder(birth, childBirth);
+      return parentOrder(birth, anchorBirth);
     } else if (role == GenealogyRelationship.child) {
       if (widget.coParent case final other?) {
         final error =
             pairError(anchorSex, _manualSex(other.sex)) ??
-            parentOrder(_relativeBirth(other), birth);
+            parentOrder(_relativeBirth(other, parent: true), birth);
         if (error != null) return error;
       }
       return parentOrder(anchorBirth, birth);
     } else if (role == GenealogyRelationship.sibling) {
       for (final parent in widget.parents) {
-        final error = parentOrder(_relativeBirth(parent), birth);
+        final error = parentOrder(_relativeBirth(parent, parent: true), birth);
         if (error != null) return error;
       }
     }
@@ -596,7 +631,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
             : _sex,
         widget.searchById
             ? _candidateBirthForValidation(details ?? candidate!)
-            : _manualBirthForValidation,
+            : _manualBirth(parent: _isProgenitor),
       );
       if (error != null) {
         setState(() => _error = error);
@@ -915,11 +950,15 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   }
 
   DateTime? _candidateBirthForValidation(GenealogyCandidate candidate) {
-    if (!candidate.unknownBirthDate) return candidate.birthDate;
-    final role = widget.validationRelationship ?? widget.relationship;
-    if (!role.isParent && role != GenealogyRelationship.partner) return null;
-    // Only reject when even the oldest possible candidate is too young.
-    return _monthsAgo(candidate.approximateAgeMaxMonths);
+    if (!candidate.unknownBirthDate && candidate.birthDate != null) {
+      return candidate.birthDate;
+    }
+    return _birthLimit(
+      null,
+      candidate.approximateAgeMinMonths,
+      candidate.approximateAgeMaxMonths,
+      parent: _isProgenitor,
+    );
   }
 
   DateTime? _monthsAgo(int? months) {
@@ -931,16 +970,13 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   }
 
   String? _candidateBlockReason(GenealogyCandidate candidate) {
-    final role = widget.validationRelationship ?? widget.relationship;
     final details = _resolvedCandidates[candidate.id] ?? candidate;
     return _candidateSexError(candidate) ??
-        (role.isParent
-            ? _relationshipError(
-                null,
-                _candidateBirthForValidation(details),
-                datesOnly: true,
-              )
-            : null);
+        _relationshipError(
+          null,
+          _candidateBirthForValidation(details),
+          datesOnly: true,
+        );
   }
 
   Widget _candidateTile(GenealogyCandidate candidate) {

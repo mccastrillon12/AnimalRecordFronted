@@ -238,7 +238,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     name: item['name'] as String,
     relationship: GenealogyRelationship.parse(item['relationship']),
     anchorId: item['anchorId'] == animalId ? null : item['anchorId'] as String?,
-    birthDate: _manualBirthDate(item),
+    birthDate: _birthDate(item),
     deathDate: DateTime.tryParse(item['deathDate'] as String? ?? ''),
     sex: item['sex'] as String?,
     isAlive: item['isAlive'] as bool?,
@@ -344,7 +344,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
           readOnly || item['readOnly'] == true || details['readOnly'] == true,
       tutorName: details['ownerName'] as String?,
       sex: details['sex'] as String?,
-      birthDate: _registeredBirthDate(details),
+      birthDate: _birthDate(details),
       deathDate: StringFormatters.parseCivilDate(
         details['deathDate'] as String?,
       ),
@@ -364,7 +364,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         relativeAnimalId: (item['target'] as Map)['animalId'] as String?,
         name: (item['target'] as Map)['name'] as String,
         code: (item['target'] as Map)['code'] as String?,
-        birthDate: _registeredBirthDate(item['target'] as Map),
+        birthDate: _birthDate(item['target'] as Map),
         approximateAgeMinMonths:
             (item['target'] as Map)['approximateAgeMinMonths'] as int?,
         approximateAgeMaxMonths:
@@ -426,9 +426,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
           (manual ? manualTreeAnimalId : null),
       parentIds: (item['parentIds'] as List?)?.cast<String>(),
       familyBranchId: branchId,
-      birthDate: manual
-          ? _manualBirthDate(details)
-          : _registeredBirthDate(details),
+      birthDate: _birthDate(details),
       deathDate: StringFormatters.parseCivilDate(
         details['deathDate'] as String?,
       ),
@@ -777,9 +775,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         sameOwner: item['sameOwner'] as bool,
         ownerName: item['ownerName'] as String?,
         ownerEmail: item['ownerEmail'] as String?,
-        birthDate: item['unknownBirthDate'] == true
-            ? null
-            : StringFormatters.parseCivilDate(item['birthDate'] as String?),
+        birthDate: _birthDate(item),
         unknownBirthDate: item['unknownBirthDate'] == true,
         approximateAgeMinMonths: item['approximateAgeMinMonths'] as int?,
         approximateAgeMaxMonths: item['approximateAgeMaxMonths'] as int?,
@@ -793,14 +789,10 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         ),
       );
 
-  DateTime? _registeredBirthDate(Map? animal) =>
+  DateTime? _birthDate(Map? animal) =>
       animal?['unknownBirthDate'] == true
       ? null
-      : DateTime.tryParse(animal?['birthDate'] as String? ?? '');
-
-  DateTime? _manualBirthDate(Map details) => details['unknownBirthDate'] == true
-      ? null
-      : StringFormatters.parseCivilDate(details['birthDate'] as String?);
+      : StringFormatters.parseBirthDate(animal?['birthDate'] as String?);
 
   GenealogyWriteFailure? _speciesFailure(ApiException error) =>
       error.statusCode != 409

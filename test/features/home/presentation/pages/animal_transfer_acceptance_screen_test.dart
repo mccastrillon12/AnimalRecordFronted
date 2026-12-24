@@ -386,24 +386,15 @@ void main() {
     );
     expect(find.text('Animales a transferir (3)'), findsOneWidget);
     final toggle = find.byKey(const Key('transfer-animals-toggle'));
-    expect(
-      find.descendant(
-        of: toggle,
-        matching: find.byIcon(Icons.keyboard_arrow_up),
-      ),
-      findsOneWidget,
-    );
+    final arrow = find.descendant(of: toggle, matching: find.byType(RotatedBox));
+    expect(tester.widget<RotatedBox>(arrow).quarterTurns, 1);
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RotatedBox>(arrow).quarterTurns, 0);
+    expect(find.byType(TransferAnimalSummaryRow), findsNothing);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: toggle,
-        matching: find.byIcon(Icons.keyboard_arrow_down),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(toggle);
-    await tester.pumpAndSettle();
+    expect(tester.widget<RotatedBox>(arrow).quarterTurns, 1);
     expect(find.byType(TransferAnimalSummaryRow), findsNWidgets(3));
     expect(find.text('Aceptar todo'), findsOneWidget);
     expect(find.text('Rechazar seleccionados'), findsOneWidget);

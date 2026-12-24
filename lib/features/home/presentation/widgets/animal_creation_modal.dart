@@ -1623,118 +1623,88 @@ class _AdditionalInfoStep extends StatelessWidget {
     return Column(
       children: [
         Expanded(
-          child: Stack(
-            children: [
-              Positioned(
-                right: 16,
-                top: 0,
-                bottom: 0,
-                child: Container(
-                  width: 2,
-                  decoration: BoxDecoration(
-                    color: AppColors.greyDelineante,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(
+              context,
+            ).copyWith(scrollbars: false),
+            child: SingleChildScrollView(
+              primary: false,
+              physics: const ClampingScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(
+                24,
+                0,
+                24,
+                (MediaQuery.viewInsetsOf(context).bottom - 171).clamp(
+                  0.0,
+                  double.infinity,
                 ),
               ),
-              Positioned.fill(
-                child: RawScrollbar(
-                  thumbColor: AppColors.primaryIndigo,
-                  trackColor: Colors.transparent,
-                  trackBorderColor: Colors.transparent,
-                  radius: const Radius.circular(AppBorders.radiusSmall),
-                  thickness: 2,
-                  trackVisibility: false,
-                  thumbVisibility: true,
-                  interactive: false,
-                  crossAxisMargin: 16,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Temperament
-                        AppMultiSearchDropdown<String>(
-                          label: 'Temperamento',
-                          hint: 'Seleccionar',
-                          selectedItems: selectedTemperaments,
-                          isInline: true,
-                          searchable: false,
-                          closeOnSelection: true,
-                          items: temperamentOptions.map((t) => t.name).toList(),
-                          itemAsString: (item) => item,
-                          onChanged: onTemperamentsChanged,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Temperament
+                  AppMultiSearchDropdown<String>(
+                    label: 'Temperamento',
+                    hint: 'Seleccionar',
+                    selectedItems: selectedTemperaments,
+                    isInline: true,
+                    searchable: false,
+                    closeOnSelection: true,
+                    items: temperamentOptions.map((t) => t.name).toList(),
+                    itemAsString: (item) => item,
+                    onChanged: onTemperamentsChanged,
+                  ),
+                  const SizedBox(height: AppSpacing.m),
 
-                        // Allergy
-                        CustomTextField(
-                          textCapitalization: TextCapitalization.sentences,
-                          inputFormatters: const [
-                            InitialCapitalTextFormatter(),
-                          ],
-                          label: 'Alergia a (Opcional)',
-                          controller: allergyController,
-                          maxLength: 80,
-                          strictValidation: true,
-                          allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+                  // Allergy
+                  CustomTextField(
+                    textCapitalization: TextCapitalization.sentences,
+                    inputFormatters: const [InitialCapitalTextFormatter()],
+                    label: 'Alergia a (Opcional)',
+                    controller: allergyController,
+                    maxLength: 80,
+                    strictValidation: true,
+                    allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
+                  ),
+                  const SizedBox(height: AppSpacing.m),
 
-                        // Diagnoses checkboxes
-                        Text(
-                          'Diagnosticado con',
-                          style: AppTypography.body6.copyWith(
-                            color: AppColors.greyNegroV2,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-
-                        ...diagnoses.entries.map(
-                          (entry) => Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: CustomCheckbox(
-                              value: entry.value,
-                              label: entry.key,
-                              onChanged: (v) =>
-                                  onDiagnosisChanged(entry.key, v),
-                            ),
-                          ),
-                        ),
-
-                        // "¿Cuál?" field (visible when "Otro" is checked)
-                        if (diagnoses['Otro'] == true) ...[
-                          const SizedBox(height: AppSpacing.xxs),
-                          CustomTextField(
-                            textCapitalization: TextCapitalization.sentences,
-                            inputFormatters: const [
-                              InitialCapitalTextFormatter(),
-                            ],
-                            label: '¿Cuál?',
-                            controller: otherDiagnosisController,
-                            maxLength: 80,
-                            strictValidation: true,
-                            allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
-                          ),
-                          const SizedBox(height: AppSpacing.m),
-                        ],
-
-                        if (diagnoses['Otro'] != true)
-                          const SizedBox(height: AppSpacing.m),
-
-                        const SizedBox(height: 8),
-                        if (MediaQuery.of(context).viewInsets.bottom > 0)
-                          SizedBox(
-                            height:
-                                (MediaQuery.of(context).viewInsets.bottom - 171)
-                                    .clamp(0, double.infinity),
-                          ),
-                      ],
+                  // Diagnoses checkboxes
+                  Text(
+                    'Diagnosticado con',
+                    style: AppTypography.body6.copyWith(
+                      color: AppColors.greyNegroV2,
                     ),
                   ),
-                ),
+                  const SizedBox(height: AppSpacing.xs),
+
+                  ...diagnoses.entries.map(
+                    (entry) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: CustomCheckbox(
+                        value: entry.value,
+                        label: entry.key,
+                        onChanged: (v) => onDiagnosisChanged(entry.key, v),
+                      ),
+                    ),
+                  ),
+
+                  // "¿Cuál?" field (visible when "Otro" is checked)
+                  if (diagnoses['Otro'] == true) ...[
+                    const SizedBox(height: AppSpacing.xxs),
+                    CustomTextField(
+                      textCapitalization: TextCapitalization.sentences,
+                      inputFormatters: const [InitialCapitalTextFormatter()],
+                      label: '¿Cuál?',
+                      controller: otherDiagnosisController,
+                      maxLength: 80,
+                      strictValidation: true,
+                      allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
+                    ),
+                    const SizedBox(height: AppSpacing.m),
+                  ],
+                ],
               ),
-            ],
+            ),
           ),
         ),
         // Fixed bottom: Save buttons

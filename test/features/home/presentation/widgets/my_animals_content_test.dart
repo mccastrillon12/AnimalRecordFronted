@@ -31,6 +31,7 @@ import 'package:animal_record/features/shared_files/presentation/shared_file_upl
 import 'package:animal_record/features/shared_files/presentation/shared_file_upload_result.dart';
 import 'package:animal_record/features/shared_files/domain/entities/shared_file_entity.dart';
 import 'package:flutter/material.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_list_arrow.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -177,6 +178,19 @@ void main() {
     }
 
     await show(true);
+    final arrow = find.descendant(
+      of: find.byType(AnimalListArrow),
+      matching: find.byType(RotatedBox),
+    );
+    expect(tester.widget<RotatedBox>(arrow).quarterTurns, 1);
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RotatedBox>(arrow).quarterTurns, 0);
+    expect(find.byType(AnimalCard), findsNothing);
+    await tester.tap(arrow);
+    await tester.pumpAndSettle();
+    expect(tester.widget<RotatedBox>(arrow).quarterTurns, 1);
+    expect(find.byType(AnimalCard), findsOneWidget);
     for (final mode in [AnimalCardMode.compactList, AnimalCardMode.grid]) {
       await tester.tap(find.byType(AnimalListControlButton).first);
       await show(false);

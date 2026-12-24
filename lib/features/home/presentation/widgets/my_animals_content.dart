@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:animal_record/features/home/presentation/utils/animal_family_label.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_list_arrow.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -435,16 +436,7 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(family, style: AppTypography.heading2.copyWith()),
-                RotatedBox(
-                  quarterTurns: isCollapsed
-                      ? 0
-                      : 1, // 0 = right (collapsed), 1 = down (expanded)
-                  child: SvgPicture.asset(
-                    'assets/icons/arrow-right.svg',
-                    width: AppSpacing.iconSizeSmall,
-                    height: AppSpacing.iconSizeSmall,
-                  ),
-                ),
+                AnimalListArrow(expanded: !isCollapsed),
               ],
             ),
           ),

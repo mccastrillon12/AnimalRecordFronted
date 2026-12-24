@@ -403,55 +403,38 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
             )
           : null,
       expandFixedBody: true,
-      onClose: () => Navigator.of(context).pop(),
+      onClose: _showForm
+          ? () => setState(() => _showForm = false)
+          : () => Navigator.of(context).pop(),
       headerChildren: [
         if (showSummary)
           Positioned(
-            top: 23,
+            top: 24 + AppSpacing.s,
             left: 29,
-            right: 22,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                InkWell(
-                  onTap: _openPreferences,
-                  child: SizedBox(
-                    height: 24,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.settings,
-                          size: 18,
+            child: InkWell(
+              onTap: _openPreferences,
+              child: SizedBox(
+                height: 24,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.settings,
+                      size: 18,
+                      color: AppColors.greyIconos,
+                    ),
+                    const SizedBox(width: 8),
+                    Center(
+                      child: Text(
+                        'Preferencias',
+                        style: AppTypography.body6.copyWith(
                           color: AppColors.greyIconos,
                         ),
-                        const SizedBox(width: 8),
-                        Center(
-                          child: Text(
-                            'Preferencias',
-                            style: AppTypography.body6.copyWith(
-                              color: AppColors.greyIconos,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(
-                    Icons.close,
-                    size: AppSpacing.iconSizeSmall,
-                    color: AppColors.greyIconos,
-                  ),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 24,
-                    height: 24,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         if (showHistory)
@@ -469,13 +452,16 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
             ),
           ),
       ],
-      trailingIcon: showHistory || showSummary
+      trailingIcon: showHistory
           ? const SizedBox.shrink()
-          : AppCloseButton(
-              showText: _showForm,
-              onClose: _showForm
-                  ? () => setState(() => _showForm = false)
-                  : null,
+          : _showForm
+          ? null
+          : const Padding(
+              padding: EdgeInsets.all(AppSpacing.s),
+              child: AppCloseButton(
+                showText: false,
+                contentColor: AppColors.textPrimary,
+              ),
             ),
       showBottomActionWhenUnobstructed: _showForm,
       bottomPadding: const EdgeInsets.fromLTRB(22, AppSpacing.m, 22, 0),
