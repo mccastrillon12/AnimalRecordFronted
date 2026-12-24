@@ -62,5 +62,19 @@ void main() {
     await tester.enterText(fields.last, '12');
     await tester.pump();
     expect(enabled(), isTrue);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 320);
+    addTearDown(tester.view.reset);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(fields.last);
+    await tester.pumpAndSettle();
+    expect(fields.last.hitTestable(), findsOneWidget);
+    expect(tester.widget<EditableText>(fields.last).controller.text, '12');
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelar').hitTestable(), findsOneWidget);
+    expect(find.text('Guardar').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

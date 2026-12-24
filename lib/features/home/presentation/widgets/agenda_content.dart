@@ -1,3 +1,5 @@
+import '../navigation/dose_preview.dart';
+import 'package:animal_record/features/home/domain/services/agenda_changes.dart';
 import 'dart:async';
 
 import 'package:animal_record/core/constants/app_routes.dart';
@@ -72,9 +74,13 @@ class _AgendaContentState extends State<AgendaContent> {
     );
   }
 
+  late final StreamSubscription<void> _changes;
   @override
   void initState() {
     super.initState();
+    _changes = AgendaChanges.updates.listen((_) {
+      if (widget.active) unawaited(_load());
+    });
     if (widget.active) unawaited(_loadInitial());
     final eventId = widget.initialEventId;
     if (eventId != null) {
@@ -104,6 +110,7 @@ class _AgendaContentState extends State<AgendaContent> {
 
   @override
   void dispose() {
+    _changes.cancel();
     _eventLoadingOverlay.hide();
     super.dispose();
   }
@@ -215,8 +222,21 @@ class _AgendaContentState extends State<AgendaContent> {
     try {
       final event = await widget.repository.get(id);
       if (!mounted || !widget.active) return;
+      final source = event.source;
+      final preview = source == null ? null : await loadDosePreview(source);
+      if (!mounted || !widget.active) return;
       _eventLoadingOverlay.hide();
       if (fromNotice) _selectDay(event.viewStart);
+      if (source != null) {
+        if (preview == null) {
+          _unavailable();
+        } else {
+          await Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => preview));
+        }
+        return;
+      }
       await showDialog<void>(
         context: context,
         barrierColor: _eventBarrierColor,
@@ -233,7 +253,7 @@ class _AgendaContentState extends State<AgendaContent> {
         setState(
           () => _events = _events.where((event) => event.id != id).toList(),
         );
-        unawaited(_load());
+        _unavailable();
       } else {
         _showOpenError(id, fromNotice);
       }
@@ -243,6 +263,13 @@ class _AgendaContentState extends State<AgendaContent> {
       _eventLoadingOverlay.hide();
       _opening = false;
     }
+  }
+
+  void _unavailable() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('El registro ya no está disponible.')),
+    );
+    unawaited(_load());
   }
 
   void _showOpenError(String id, bool fromNotice) {

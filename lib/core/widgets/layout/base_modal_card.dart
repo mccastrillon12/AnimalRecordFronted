@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'compact_height.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -66,6 +67,10 @@ class BaseModalCard extends StatelessWidget {
   /// Whether the child content should be scrollable with a custom scrollbar.
   final bool scrollable;
 
+  /// For short screens where the header and actions must scroll with the form.
+  /// The child must support unbounded height.
+  final bool scrollWholeCard;
+
   /// Horizontal padding applied to the scrollable content area.
   final double contentHorizontalPadding;
 
@@ -83,6 +88,7 @@ class BaseModalCard extends StatelessWidget {
     this.alignHeaderStart = false,
     this.titleStyle,
     this.scrollable = false,
+    this.scrollWholeCard = false,
     this.contentHorizontalPadding = 24,
   });
 
@@ -90,7 +96,9 @@ class BaseModalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 80),
+        padding: scrollWholeCard || hasCompactHeight(context)
+            ? const EdgeInsets.symmetric(horizontal: 20, vertical: 8)
+            : const EdgeInsets.symmetric(horizontal: 20, vertical: 80),
         child: Material(
           color: Colors.transparent,
           child: Column(
@@ -99,26 +107,37 @@ class BaseModalCard extends StatelessWidget {
               Flexible(
                 child: Container(
                   width: 343,
-                  clipBehavior: headerColor == null
+                  clipBehavior: headerColor == null && !scrollWholeCard
                       ? Clip.none
                       : Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: AppBorders.medium(),
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: headerColor == null
-                        ? CrossAxisAlignment.center
-                        : CrossAxisAlignment.stretch,
-                    children: [
-                      ColoredBox(
-                        color: headerColor ?? Colors.transparent,
-                        child: _buildHeader(context),
-                      ),
-                      Flexible(child: _buildContent()),
-                    ],
-                  ),
+                  child: scrollWholeCard
+                      ? SingleChildScrollView(
+                          primary: false,
+                          padding: EdgeInsets.only(
+                            bottom: MediaQuery.viewInsetsOf(context).bottom,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [_buildHeader(context), _buildContent()],
+                          ),
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: headerColor == null
+                              ? CrossAxisAlignment.center
+                              : CrossAxisAlignment.stretch,
+                          children: [
+                            ColoredBox(
+                              color: headerColor ?? Colors.transparent,
+                              child: _buildHeader(context),
+                            ),
+                            Flexible(child: _buildContent()),
+                          ],
+                        ),
                 ),
               ),
               if (outsideBottomChild != null) ...[

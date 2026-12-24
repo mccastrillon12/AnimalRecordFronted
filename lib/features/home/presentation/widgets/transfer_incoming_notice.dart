@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/domain/services/transfer_expiry.dart';
 import 'dart:async';
 
 import 'package:animal_record/core/constants/app_icons.dart';
@@ -33,6 +34,7 @@ class TransferIncomingNotice extends StatefulWidget {
 class _TransferIncomingNoticeState extends State<TransferIncomingNotice>
     with WidgetsBindingObserver {
   late final TransferHomeNoticeCubit _cubit;
+  late final StreamSubscription<void> _expiry;
   Timer? _refreshTimer;
   StreamSubscription<TransferNotificationsState>? _notificationUpdates;
   bool _foreground = true;
@@ -61,6 +63,9 @@ class _TransferIncomingNoticeState extends State<TransferIncomingNotice>
       });
     }
     WidgetsBinding.instance.addObserver(this);
+    _expiry = TransferExpiry.of(widget.repository).updates.listen((_) {
+      unawaited(_cubit.refresh(afterCurrent: true));
+    });
     _refreshTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (_foreground) _cubit.refresh();
     });
@@ -74,6 +79,7 @@ class _TransferIncomingNoticeState extends State<TransferIncomingNotice>
 
   @override
   void dispose() {
+    _expiry.cancel();
     _refreshTimer?.cancel();
     unawaited(_notificationUpdates?.cancel());
     WidgetsBinding.instance.removeObserver(this);

@@ -16,6 +16,13 @@ Future<DewormingCertificate?> loadDewormingNotificationDestination(
   final animalId = item.animalId;
   final recordId = item.dewormingRecordId;
   if (animalId == null || recordId == null || recordId.isEmpty) return null;
+  return loadDewormingPreview(animalId, recordId);
+}
+
+Future<DewormingCertificate?> loadDewormingPreview(
+  String animalId,
+  String recordId,
+) async {
   final service = AnimalDewormingService(di.sl<ApiClient>());
   try {
     final record = await service.detail(animalId, recordId);

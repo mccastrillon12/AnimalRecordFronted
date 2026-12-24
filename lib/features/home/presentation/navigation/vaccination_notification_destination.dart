@@ -15,9 +15,21 @@ Future<VaccinationGroupDetailScreen?> loadVaccinationNotificationDestination(
   final reminder = item.vaccinationReminder;
   final animalId = item.animalId;
   if (reminder == null || animalId == null) return null;
+  return loadVaccinationPreview(
+    animalId,
+    reminder.documentId,
+    reminder.vaccinationId,
+  );
+}
+
+Future<VaccinationGroupDetailScreen?> loadVaccinationPreview(
+  String animalId,
+  String documentId,
+  String vaccinationId,
+) async {
   final MedicalDocumentEntity document;
   try {
-    document = await di.sl<GetMedicalDocumentUseCase>()(reminder.documentId);
+    document = await di.sl<GetMedicalDocumentUseCase>()(documentId);
   } on ApiException catch (error) {
     if (error.statusCode == 403 || error.statusCode == 404) return null;
     rethrow;
@@ -28,9 +40,7 @@ Future<VaccinationGroupDetailScreen?> loadVaccinationNotificationDestination(
   );
   for (final group in groupVaccinations([document], catalog)) {
     final applications = group.applications
-        .where(
-          (application) => application.vaccination.id == reminder.vaccinationId,
-        )
+        .where((application) => application.vaccination.id == vaccinationId)
         .toList();
     if (applications.isEmpty) continue;
     return VaccinationGroupDetailScreen(

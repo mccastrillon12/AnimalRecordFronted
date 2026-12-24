@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/domain/services/agenda_changes.dart';
 import 'dart:convert';
 import 'package:animal_record/core/network/api_client.dart';
 import 'package:dio/dio.dart';
@@ -63,6 +64,7 @@ class AnimalDewormingService {
       '${_path(animalId)}/${Uri.encodeComponent(record.id)}',
       queryParameters: {'version': record.version},
     );
+    AgendaChanges.notify();
   }
 
   final ApiClient client;
@@ -207,5 +209,6 @@ class AnimalDewormingService {
         data: body,
       );
     }
+    AgendaChanges.notify();
   }
 }

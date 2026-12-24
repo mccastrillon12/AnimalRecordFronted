@@ -26,9 +26,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class VaccinationCardsContent extends StatefulWidget {
+  final bool compactSearch;
   final AnimalMedicalDocumentsCubit Function()? createDocumentsCubit;
 
-  const VaccinationCardsContent({super.key, this.createDocumentsCubit});
+  const VaccinationCardsContent({
+    super.key,
+    this.createDocumentsCubit,
+    this.compactSearch = false,
+  });
 
   @override
   State<VaccinationCardsContent> createState() =>
@@ -66,15 +71,18 @@ class _VaccinationCardsContentState extends State<VaccinationCardsContent> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
-              child: Text(
-                'Carné vacunas',
-                key: const Key('vaccination-cards-title'),
-                style: AppTypography.heading2,
+            if (widget.compactSearch)
+              const SizedBox.shrink()
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
+                child: Text(
+                  'Carné vacunas',
+                  key: const Key('vaccination-cards-title'),
+                  style: AppTypography.heading2,
+                ),
               ),
-            ),
-            const SizedBox(height: AppSpacing.l),
+            SizedBox(height: widget.compactSearch ? 0 : AppSpacing.l),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
               child: Row(
@@ -105,7 +113,7 @@ class _VaccinationCardsContentState extends State<VaccinationCardsContent> {
                 ],
               ),
             ),
-            const SizedBox(height: AppSpacing.m),
+            SizedBox(height: widget.compactSearch ? 0 : AppSpacing.m),
             Expanded(
               child: state is AnimalsLoading
                   ? const Center(child: AppLoadingIndicator())

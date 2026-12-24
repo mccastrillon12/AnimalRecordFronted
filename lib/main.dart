@@ -141,10 +141,14 @@ class MyApp extends StatelessWidget {
         title: 'AnimalRecord',
         theme: AppTheme.lightTheme,
         navigatorKey: navigatorKey,
-        builder: (context, child) => DismissKeyboardOnTapOutside(
-          child: SharedFilesNavigationCoordinator(
-            navigatorKey: navigatorKey,
-            child: child ?? const SizedBox.shrink(),
+        builder: (context, child) => SafeArea(
+          top: false,
+          bottom: false,
+          child: DismissKeyboardOnTapOutside(
+            child: SharedFilesNavigationCoordinator(
+              navigatorKey: navigatorKey,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
         initialRoute: AppRoutes.splash,

@@ -1,3 +1,5 @@
+import '../navigation/dose_preview.dart';
+import 'package:animal_record/features/home/domain/services/agenda_changes.dart';
 import 'dart:async';
 
 import 'package:animal_record/core/theme/app_colors.dart';
@@ -36,9 +38,13 @@ class _HomeAgendaCardsState extends State<HomeAgendaCards>
   bool _paused = false;
   DateTime? _lastFetch;
 
+  late final StreamSubscription<void> _changes;
   @override
   void initState() {
     super.initState();
+    _changes = AgendaChanges.updates.listen((_) {
+      _restart();
+    });
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -54,6 +60,35 @@ class _HomeAgendaCardsState extends State<HomeAgendaCards>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _paused = state != AppLifecycleState.resumed;
+    _restart();
+  }
+
+  bool _opening = false;
+  Future<void> _open(AgendaEvent event) async {
+    if (event.source == null) {
+      widget.onSelect(AgendaDates.day(event.viewStart));
+      return;
+    }
+    if (_opening) return;
+    _opening = true;
+    try {
+      final source = (await widget.repository.get(event.id)).source;
+      final preview = source == null ? null : await loadDosePreview(source);
+      if (!mounted || !_current) return;
+      if (preview != null) {
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => preview));
+        return;
+      }
+    } catch (_) {
+      if (!mounted || !_current) return;
+    } finally {
+      _opening = false;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('No se pudo abrir el registro.')),
+    );
     _restart();
   }
 
@@ -94,6 +129,7 @@ class _HomeAgendaCardsState extends State<HomeAgendaCards>
 
   @override
   void dispose() {
+    _changes.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
@@ -108,7 +144,7 @@ class _HomeAgendaCardsState extends State<HomeAgendaCards>
           _ReminderCard(
             key: ValueKey(event.id),
             event: event,
-            onTap: () => widget.onSelect(AgendaDates.day(event.viewStart)),
+            onTap: () => _open(event),
           ),
       ],
     );

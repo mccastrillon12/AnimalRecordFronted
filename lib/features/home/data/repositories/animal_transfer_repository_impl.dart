@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/domain/services/transfer_expiry.dart';
 import 'package:animal_record/features/home/data/datasources/animal_transfer_remote_datasource.dart';
 import 'package:animal_record/features/home/data/datasources/animal_remote_datasource.dart';
 import 'package:animal_record/features/home/data/models/animal_data_model.dart';
@@ -170,7 +171,10 @@ class AnimalTransferRepositoryImpl implements AnimalTransferRepository {
       },
     });
     final request = _request(json);
-    if (generation == _sessionGeneration) onNotificationsChanged?.call();
+    if (generation == _sessionGeneration) {
+      onNotificationsChanged?.call();
+      TransferExpiry.of(this).refresh();
+    }
     return request;
   }
 

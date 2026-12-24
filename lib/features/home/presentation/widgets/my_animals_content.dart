@@ -26,11 +26,13 @@ import 'package:animal_record/features/shared_files/presentation/shared_file_upl
 /// Full "Mis Animales" page with search bar, grid/list toggle, filter, and
 /// animals grouped by species (family).
 class MyAnimalsContent extends StatefulWidget {
+  final bool compactSearch;
   final VoidCallback? onUploadCancelled;
   final GlobalKey<RefreshIndicatorState>? refreshIndicatorKey;
 
   const MyAnimalsContent({
     super.key,
+    this.compactSearch = false,
     this.onUploadCancelled,
     this.refreshIndicatorKey,
   });
@@ -140,21 +142,29 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
         }
 
         final refreshKey = widget.refreshIndicatorKey ?? _localRefreshKey;
+        // Only landscape shares its scroll position with the collapsible menu.
+        // Recreate the viewport when switching controller types on rotation.
+        final landscape =
+            MediaQuery.orientationOf(context) == Orientation.landscape;
         final content = Stack(
           children: [
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Title
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
-                  child: Text(
-                    'Mis animales',
-                    style: AppTypography.heading2.copyWith(),
+                if (widget.compactSearch)
+                  const SizedBox.shrink()
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.l,
+                    ),
+                    child: Text(
+                      'Mis animales',
+                      style: AppTypography.heading2.copyWith(),
+                    ),
                   ),
-                ),
 
-                const SizedBox(height: AppSpacing.l),
+                SizedBox(height: widget.compactSearch ? 0 : AppSpacing.l),
 
                 // Search bar + view toggle + filter
                 Padding(
@@ -322,7 +332,7 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
                   ),
                 ),
 
-                const SizedBox(height: AppSpacing.m),
+                SizedBox(height: widget.compactSearch ? 0 : AppSpacing.m),
 
                 // Grouped animals
                 Expanded(
@@ -331,6 +341,8 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
                     color: AppColors.primaryFrances,
                     onRefresh: context.read<AnimalCubit>().refreshAnimals,
                     child: CustomScrollView(
+                      key: ValueKey(landscape),
+                      primary: landscape,
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
                         if (grouped.isEmpty)
@@ -363,9 +375,10 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
               ],
             ),
 
-            HomeFloatingAction(
-              buildAction: (button) => _buildFab(context, button),
-            ),
+            if (!widget.compactSearch)
+              HomeFloatingAction(
+                buildAction: (button) => _buildFab(context, button),
+              ),
           ],
         );
         return AnimalRefreshHeader(indicator: refreshKey, child: content);

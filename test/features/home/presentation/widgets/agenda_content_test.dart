@@ -300,6 +300,8 @@ void main() {
         await tester.tap(find.byTooltip('Expandir calendario'));
         await tester.pumpAndSettle();
       }
+      await Scrollable.ensureVisible(tester.element(day), alignment: .5);
+      await tester.pumpAndSettle();
       await tester.tap(day);
       await tester.pumpAndSettle();
       expect(event.hitTestable(), findsOneWidget);
@@ -544,7 +546,10 @@ void main() {
     expect(find.text('Cirugía'), findsOneWidget);
     expect(repository.opened, ['1']);
 
-    await tester.tap(find.bySemanticsLabel('Febrero 16, 2023, con eventos'));
+    final previousDay = find.bySemanticsLabel('Febrero 16, 2023, con eventos');
+    await Scrollable.ensureVisible(tester.element(previousDay), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(previousDay);
     await tester.pumpAndSettle();
     final popup = find.byType(BaseModalCard);
     expect(popup, findsNothing);

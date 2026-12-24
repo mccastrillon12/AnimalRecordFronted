@@ -1,3 +1,4 @@
+import 'package:animal_record/features/auth/presentation/widgets/auth_content_column.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -53,6 +54,7 @@ class _BiometricActivationScreenState extends State<BiometricActivationScreen> {
 
       if (didAuthenticate && mounted) {
         await sl<TokenStorage>().setBiometricActivationPending(true);
+        if (!mounted) return;
 
         Navigator.pushReplacement(
           context,
@@ -117,7 +119,7 @@ class _BiometricActivationScreenState extends State<BiometricActivationScreen> {
         child: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
-          child: Column(
+          child: AuthContentColumn(
             children: [
               const Spacer(),
 
@@ -169,7 +171,7 @@ class _BiometricActivationScreenState extends State<BiometricActivationScreen> {
                     height: 8,
                     margin: const EdgeInsets.symmetric(horizontal: 4),
                     decoration: BoxDecoration(
-                      color: AppColors.greyMedio.withOpacity(0.5),
+                      color: AppColors.greyMedio.withValues(alpha: 0.5),
                       shape: BoxShape.circle,
                     ),
                   ),

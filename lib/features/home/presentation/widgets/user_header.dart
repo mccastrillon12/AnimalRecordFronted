@@ -11,159 +11,182 @@ import '../../../../features/auth/presentation/bloc/auth_bloc.dart';
 import '../../../../features/auth/presentation/bloc/auth_state.dart';
 
 class UserHeader extends StatelessWidget {
-  const UserHeader({super.key});
+  const UserHeader({super.key, this.statusBarPinned = false});
+  final bool statusBarPinned;
+
+  static const contentHeight = 168.0;
 
   @override
   Widget build(BuildContext context) {
     final unread =
         context.watch<TransferNotificationsCubit?>()?.state.unreadCount ?? 0;
-    return Container(
-      decoration: const BoxDecoration(gradient: AppColors.backgroundDegrade),
-      child: SafeArea(
-        bottom: false,
-        child: SizedBox(
-          height: 168,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.xxxl, bottom: 0),
-                child: Image.asset(
-                  'assets/Logo/Imagotipo_blanco.png',
-                  width: AppSpacing.iconSizeMedium,
-                  height: 28,
-                  fit: BoxFit.contain,
+    final inset = statusBarPinned ? MediaQuery.paddingOf(context).top : 0.0;
+    return Stack(
+      children: [
+        Positioned(
+          top: -inset,
+          bottom: 0,
+          left: 0,
+          right: 0,
+          child: const DecoratedBox(
+            decoration: BoxDecoration(gradient: AppColors.backgroundDegrade),
+          ),
+        ),
+        SafeArea(
+          top: !statusBarPinned,
+          bottom: false,
+          child: SizedBox(
+            height: contentHeight,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xxxl),
+                  child: Image.asset(
+                    'assets/Logo/Imagotipo_blanco.png',
+                    width: AppSpacing.iconSizeMedium,
+                    height: 28,
+                    fit: BoxFit.contain,
+                  ),
                 ),
-              ),
 
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.l,
-                  vertical: AppSpacing.m,
-                ),
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () =>
-                          Navigator.pushNamed(context, AppRoutes.profile),
-                      child: BlocBuilder<AuthBloc, AuthState>(
-                        builder: (context, state) {
-                          final user = state is AuthSuccess ? state.user : null;
-                          return AppUserAvatar(
-                            name: user?.name ?? '',
-                            imageUrl: user?.profilePicture,
-                          );
-                        },
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.l,
+                    vertical: AppSpacing.m,
+                  ),
+                  child: Row(
+                    children: [
+                      GestureDetector(
+                        onTap: () =>
+                            Navigator.pushNamed(context, AppRoutes.profile),
+                        child: BlocBuilder<AuthBloc, AuthState>(
+                          builder: (context, state) {
+                            final user = state is AuthSuccess
+                                ? state.user
+                                : null;
+                            return AppUserAvatar(
+                              name: user?.name ?? '',
+                              imageUrl: user?.profilePicture,
+                            );
+                          },
+                        ),
                       ),
-                    ),
 
-                    const SizedBox(width: AppSpacing.xs),
+                      const SizedBox(width: AppSpacing.xs),
 
-                    Expanded(
-                      child: BlocBuilder<AuthBloc, AuthState>(
-                        buildWhen: (previous, current) {
-                          if (current is AuthSuccess ||
-                              previous is AuthSuccess) {
-                            return true;
-                          }
-                          return false;
-                        },
-                        builder: (context, state) {
-                          String name = 'Usuario';
-                          String role = 'Propietario';
-
-                          if (state is AuthSuccess) {
-                            name = state.user.name;
-                            if (state.user.roles.isNotEmpty) {
-                              role =
-                                  state.user.roles.first ==
-                                      'PROPIETARIO_MASCOTA'
-                                  ? 'Propietario'
-                                  : state.user.roles.first;
+                      Expanded(
+                        child: BlocBuilder<AuthBloc, AuthState>(
+                          buildWhen: (previous, current) {
+                            if (current is AuthSuccess ||
+                                previous is AuthSuccess) {
+                              return true;
                             }
-                          }
+                            return false;
+                          },
+                          builder: (context, state) {
+                            String name = 'Usuario';
+                            String role = 'Propietario';
 
-                          return GestureDetector(
-                            onTap: () =>
-                                Navigator.pushNamed(context, AppRoutes.profile),
-                            behavior: HitTestBehavior.opaque,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                SizedBox(
-                                  height: 21,
-                                  child: Align(
+                            if (state is AuthSuccess) {
+                              name = state.user.name;
+                              if (state.user.roles.isNotEmpty) {
+                                role =
+                                    state.user.roles.first ==
+                                        'PROPIETARIO_MASCOTA'
+                                    ? 'Propietario'
+                                    : state.user.roles.first;
+                              }
+                            }
+
+                            return GestureDetector(
+                              onTap: () => Navigator.pushNamed(
+                                context,
+                                AppRoutes.profile,
+                              ),
+                              behavior: HitTestBehavior.opaque,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    height: 21,
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: RichText(
+                                        text: TextSpan(
+                                          children: [
+                                            TextSpan(
+                                              text: 'Hola, ',
+                                              style: AppTypography.heading2
+                                                  .copyWith(
+                                                    color: AppColors.white
+                                                        .withValues(
+                                                          alpha: 0.54,
+                                                        ),
+                                                    fontWeight:
+                                                        FontWeight.normal,
+                                                  ),
+                                            ),
+                                            TextSpan(
+                                              text: _formatName(name),
+                                              style: AppTypography.heading2
+                                                  .copyWith(
+                                                    color: AppColors.white,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                        overflow: TextOverflow.ellipsis,
+                                        maxLines: 1,
+                                      ),
+                                    ),
+                                  ),
+
+                                  const SizedBox(height: AppSpacing.xxs),
+
+                                  Container(
+                                    height: 21,
                                     alignment: Alignment.centerLeft,
-                                    child: RichText(
-                                      text: TextSpan(
-                                        children: [
-                                          TextSpan(
-                                            text: 'Hola, ',
-                                            style: AppTypography.heading2
-                                                .copyWith(
-                                                  color: AppColors.white
-                                                      .withValues(alpha: 0.54),
-                                                  fontWeight: FontWeight.normal,
-                                                ),
-                                          ),
-                                          TextSpan(
-                                            text: _formatName(name),
-                                            style: AppTypography.heading2
-                                                .copyWith(
-                                                  color: AppColors.white,
-                                                  fontWeight: FontWeight.bold,
-                                                ),
-                                          ),
-                                        ],
+                                    child: Text(
+                                      role,
+                                      style: AppTypography.body4.copyWith(
+                                        color: AppColors.primaryAzulClaro,
                                       ),
                                       overflow: TextOverflow.ellipsis,
                                       maxLines: 1,
                                     ),
                                   ),
-                                ),
-
-                                const SizedBox(height: AppSpacing.xxs),
-
-                                Container(
-                                  height: 21,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    role,
-                                    style: AppTypography.body4.copyWith(
-                                      color: AppColors.primaryAzulClaro,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                    maxLines: 1,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-
-                    SizedBox(
-                      width: 42,
-                      height: 42,
-                      child: IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        icon: NotificationBell(unread: unread),
-                        tooltip: 'Notificaciones',
-                        onPressed: () => Navigator.pushNamed(
-                          context,
-                          AppRoutes.notifications,
+                                ],
+                              ),
+                            );
+                          },
                         ),
                       ),
-                    ),
-                  ],
+
+                      SizedBox(
+                        width: 42,
+                        height: 42,
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          icon: NotificationBell(unread: unread),
+                          tooltip: 'Notificaciones',
+                          onPressed: () => Navigator.pushNamed(
+                            context,
+                            AppRoutes.notifications,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
+      ],
     );
   }
 

@@ -1,6 +1,7 @@
 import 'package:animal_record/core/widgets/buttons/app_close_button.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
+import 'compact_height.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import '../../theme/app_colors.dart';
@@ -150,7 +151,26 @@ class ModalPageLayout extends StatelessWidget {
   Widget build(BuildContext context) {
     // Determina la física de scroll según el flag y la visibilidad del teclado
     final bool keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
-    final ScrollPhysics physics = scrollOnlyWithKeyboard && !keyboardOpen
+    final compact = hasCompactHeight(context) && scrollBody;
+    final editing = compact && keyboardOpen;
+    final pinTitle = fixedTitle && !compact;
+    Widget scrollHeader() {
+      if (!fixedTitle) return _buildHeaderTitle();
+      if (pinTitle) return SizedBox(height: fixedHeaderHeight);
+      return ConstrainedBox(
+        constraints: BoxConstraints(minHeight: fixedHeaderHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildHeaderTitle(),
+            if (fixedHeaderChild != null) fixedHeaderChild!,
+          ],
+        ),
+      );
+    }
+
+    final ScrollPhysics physics =
+        scrollOnlyWithKeyboard && !keyboardOpen && !hasCompactHeight(context)
         ? const NeverScrollableScrollPhysics()
         : const ClampingScrollPhysics();
 
@@ -199,9 +219,7 @@ class ModalPageLayout extends StatelessWidget {
                                 width: double.infinity,
                                 child: Column(
                                   children: [
-                                    if (!fixedTitle) _buildHeaderTitle(),
-                                    if (fixedTitle)
-                                      SizedBox(height: fixedHeaderHeight),
+                                    scrollHeader(),
                                     if (expandFixedBody)
                                       Expanded(child: child)
                                     else
@@ -227,7 +245,7 @@ class ModalPageLayout extends StatelessWidget {
                             },
                           ),
                         ),
-                        if (fixedTitle)
+                        if (pinTitle)
                           Positioned(
                             top: 0,
                             left: 0,
@@ -244,9 +262,11 @@ class ModalPageLayout extends StatelessWidget {
                               ),
                             ),
                           ),
-                        _buildTrailingBackground(context),
-                        _buildTrailingContent(context),
-                        if (headerChildren != null) ...headerChildren!,
+                        if (!editing) ...[
+                          _buildTrailingBackground(context),
+                          _buildTrailingContent(context),
+                          if (headerChildren != null) ...headerChildren!,
+                        ],
                       ],
                     ),
                   ),
@@ -305,17 +325,12 @@ class ModalPageLayout extends StatelessWidget {
                             child: IntrinsicHeight(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (!fixedTitle) _buildHeaderTitle(),
-                                  if (fixedTitle)
-                                    SizedBox(height: fixedHeaderHeight),
-                                  child,
-                                ],
+                                children: [scrollHeader(), child],
                               ),
                             ),
                           ),
                         ),
-                      if (fixedTitle)
+                      if (pinTitle)
                         Positioned(
                           top: 0,
                           left: 0,
@@ -331,9 +346,11 @@ class ModalPageLayout extends StatelessWidget {
                             ),
                           ),
                         ),
-                      _buildTrailingBackground(context),
-                      _buildTrailingContent(context),
-                      if (headerChildren != null) ...headerChildren!,
+                      if (!editing) ...[
+                        _buildTrailingBackground(context),
+                        _buildTrailingContent(context),
+                        if (headerChildren != null) ...headerChildren!,
+                      ],
                     ],
                   ),
                 ),

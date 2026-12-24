@@ -217,37 +217,39 @@ class _NavItem extends StatelessWidget {
         ? const Color(0xFF2E3949)
         : const Color(0xFF59667A);
 
-    return GestureDetector(
-      key: itemKey,
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        width: 90,
-        height: 46,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            SvgPicture.asset(
-              svgPath,
-              width: AppSpacing.iconSizeSmall,
-              height: AppSpacing.iconSizeSmall,
-              colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
-            ),
-
-            const SizedBox(height: AppSpacing.xxs),
-
-            Text(
-              label,
-              style: AppTypography.body6.copyWith(
-                color: textColor,
-
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+    return Flexible(
+      child: GestureDetector(
+        key: itemKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 90,
+          height: 46,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SvgPicture.asset(
+                svgPath,
+                width: AppSpacing.iconSizeSmall,
+                height: AppSpacing.iconSizeSmall,
+                colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
               ),
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+
+              const SizedBox(height: AppSpacing.xxs),
+
+              Text(
+                label,
+                style: AppTypography.body6.copyWith(
+                  color: textColor,
+
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     );

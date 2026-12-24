@@ -233,10 +233,13 @@ class AnimalCard extends StatelessWidget {
           ),
 
           // Code
-          Text(
-            animal.code,
-            style: AppTypography.body5.copyWith(color: AppColors.greyMedio),
-            textAlign: TextAlign.center,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              animal.code,
+              style: AppTypography.body5.copyWith(color: AppColors.greyMedio),
+              maxLines: 1,
+            ),
           ),
         ],
       ),

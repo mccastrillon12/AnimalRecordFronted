@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:animal_record/core/widgets/layout/compact_height.dart';
 import 'package:flutter/services.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -32,6 +33,7 @@ class AuthFormContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final compact = hasCompactHeight(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -53,7 +55,7 @@ class AuthFormContainer extends StatelessWidget {
               child: Column(
                 children: [
                   Transform.translate(
-                    offset: const Offset(0, 48),
+                    offset: compact ? Offset.zero : const Offset(0, 48),
                     child: Padding(
                       padding:
                           const EdgeInsets.symmetric(horizontal: AppSpacing.l),
@@ -66,7 +68,7 @@ class AuthFormContainer extends StatelessWidget {
                           else
                             const SizedBox(width: 48, height: 48),
 
-                          if (!showCancelButton && showLogo)
+                          if ((!showCancelButton || compact) && showLogo)
                             Expanded(
                               child: Center(
                                 child: Image.asset(
@@ -89,9 +91,9 @@ class AuthFormContainer extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 56),
+                  SizedBox(height: compact ? 4 : 56),
 
-                  if (showLogo && showCancelButton) ...[
+                  if (!compact && showLogo && showCancelButton) ...[
                     Center(
                       child: Image.asset(
                         'assets/Logo/Imagotipo_blanco.png',
@@ -120,8 +122,8 @@ class AuthFormContainer extends StatelessWidget {
                   children: [
                     if (title != null || subtitle != null)
                       Padding(
-                        padding: const EdgeInsets.only(
-                          top: AppSpacing.xxl,
+                        padding: EdgeInsets.only(
+                          top: compact ? AppSpacing.s : AppSpacing.xxl,
                           right: AppSpacing.l,
                           left: AppSpacing.l,
                         ),

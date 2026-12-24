@@ -1,3 +1,4 @@
+import 'package:animal_record/features/auth/presentation/widgets/auth_content_column.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -17,7 +18,7 @@ class LinkExpiredScreen extends StatelessWidget {
       showCancelButton: false,
       onBack: () =>
           Navigator.pushNamedAndRemoveUntil(context, AppRoutes.splash, (route) => false),
-      child: Column(
+      child: AuthContentColumn(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           const Spacer(),

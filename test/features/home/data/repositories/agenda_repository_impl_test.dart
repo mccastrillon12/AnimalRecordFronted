@@ -16,6 +16,44 @@ void main() {
   tearDown(() => dio.close());
 
   test(
+    'preserves dose links even without reminders and leaves manual events unlinked',
+    () async {
+      final sources = <Map<String, String>?>[
+        {
+          'type': 'VACCINATION',
+          'animalId': 'a',
+          'documentId': 'd',
+          'vaccinationId': 'v',
+        },
+        {'type': 'DEWORMING', 'animalId': 'a', 'recordId': 'r'},
+        null,
+      ];
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            final source = sources.removeAt(0);
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  ..._allDay(version: 1),
+                  if (source != null) 'source': source,
+                  'reminder': {'enabled': false},
+                },
+              ),
+            );
+          },
+        ),
+      );
+      final vaccine = await repository.get('id');
+      expect(vaccine.source?.documentId, 'd');
+      expect(vaccine.source?.vaccinationId, 'v');
+      expect(vaccine.draft.reminderEnabled, isFalse);
+      expect((await repository.get('id')).source?.recordId, 'r');
+      expect((await repository.get('id')).source, isNull);
+    },
+  );
+  test(
     'paginates a civil range and deduplicates overlapping events by id',
     () async {
       final queries = <Map<String, dynamic>>[];

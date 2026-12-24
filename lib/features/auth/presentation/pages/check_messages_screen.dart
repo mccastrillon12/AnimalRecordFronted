@@ -1,3 +1,4 @@
+import 'package:animal_record/features/auth/presentation/widgets/auth_content_column.dart';
 import 'package:flutter/material.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
@@ -25,7 +26,7 @@ class CheckMessagesScreen extends StatelessWidget {
       child: Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
-          child: Column(
+          child: AuthContentColumn(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Image.asset(

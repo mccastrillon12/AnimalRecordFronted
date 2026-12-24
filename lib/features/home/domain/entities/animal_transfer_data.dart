@@ -280,6 +280,7 @@ class NotificationItem extends Equatable {
   static const recipientMixedResult = 'ANIMAL_TRANSFER_RECIPIENT_MIXED_RESULT';
 
   bool get changesOwnedAnimals => switch (type) {
+    'ANIMAL_TRANSFER_EXPIRED' ||
     'ANIMAL_TRANSFER_ACCEPTED' ||
     'ANIMAL_TRANSFER_REJECTED' ||
     'ANIMAL_TRANSFER_MIXED_RESULT' ||

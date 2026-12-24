@@ -31,7 +31,7 @@ void main() {
   late _CatalogsCubit catalogs;
   late Completer<List<BreedEntity>> milkResponse, dualResponse;
 
-  Future<void> openForm(WidgetTester tester) async {
+  Future<void> openForm(WidgetTester tester, {bool rotate = false}) async {
     final animals = _AnimalCubit();
     catalogs = _CatalogsCubit();
     milkResponse = Completer<List<BreedEntity>>();
@@ -81,67 +81,99 @@ void main() {
         ),
       ),
     );
+    if (rotate) {
+      tester.view.physicalSize = const Size(800, 360);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Bovino'));
+    }
     await tester.tap(find.text('Bovino'));
     await tester.pumpAndSettle();
   }
 
-  testWidgets('solo Info. Adicional queda sin barra y permanece fija si cabe', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await openForm(tester);
-    Finder barOf(String label) => find.ancestor(
-      of: find.text(label),
-      matching: find.byType(RawScrollbar),
-    );
-    expect(barOf('Macho'), findsOneWidget);
-    tester
-        .widget<AppDropdown<CatalogItemEntity>>(
-          find.byType(AppDropdown<CatalogItemEntity>),
-        )
-        .onChanged!(meat);
-    await tester.pumpAndSettle();
-    tester
-        .widget<AppDropdown<BreedEntity>>(find.byType(AppDropdown<BreedEntity>))
-        .onChanged!(shared);
-    await tester.enterText(find.byType(EditableText).first, 'Luna');
-    for (final radio in tester.widgetList<CustomRadioButton<String>>(
-      find.byType(CustomRadioButton<String>),
-    )) {
-      if (['hembra', 'desconocido', 'no'].contains(radio.value)) {
-        radio.onChanged!(radio.value);
+  testWidgets(
+    'el registro conserva los datos al girar y permite llegar a Guardar',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      await openForm(tester, rotate: true);
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      Finder barOf(String label) => find.ancestor(
+        of: find.text(label),
+        matching: find.byType(RawScrollbar),
+      );
+      expect(barOf('Macho'), findsOneWidget);
+      tester
+          .widget<AppDropdown<CatalogItemEntity>>(
+            find.byType(AppDropdown<CatalogItemEntity>),
+          )
+          .onChanged!(meat);
+      await tester.pumpAndSettle();
+      tester
+          .widget<AppDropdown<BreedEntity>>(
+            find.byType(AppDropdown<BreedEntity>),
+          )
+          .onChanged!(shared);
+      await tester.enterText(find.byType(EditableText).first, 'Luna');
+      for (final radio in tester.widgetList<CustomRadioButton<String>>(
+        find.byType(CustomRadioButton<String>),
+      )) {
+        if (['hembra', 'desconocido', 'no'].contains(radio.value)) {
+          radio.onChanged!(radio.value);
+        }
       }
-    }
-    tester
-        .widget<CustomRadioButton<bool>>(
-          find.byType(CustomRadioButton<bool>).last,
-        )
-        .onChanged!(false);
-    tester
-        .widget<CustomDateField>(find.byType(CustomDateField).first)
-        .onChanged!(DateTime(2020));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Continuar'));
-    await tester.pumpAndSettle();
-    final label = find.text('Diagnosticado con');
-    expect(label, findsOneWidget);
-    expect(barOf('Diagnosticado con'), findsNothing);
-    final position = Scrollable.of(tester.element(label)).position;
-    expect(position.maxScrollExtent, 0);
-    await tester.drag(label, const Offset(0, -100));
-    await tester.pumpAndSettle();
-    expect(position.pixels, 0);
-    await tester.tap(find.text('Otro'));
-    await tester.pumpAndSettle();
-    tester.view.viewInsets = const FakeViewPadding(bottom: 350);
-    addTearDown(tester.view.resetViewInsets);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byType(EditableText).last);
-    await tester.pumpAndSettle();
-    expect(find.byType(EditableText).last.hitTestable(), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      tester
+          .widget<CustomRadioButton<bool>>(
+            find.byType(CustomRadioButton<bool>).last,
+          )
+          .onChanged!(false);
+      tester
+          .widget<CustomDateField>(find.byType(CustomDateField).first)
+          .onChanged!(DateTime(2020));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continuar'));
+      await tester.pumpAndSettle();
+      final label = find.text('Diagnosticado con');
+      expect(label, findsOneWidget);
+      expect(barOf('Diagnosticado con'), findsNothing);
+      final position = Scrollable.of(tester.element(label)).position;
+      expect(position.maxScrollExtent, 0);
+      await tester.drag(label, const Offset(0, -100));
+      await tester.pumpAndSettle();
+      expect(position.pixels, 0);
+      tester.view.physicalSize = const Size(800, 360);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.text('Otro'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Otro'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(EditableText).last);
+      await tester.enterText(find.byType(EditableText).last, 'Prueba');
+      addTearDown(tester.view.resetViewInsets);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 190);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(EditableText).last);
+      await tester.pumpAndSettle();
+      expect(find.byType(EditableText).last.hitTestable(), findsOneWidget);
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Guardar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Guardar').hitTestable(), findsOneWidget);
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(find.text('Prueba'), findsOneWidget);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 350);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(EditableText).last);
+      await tester.pumpAndSettle();
+      expect(find.byType(EditableText).last.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('filtra las razas bovinas y conserva la selección por ID', (
     tester,
   ) async {

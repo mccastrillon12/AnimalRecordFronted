@@ -1,6 +1,6 @@
+import 'package:animal_record/features/auth/presentation/widgets/auth_content_column.dart';
 import 'package:flutter/material.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
-import 'package:flutter/services.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
@@ -132,7 +132,7 @@ class _PinEntryScreenState extends State<PinEntryScreen> {
               onBack: () => Navigator.pop(context),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
-              child: Column(
+              child: AuthContentColumn(
                 children: [
                   const SizedBox(height: AppSpacing.xxl),
                   Text('Ingresa tu PIN', style: AppTypography.heading1),

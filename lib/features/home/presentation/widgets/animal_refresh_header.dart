@@ -22,15 +22,24 @@ class _AnimalRefreshHeaderState extends State<AnimalRefreshHeader> {
   double _distance = 0;
 
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.translucent,
-    onVerticalDragStart: (_) => _distance = 0,
-    onVerticalDragUpdate: (details) => _distance += details.delta.dy,
-    onVerticalDragEnd: (_) {
-      if (_distance >= _triggerDistance) {
-        unawaited(widget.indicator.currentState?.show());
-      }
-    },
-    child: widget.child,
-  );
+  Widget build(BuildContext context) {
+    final nested =
+        context.findAncestorWidgetOfExactType<NestedScrollView>() != null &&
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragStart: nested ? null : (_) => _distance = 0,
+      onVerticalDragUpdate: nested
+          ? null
+          : (details) => _distance += details.delta.dy,
+      onVerticalDragEnd: nested
+          ? null
+          : (_) {
+              if (_distance >= _triggerDistance) {
+                unawaited(widget.indicator.currentState?.show());
+              }
+            },
+      child: widget.child,
+    );
+  }
 }

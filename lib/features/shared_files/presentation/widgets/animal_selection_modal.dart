@@ -8,6 +8,7 @@ import 'package:animal_record/core/widgets/layout/base_modal_card.dart';
 import 'package:animal_record/features/home/domain/entities/animal_entity.dart';
 import 'package:animal_record/features/home/presentation/utils/animal_family_label.dart';
 import 'package:flutter/material.dart';
+import 'package:animal_record/core/widgets/layout/compact_height.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 Future<List<AnimalEntity>?> showAnimalSelectionModal({
@@ -125,6 +126,7 @@ class _AnimalSelectionModalState extends State<AnimalSelectionModal> {
   @override
   Widget build(BuildContext context) {
     return BaseModalCard(
+      scrollWholeCard: hasCompactHeight(context),
       title: widget.title,
       subtitle: Text(
         '${_selectedIds.length} seleccionados',
@@ -147,7 +149,9 @@ class _AnimalSelectionModalState extends State<AnimalSelectionModal> {
         ),
       ),
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.52,
+        height: hasCompactHeight(context)
+            ? 300
+            : MediaQuery.sizeOf(context).height * 0.52,
         child: Column(
           children: [
             Padding(
