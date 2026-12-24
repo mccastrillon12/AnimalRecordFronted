@@ -957,11 +957,16 @@ class _MedicalDocumentEditingControlsState
               color: AppColors.primaryFrances,
             ),
             const SizedBox(width: AppSpacing.xxs),
-            Text(
-              _expirationLabel(_remainingSeconds),
-              key: Key('medical-document-edit-expiration-text-$keySuffix'),
-              style: AppTypography.body5.copyWith(
-                color: AppColors.primaryFrances,
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  _expirationLabel(_remainingSeconds),
+                  key: Key('medical-document-edit-expiration-text-$keySuffix'),
+                  style: AppTypography.body5.copyWith(
+                    color: AppColors.primaryFrances,
+                  ),
+                ),
               ),
             ),
           ],

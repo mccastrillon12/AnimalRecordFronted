@@ -1,4 +1,9 @@
+import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 import 'dart:async';
+import 'package:dartz/dartz.dart' show Right;
+import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
+import 'package:animal_record/features/home/presentation/navigation/dose_preview.dart';
+import 'package:animal_record/features/home/presentation/pages/vaccination_card_screen.dart';
 
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
@@ -34,6 +39,10 @@ class MockMedicalDocumentDetailCubit extends Mock
 
 class _ReminderRepository extends Mock implements MedicalDocumentsRepository {}
 
+class _Animals extends Mock implements AnimalCubit {}
+
+class _AnimalLookup extends Mock implements GetAnimalByIdUseCase {}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(registerMedicalFieldCatalogTestDependencies);
@@ -45,6 +54,80 @@ void main() {
     code: 'AR-C012',
     family: 'Canino',
   );
+
+  Widget withAnimal(BuildContext context, Widget? child) {
+    final animals = _Animals();
+    when(() => animals.animals).thenReturn([animal.toEntity()]);
+    when(() => animals.stream).thenAnswer((_) => const Stream.empty());
+    return BlocProvider<AnimalCubit>.value(value: animals, child: child);
+  }
+
+  testWidgets('agenda opens the matching vaccine history and certificate', (
+    tester,
+  ) async {
+    final repository = _ReminderRepository();
+    final lookup = _AnimalLookup();
+    when(
+      () => lookup(animal.id),
+    ).thenAnswer((_) async => Right(animal.toEntity()));
+    di.sl.registerSingleton<GetAnimalByIdUseCase>(lookup);
+    di.sl.registerSingleton<GetAnimalMedicalDocumentsUseCase>(
+      GetAnimalMedicalDocumentsUseCase(repository),
+    );
+    di.sl.registerSingleton<GetMedicalDocumentUseCase>(
+      GetMedicalDocumentUseCase(repository),
+    );
+    addTearDown(() => di.sl.unregister<GetAnimalByIdUseCase>());
+    addTearDown(() => di.sl.unregister<GetAnimalMedicalDocumentsUseCase>());
+    addTearDown(() => di.sl.unregister<GetMedicalDocumentUseCase>());
+    final docs = [
+      for (final id in ['first', 'second'])
+        _vaccinationDocument(
+          id: id,
+          vaccinationId: id,
+          fields: {'name': 'Rabia'},
+        ),
+      _vaccinationDocument(
+        id: 'other',
+        vaccinationId: 'second',
+        fields: {'name': 'Moquillo'},
+      ),
+    ];
+    for (final doc in docs) {
+      when(() => repository.getById(doc.id)).thenAnswer((_) async => doc);
+    }
+    when(
+      () => repository.getByAnimal(
+        animal.id,
+        category: MedicalDocumentCategory.vaccinationCard,
+        forceRefresh: true,
+      ),
+    ).thenAnswer((_) async => docs);
+    final page = await loadAgendaDoseDestination((
+      type: 'VACCINATION',
+      animalId: animal.id,
+      documentId: 'second',
+      vaccinationId: 'second',
+      recordId: null,
+    ));
+    await tester.pumpWidget(MaterialApp(builder: withAnimal, home: page!));
+    await tester.pumpAndSettle();
+    final detail = tester.widget<VaccinationGroupDetailScreen>(
+      find.byType(VaccinationGroupDetailScreen),
+    );
+    expect(
+      detail.group.applications.map((a) => a.document.id),
+      unorderedEquals(['first', 'second']),
+    );
+    detail.onSend!();
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<VaccinationCardScreen>(find.byType(VaccinationCardScreen))
+          .selectedGroup,
+      detail.group,
+    );
+  });
 
   testWidgets('vaccination reminder fields follow the review switch', (
     tester,
@@ -456,87 +539,91 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'shows editing controls only on doses inside the 48-hour window',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 844));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+  testWidgets('shows editing controls only on doses inside the 48-hour window', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
 
-      final documentsCubit = MockAnimalMedicalDocumentsCubit();
-      when(() => documentsCubit.state).thenReturn(
-        AnimalMedicalDocumentsLoaded([
-          _vaccinationDocument(
-            id: 'editable-rabies',
-            vaccinationId: 'rabies-1',
-            fields: const {
-              'name': 'Rabia',
-              'applicationDate': 'October 15, 2026',
-            },
-            canReplace: true,
-            updatedAt: DateTime.now().subtract(const Duration(hours: 47)),
-          ),
-          _vaccinationDocument(
-            id: 'expired-rabies',
-            vaccinationId: 'rabies-2',
-            fields: const {
-              'name': 'Rabia',
-              'applicationDate': 'October 12, 2026',
-            },
-            canReplace: true,
-            updatedAt: DateTime.now().subtract(const Duration(hours: 49)),
-          ),
-        ], category: MedicalDocumentCategory.vaccinationCard),
-      );
-      when(() => documentsCubit.stream).thenAnswer((_) => const Stream.empty());
+    final documentsCubit = MockAnimalMedicalDocumentsCubit();
+    when(() => documentsCubit.state).thenReturn(
+      AnimalMedicalDocumentsLoaded([
+        _vaccinationDocument(
+          id: 'editable-rabies',
+          vaccinationId: 'rabies-1',
+          fields: const {
+            'name': 'Rabia',
+            'applicationDate': 'October 15, 2026',
+          },
+          canReplace: true,
+          updatedAt: DateTime.now().subtract(const Duration(hours: 47)),
+        ),
+        _vaccinationDocument(
+          id: 'expired-rabies',
+          vaccinationId: 'rabies-2',
+          fields: const {
+            'name': 'Rabia',
+            'applicationDate': 'October 12, 2026',
+          },
+          canReplace: true,
+          updatedAt: DateTime.now().subtract(const Duration(hours: 49)),
+        ),
+      ], category: MedicalDocumentCategory.vaccinationCard),
+    );
+    when(() => documentsCubit.stream).thenAnswer((_) => const Stream.empty());
 
-      await tester.pumpWidget(
-        BlocProvider<AnimalMedicalDocumentsCubit>.value(
-          value: documentsCubit,
-          child: const MaterialApp(
-            home: AnimalVaccinationsScreen(animal: animal),
-          ),
+    await tester.pumpWidget(
+      BlocProvider<AnimalMedicalDocumentsCubit>.value(
+        value: documentsCubit,
+        child: MaterialApp(
+          builder: withAnimal,
+          home: AnimalVaccinationsScreen(animal: animal),
         ),
-      );
-      await tester.pumpAndSettle();
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('vaccination-group-rabies')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('vaccination-group-rabies')));
+    await tester.pumpAndSettle();
 
-      expect(
-        find.byKey(
-          const Key('medical-document-editing-controls-editable-rabies-0'),
+    expect(
+      find.byKey(
+        const Key('medical-document-editing-controls-editable-rabies'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(
+        const Key(
+          'medical-document-edit-expiration-expired-rabies-1-inline-expiration',
         ),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(
-          const Key('medical-document-editing-controls-expired-rabies-1'),
+      ),
+      findsNothing,
+    );
+    expect(find.text('Continuar editando'), findsOneWidget);
+    expect(find.text('Eliminar archivo'), findsOneWidget);
+    expect(find.textContaining('Modo edición expira en:'), findsOneWidget);
+    final editableRecord = find.byKey(
+      const Key('vaccination-record-editable-rabies-0'),
+    );
+    final vaccineName = find.descendant(
+      of: editableRecord,
+      matching: find.text('Rabia'),
+    );
+    final expiration = find.descendant(
+      of: editableRecord,
+      matching: find.byKey(
+        const Key(
+          'medical-document-edit-expiration-editable-rabies-0-inline-expiration',
         ),
-        findsNothing,
-      );
-      expect(find.text('Continuar editando'), findsOneWidget);
-      expect(find.text('Eliminar archivo'), findsOneWidget);
-      expect(find.textContaining('Modo edición expira en:'), findsOneWidget);
-      final editableRecord = find.byKey(
-        const Key('vaccination-record-editable-rabies-0'),
-      );
-      final vaccineName = find.descendant(
-        of: editableRecord,
-        matching: find.text('Rabia'),
-      );
-      final expiration = find.descendant(
-        of: editableRecord,
-        matching: find.byKey(
-          const Key('medical-document-edit-expiration-editable-rabies-0'),
-        ),
-      );
-      expect(
-        tester.getTopLeft(expiration).dy,
-        greaterThan(tester.getBottomLeft(vaccineName).dy),
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
+      ),
+    );
+    expect(
+      tester.getTopLeft(expiration).dy,
+      greaterThan(tester.getBottomLeft(vaccineName).dy),
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('edits and deletes an eligible vaccination dose', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -568,6 +655,9 @@ void main() {
       () => detailCubit.state,
     ).thenReturn(const MedicalDocumentDetailState());
     when(() => detailCubit.stream).thenAnswer((_) => const Stream.empty());
+    when(
+      () => detailCubit.ensureCanEdit(document, animalId: animal.id),
+    ).thenAnswer((_) async => true);
     when(() => detailCubit.close()).thenAnswer((_) async {});
     when(
       () => detailCubit.loadRelatedDocuments('editable-dose'),
@@ -592,6 +682,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        builder: withAnimal,
         routes: {
           AppRoutes.sharedFileUpload: (_) =>
               const Scaffold(body: Center(child: Text('Edición de la dosis'))),
@@ -607,7 +698,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final continueButton = find.byKey(
-      const Key('medical-document-continue-editing-editable-dose-0'),
+      const Key('medical-document-continue-editing-editable-dose'),
     );
     await tester.ensureVisible(continueButton);
     await tester.tap(continueButton);
@@ -621,7 +712,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final deleteButton = find.byKey(
-      const Key('medical-document-delete-file-editable-dose-0'),
+      const Key('medical-document-delete-file-editable-dose'),
     );
     await tester.ensureVisible(deleteButton);
     await tester.tap(deleteButton);
@@ -629,6 +720,9 @@ void main() {
     expect(find.text('¿Desea eliminar el archivo?'), findsOneWidget);
 
     await tester.tap(find.text('Sí'));
+    await tester.pumpAndSettle();
+    // Let the deletion success message dismiss before disposing the page.
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
 
     verify(
@@ -940,7 +1034,8 @@ void main() {
     await tester.pumpWidget(
       BlocProvider<AnimalMedicalDocumentsCubit>.value(
         value: documentsCubit,
-        child: const MaterialApp(
+        child: MaterialApp(
+          builder: withAnimal,
           home: AnimalVaccinationsScreen(animal: animal),
         ),
       ),
@@ -962,7 +1057,7 @@ void main() {
     expect(lastDose, findsOneWidget);
     expect(find.text('Dosis 1'), findsOneWidget);
     expect(find.text('Dosis 2'), findsOneWidget);
-    expect(find.textContaining('Modo edición expira en:'), findsOneWidget);
+    expect(find.textContaining('Modo edición expira en:'), findsNWidgets(2));
     expect(find.text('Continuar editando'), findsOneWidget);
     expect(find.text('Eliminar archivo'), findsOneWidget);
     expect(
@@ -981,11 +1076,11 @@ void main() {
         of: lastDose,
         matching: find.textContaining('Modo edición expira en:'),
       ),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.descendant(of: lastDose, matching: find.text('Continuar editando')),
-      findsOneWidget,
+      findsNothing,
     );
     expect(tester.takeException(), isNull);
   });

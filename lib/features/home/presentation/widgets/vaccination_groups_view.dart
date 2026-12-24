@@ -13,6 +13,12 @@ import 'package:animal_record/features/medical_documents/presentation/widgets/me
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+bool isOverriddenVaccinationDocument(MedicalDocumentEntity document) =>
+    document.finalCategory == MedicalDocumentCategory.vaccinationCard &&
+    document.validatedExtraction?.documentType !=
+        MedicalDocumentCategory.vaccinationCard &&
+    document.validatedExtraction?.documentType != MedicalDocumentCategory.other;
+
 class VaccinationGroupsView extends StatelessWidget {
   final AnimalModel animal;
   final String searchQuery;
@@ -67,15 +73,7 @@ class VaccinationGroupsView extends StatelessWidget {
               }
 
               final overriddenDocuments = state.documents
-                  .where(
-                    (document) =>
-                        document.finalCategory ==
-                            MedicalDocumentCategory.vaccinationCard &&
-                        document.validatedExtraction?.documentType !=
-                            MedicalDocumentCategory.vaccinationCard &&
-                        document.validatedExtraction?.documentType !=
-                            MedicalDocumentCategory.other,
-                  )
+                  .where(isOverriddenVaccinationDocument)
                   .toList(growable: false);
               final allGroups = groupVaccinations(
                 state.documents
@@ -182,33 +180,38 @@ class VaccinationGroupsView extends StatelessWidget {
     BuildContext context,
     VaccinationGroupViewData group,
   ) async {
-    final documentsCubit = context.read<AnimalMedicalDocumentsCubit>();
+    final documents = context.read<AnimalMedicalDocumentsCubit>();
     await Navigator.push<void>(
       context,
       MaterialPageRoute(
         builder: (_) => BlocProvider.value(
-          value: documentsCubit,
-          child: VaccinationGroupDetailScreen(
-            animalId: animal.id,
-            group: group,
-            onSend: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => BlocProvider.value(
-                  value: documentsCubit,
-                  child: VaccinationCardScreen(
-                    animal: animal,
-                    selectedGroup: group,
-                  ),
-                ),
+          value: documents,
+          child: vaccinationDetail(animal, group),
+        ),
+      ),
+    );
+  }
+}
+
+Widget vaccinationDetail(AnimalModel animal, VaccinationGroupViewData group) =>
+    Builder(
+      builder: (context) => VaccinationGroupDetailScreen(
+        animalId: animal.id,
+        group: group,
+        onSend: () => Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => BlocProvider.value(
+              value: context.read<AnimalMedicalDocumentsCubit>(),
+              child: VaccinationCardScreen(
+                animal: animal,
+                selectedGroup: group,
               ),
             ),
           ),
         ),
       ),
     );
-  }
-}
 
 class _VaccinationGroupCard extends StatelessWidget {
   final VaccinationGroupViewData group;

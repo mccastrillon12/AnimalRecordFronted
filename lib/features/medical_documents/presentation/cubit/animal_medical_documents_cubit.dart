@@ -44,6 +44,15 @@ class AnimalMedicalDocumentsCubit extends Cubit<AnimalMedicalDocumentsState> {
     this.historicalDocumentsUseCase,
   }) : super(AnimalMedicalDocumentsInitial());
 
+  AnimalMedicalDocumentsCubit.loaded({
+    required this.getDocumentsUseCase,
+    required String animalId,
+    required AnimalMedicalDocumentsLoaded initial,
+  }) : historicalDocumentsUseCase = null,
+       _loadedAnimalId = animalId,
+       _loadedCategory = initial.category,
+       super(initial);
+
   Future<void> load(
     String animalId, {
     MedicalDocumentCategory? category,
