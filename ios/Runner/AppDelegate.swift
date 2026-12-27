@@ -6,6 +6,11 @@ import UniformTypeIdentifiers
 import UserNotifications
 import QuickLook
 
+@objc(AnimalRecordViewController)
+final class AnimalRecordViewController: FlutterViewController {
+  override var prefersStatusBarHidden: Bool { false }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
   // Scene windows replace UIApplicationDelegate.window under UIScene.

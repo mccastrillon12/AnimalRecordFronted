@@ -17,6 +17,7 @@ import 'package:animal_record/features/home/domain/entities/genealogy_family_bra
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
+import 'package:animal_record/features/home/domain/services/genealogy_parentage.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_state.dart';
 import 'package:animal_record/features/home/presentation/utils/animal_family_label.dart';
@@ -1064,6 +1065,46 @@ class _AnimalTreeState extends State<_AnimalTree> {
     return null;
   }
 
+  Future<String?> _validateParentage(
+    String candidate,
+    GenealogyRelationship role, {
+    String? childId,
+    GenealogyRelative? other,
+    Iterable<GenealogyRelative> children = const [],
+  }) async {
+    final root = _animal.id;
+    final graph = GenealogyParentage();
+    final connected = await _relatedFamilies;
+    graph.addFamily(root, (
+      relatives: _lastRelatives,
+      branches: _savedBranches,
+    ));
+    for (final family in connected.entries) {
+      graph.addFamily(family.key, family.value);
+    }
+    if (role.isParent) {
+      if (candidate == other?.relativeAnimalId)
+        return GenealogyParentage.duplicate;
+      return graph.validate(childId ?? root, [candidate], addingParent: true);
+    }
+    if (role == GenealogyRelationship.child) {
+      return graph.validate(candidate, [
+        root,
+        if (other != null) genealogyMemberId(other),
+      ]);
+    }
+    if (role == GenealogyRelationship.partner) {
+      for (final child in children) {
+        final error = graph.validate(genealogyMemberId(child), [
+          root,
+          candidate,
+        ]);
+        if (error != null) return error;
+      }
+    }
+    return null;
+  }
+
   Future<void> _openSlot(
     String label,
     GenealogyRelationship relationship, {
@@ -1315,19 +1356,20 @@ class _AnimalTreeState extends State<_AnimalTree> {
                   (firstParent || familyAsChild != null)
               ? 'Enviar solicitud'
               : null,
-          validateCandidate: familyAsChild == null
-              ? null
-              : (candidate) {
-                  if (candidate.id == familyAsChild.root.relativeAnimalId) {
-                    return 'Selecciona un animal diferente del progenitor confirmado.';
-                  }
-                  if (familyAsChild.children.any(
-                    (child) => child.relativeAnimalId == candidate.id,
-                  )) {
-                    return 'Selecciona un animal que no sea una cría de esta rama.';
-                  }
-                  return null;
-                },
+          validateCandidate: (candidate) {
+            if (familyAsChild != null &&
+                familyAsChild.children.any(
+                  (child) => child.relativeAnimalId == candidate.id,
+                )) {
+              return 'Selecciona un animal que no sea una cría de esta rama.';
+            }
+            return _validateParentage(
+              candidate.id,
+              relationship,
+              other: familyAsChild?.root ?? coParent ?? familyPartner,
+              children: branchChildren.nonNulls,
+            );
+          },
           saveRegistered: firstParent && familyAsChild == null
               ? (candidate, key) => widget.repository.requestFirstParent(
                   _animal.id,
@@ -1537,7 +1579,12 @@ class _AnimalTreeState extends State<_AnimalTree> {
                 (child) => child.relativeAnimalId == candidate.id,
               )
               ? 'Selecciona un animal que no sea una cría de esta rama.'
-              : null,
+              : _validateParentage(
+                  candidate.id,
+                  relationship,
+                  other: saved?.partner ?? familyPartner,
+                  children: [if (completionChild != null) completionChild],
+                ),
           submitLabel: searchById && completionChild != null
               ? 'Enviar solicitud'
               : null,
@@ -1698,9 +1745,16 @@ class _AnimalTreeState extends State<_AnimalTree> {
           enforceParentRole: true,
           title: title ?? '${_parentLabel(role)} de ${child.name}',
           searchById: searchById,
-          validateCandidate: ownsChild
-              ? null
-              : (parent) => _validateInverseParent(parent, role),
+          validateCandidate: (parent) async {
+            final error = await _validateParentage(
+              parent.id,
+              role,
+              childId: childId,
+              other: coParent,
+            );
+            if (error != null || ownsChild) return error;
+            return _validateInverseParent(parent, role);
+          },
           saveRegistered: (parent, key) async {
             if (ownsChild) {
               await widget.repository.link(childId, parent, role, key);

@@ -996,21 +996,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         : (selected ? _selectedDetails : null);
     final death = details?.deathDate;
     final birth = details?.birthDate;
-    final ageMin =
-        details?.approximateAgeMinMonths ?? candidate.approximateAgeMinMonths;
-    final ageMax =
-        details?.approximateAgeMaxMonths ?? candidate.approximateAgeMaxMonths;
-    final estimatedAge = (details ?? candidate).unknownBirthDate
-        ? switch ((ageMin, ageMax)) {
-            (final int min, final int max) => AnimalModel.approximateAgeLabel(
-              min,
-              max,
-            ).replaceAll('-', '–'),
-            (final int min, null) => 'Desde $min meses',
-            (null, final int max) => 'Hasta $max meses',
-            (null, null) => null,
-          }
-        : null;
     final ageAtDeath = death != null && birth != null
         ? StringFormatters.ageInYears(birth, death)
         : null;
@@ -1056,8 +1041,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
           children: [
             Text(candidate.code, style: candidateStyle),
             if (email != null) Text(email, style: tutorStyle),
-            if (estimatedAge != null)
-              Text('Edad aproximada · $estimatedAge', style: tutorStyle),
             if (details?.isAlive == false ||
                 (death != null && details?.isAlive != true)) ...[
               Text('Fallecido', style: tutorStyle),

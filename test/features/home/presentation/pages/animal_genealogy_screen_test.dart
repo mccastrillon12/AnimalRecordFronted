@@ -3223,8 +3223,8 @@ void main() {
       await tester.enterText(find.byType(EditableText), 'F');
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      expect(find.text('Edad aproximada · 0–6 meses'), findsOneWidget);
-      expect(find.text('Edad aproximada · Desde 6 meses'), findsOneWidget);
+      expect(find.text('Edad aproximada · 0–6 meses'), findsNothing);
+      expect(find.text('Edad aproximada · Desde 6 meses'), findsNothing);
       expect(find.textContaining('Fecha de nacimiento'), findsNothing);
       await tester.tap(find.text('Luna'));
       await tester.pumpAndSettle();

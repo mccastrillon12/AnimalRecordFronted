@@ -637,9 +637,9 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                           anchorOnRight: true,
                           message: switch (record.origin) {
                             WeightRecordOrigin.clinicalHistory =>
-                              'Peso registrado desde Historia clínica.',
+                              'Origen: Historia clínica',
                             WeightRecordOrigin.deworming =>
-                              'Peso registrado desde Desparasitación.',
+                              'Origen: Desparasitación',
                             _ => 'Origen del registro de peso no disponible.',
                           },
                           child: SizedBox.square(
