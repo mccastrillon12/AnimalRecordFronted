@@ -635,6 +635,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                       : SideTooltip(
                           key: ValueKey(record.id),
                           anchorOnRight: true,
+                          fitContent: true,
                           message: switch (record.origin) {
                             WeightRecordOrigin.clinicalHistory =>
                               'Origen: Historia clínica',

@@ -11,12 +11,14 @@ class SideTooltip extends StatefulWidget {
     required this.message,
     required this.child,
     this.anchorOnRight = false,
+    this.fitContent = false,
     this.manual = false,
   });
 
   final String message;
   final Widget child;
   final bool anchorOnRight;
+  final bool fitContent;
   final bool manual;
 
   @override
@@ -50,6 +52,10 @@ class SideTooltipState extends State<SideTooltip> {
     const margin = AppSpacing.l;
     final anchorOnRight = widget.anchorOnRight;
     final reservedWidth = anchorOnRight ? 84.0 : 124.0;
+    final maxWidth = (MediaQuery.sizeOf(context).width - reservedWidth).clamp(
+      0.0,
+      256.0,
+    );
     return Tooltip(
       key: _tooltipKey,
       message: widget.message,
@@ -57,14 +63,12 @@ class SideTooltipState extends State<SideTooltip> {
           ? TooltipTriggerMode.manual
           : TooltipTriggerMode.tap,
       showDuration: _displayDuration,
-      constraints: BoxConstraints.tightFor(
-        width: (MediaQuery.sizeOf(context).width - reservedWidth).clamp(
-          0.0,
-          256.0,
-        ),
+      constraints: BoxConstraints(
+        minWidth: widget.fitContent ? 0 : maxWidth,
+        maxWidth: maxWidth,
       ),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.m,
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.fitContent ? AppSpacing.s : AppSpacing.m,
         vertical: 10,
       ),
       textStyle: AppTypography.body6.copyWith(
