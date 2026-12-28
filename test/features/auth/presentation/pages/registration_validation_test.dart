@@ -4,6 +4,7 @@ import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
 import 'package:animal_record/features/auth/presentation/cubit/register_cubit.dart';
 import 'package:animal_record/features/auth/presentation/pages/edit_profile_screen.dart';
 import 'package:animal_record/features/auth/presentation/widgets/email_or_phone_field.dart';
+import 'package:animal_record/features/auth/presentation/widgets/register_steps/owner_method_selection_step.dart';
 import 'package:animal_record/features/auth/presentation/widgets/register_steps/personal_data_step.dart';
 import 'package:animal_record/features/auth/presentation/pages/my_account_screen.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
@@ -53,6 +54,42 @@ void main() {
       ),
     );
     await checkPhoneError(tester, find.byType(TextField));
+  });
+
+  testWidgets('owner access options keep their left margin after selection', (
+    tester,
+  ) async {
+    final locations = _Locations();
+    when(() => locations.stream).thenAnswer((_) => const Stream.empty());
+    when(() => locations.fetchCountries()).thenAnswer((_) async {});
+    when(() => locations.state).thenReturn(const LocationsLoading());
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<LocationsCubit>.value(value: locations),
+          BlocProvider(create: (_) => RegisterCubit(role: 'PROPIETARIO_MASCOTA')),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Center(child: OwnerMethodSelectionStep()),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final prompt = find.text('Seleccione el método de acceso a su cuenta:');
+    final phone = find.text('Número celular');
+    final initialX = tester.getTopLeft(phone).dx;
+    expect(tester.getTopLeft(prompt).dx, 20);
+    for (final option in [find.text('Correo electrónico'), phone]) {
+      await tester.tap(option);
+      await tester.pump();
+      expect(tester.getTopLeft(prompt).dx, 20);
+      expect(tester.getTopLeft(phone).dx, initialX);
+    }
   });
 
   testWidgets('registration validates phone while countries load', (

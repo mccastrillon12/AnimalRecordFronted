@@ -39,7 +39,7 @@ class _OwnerMethodSelectionStepState extends State<OwnerMethodSelectionStep> {
       builder: (context, registerState) {
         final cubit = context.read<RegisterCubit>();
         return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               'Seleccione el método de acceso a su cuenta:',
