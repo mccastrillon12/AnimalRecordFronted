@@ -386,6 +386,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
     _tree = _load();
     _branchParents = _loadBranchParents(_tree, _reader);
     _relatedFamilies = _loadRelatedFamilies(_tree);
+    _parentage = null;
     _partnerInitiators = const {};
     _connectedPhotoPaths = const {};
   });
@@ -1065,13 +1066,9 @@ class _AnimalTreeState extends State<_AnimalTree> {
     return null;
   }
 
-  Future<String?> _validateParentage(
-    String candidate,
-    GenealogyRelationship role, {
-    String? childId,
-    GenealogyRelative? other,
-    Iterable<GenealogyRelative> children = const [],
-  }) async {
+  Future<GenealogyParentage>? _parentage;
+
+  Future<GenealogyParentage> _buildParentage() async {
     final root = _animal.id;
     final graph = GenealogyParentage();
     final connected = await _relatedFamilies;
@@ -1082,16 +1079,29 @@ class _AnimalTreeState extends State<_AnimalTree> {
     for (final family in connected.entries) {
       graph.addFamily(family.key, family.value);
     }
+    return graph;
+  }
+
+  Future<String?> _validateParentage(
+    String candidate,
+    GenealogyRelationship role, {
+    String? childId,
+    GenealogyRelative? other,
+    Iterable<GenealogyRelative> children = const [],
+  }) async {
+    final root = _animal.id;
+    final graph = await (_parentage ??= _buildParentage());
     if (role.isParent) {
-      if (candidate == other?.relativeAnimalId)
+      if (candidate == other?.relativeAnimalId) {
         return GenealogyParentage.duplicate;
-      return graph.validate(childId ?? root, [candidate], addingParent: true);
+      }
+      return graph.validate(childId ?? root, [candidate], role: role);
     }
     if (role == GenealogyRelationship.child) {
       return graph.validate(candidate, [
         root,
         if (other != null) genealogyMemberId(other),
-      ]);
+      ], role: role);
     }
     if (role == GenealogyRelationship.partner) {
       for (final child in children) {
@@ -1366,6 +1376,7 @@ class _AnimalTreeState extends State<_AnimalTree> {
             return _validateParentage(
               candidate.id,
               relationship,
+              childId: anchor == null ? null : genealogyMemberId(anchor),
               other: familyAsChild?.root ?? coParent ?? familyPartner,
               children: branchChildren.nonNulls,
             );
@@ -1745,16 +1756,15 @@ class _AnimalTreeState extends State<_AnimalTree> {
           enforceParentRole: true,
           title: title ?? '${_parentLabel(role)} de ${child.name}',
           searchById: searchById,
-          validateCandidate: (parent) async {
-            final error = await _validateParentage(
-              parent.id,
-              role,
-              childId: childId,
-              other: coParent,
-            );
-            if (error != null || ownsChild) return error;
-            return _validateInverseParent(parent, role);
-          },
+          validateCandidate: (parent) => _validateParentage(
+            parent.id,
+            role,
+            childId: childId,
+            other: coParent,
+          ),
+          verifyBeforeSave: ownsChild
+              ? null
+              : (parent) => _validateInverseParent(parent, role),
           saveRegistered: (parent, key) async {
             if (ownsChild) {
               await widget.repository.link(childId, parent, role, key);
@@ -1830,9 +1840,8 @@ class _AnimalTreeState extends State<_AnimalTree> {
         }
         return switch ((isFather, sex)) {
           (true, 'MALE' || 'MACHO') || (false, 'FEMALE' || 'HEMBRA') => null,
-          (true, _) => 'Elige un macho registrado para vincularlo como padre.',
-          (false, _) =>
-            'Elige una hembra registrada para vincularla como madre.',
+          (true, _) => GenealogyParentage.fatherSex,
+          (false, _) => GenealogyParentage.motherSex,
         };
       });
     } catch (_) {

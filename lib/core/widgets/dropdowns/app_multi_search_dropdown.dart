@@ -385,11 +385,10 @@ class _AppMultiSearchDropdownState<T> extends State<AppMultiSearchDropdown<T>> {
   @override
   Widget build(BuildContext context) {
     final hasLabel = widget.label.isNotEmpty;
+    final optionalSuffix = RegExp(r'\([Oo]pcional\)$').firstMatch(widget.label);
     final displayLabel = widget.label
-        .replaceAll(' (Opcional)', '')
-        .replaceAll('(Opcional)', '')
+        .substring(0, optionalSuffix?.start)
         .trim();
-    final isOptional = widget.label.contains('(Opcional)');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,25 +402,30 @@ class _AppMultiSearchDropdownState<T> extends State<AppMultiSearchDropdown<T>> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  RichText(
-                    text: TextSpan(
-                      children: [
-                        TextSpan(
-                          text: displayLabel,
-                          style:
-                              widget.labelStyle ??
-                              AppTypography.body6.copyWith(
-                                color: AppColors.greyNegroV2,
-                              ),
-                        ),
-                        if (isOptional)
-                          TextSpan(
-                            text: ' (Opcional)',
-                            style: AppTypography.body6.copyWith(
-                              color: AppColors.greyBordes,
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: RichText(
+                        text: TextSpan(
+                          children: [
+                            TextSpan(
+                              text: displayLabel,
+                              style:
+                                  widget.labelStyle ??
+                                  AppTypography.body6.copyWith(
+                                    color: AppColors.greyNegroV2,
+                                  ),
                             ),
-                          ),
-                      ],
+                            if (optionalSuffix != null)
+                              TextSpan(
+                                text: ' ${optionalSuffix.group(0)}',
+                                style: AppTypography.body6.copyWith(
+                                  color: AppColors.greyBordes,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                   if (widget.labelIcon case final icon?) ...[

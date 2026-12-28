@@ -19,6 +19,7 @@ import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_genealogy_repository.dart';
+import 'package:animal_record/features/home/domain/services/genealogy_parentage.dart';
 import 'package:animal_record/features/home/domain/usecases/load_animal_photo_usecase.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
@@ -53,6 +54,8 @@ class GenealogyRelativeForm extends StatefulWidget {
   saveManual;
   final FutureOr<String?> Function(GenealogyCandidate candidate)?
   validateCandidate;
+  final Future<String?> Function(GenealogyCandidate candidate)?
+  verifyBeforeSave;
   final GenealogyRelative? relationshipAnchor;
   final GenealogyRelative? coParent;
   final Iterable<GenealogyRelative> children;
@@ -80,6 +83,7 @@ class GenealogyRelativeForm extends StatefulWidget {
     this.saveRegistered,
     this.saveManual,
     this.validateCandidate,
+    this.verifyBeforeSave,
     this.relationshipAnchor,
     this.coParent,
     this.children = const [],
@@ -127,6 +131,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
   GenealogyCandidate? _selectedCandidate;
   GenealogyCandidate? _selectedDetails;
   final _resolvedCandidates = <String, GenealogyCandidate>{};
+  final _blockedReasons = <String, String>{};
   final _blockedTooltips = <String, GlobalKey<SideTooltipState>>{};
   final _candidatePhotos = <String, Future<String?>>{};
 
@@ -194,6 +199,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       _selectedDetails = null;
       _loadingCandidateDetails = false;
       _resolvedCandidates.clear();
+      _blockedReasons.clear();
       _blockedTooltips.clear();
       _exactResult = false;
       _searching = valid;
@@ -245,8 +251,13 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       return;
     }
     try {
+      final animal = widget.animal;
+      final ownCode = animal.code.trim().toUpperCase();
+      final matchesSelf = exact ? ownCode == code : ownCode.startsWith(code);
       final List<GenealogyCandidate> found;
-      if (exact) {
+      if (exact && matchesSelf) {
+        found = const [];
+      } else if (exact) {
         final match = await widget.repository.findAnimal(
           widget.animal.id,
           code,
@@ -256,18 +267,43 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         found = await widget.repository.suggestAnimals(widget.animal.id, code);
       }
       if (!mounted || version != _searchVersion) return;
-      final candidates = found.where((item) => item.id != widget.animal.id);
-      final matches = {
-        for (final item in candidates)
+      final byId = {
+        for (final item in found)
           if (_matchesSpecies(item)) item.id: item,
-      }.values.toList();
+      };
+      if (matchesSelf) {
+        byId[animal.id] ??= GenealogyCandidate(
+          id: animal.id,
+          name: animal.name,
+          code: animal.code,
+          sex: animal.sex,
+          species: _primarySpecies,
+          sameOwner: true,
+          ownerName: animal.ownerName,
+          profilePictureUrl: animal.imageUrl,
+        );
+      }
+      final matches = byId.values.toList();
+      final reasons = <String, String>{};
+      if (widget.validateCandidate case final validate?) {
+        for (final candidate in matches) {
+          if (candidate.id == animal.id && !_addingManualRelativeParent) {
+            continue;
+          }
+          final reason = await validate(candidate);
+          if (!mounted || version != _searchVersion) return;
+          if (reason != null) reasons[candidate.id] = reason;
+        }
+      }
       setState(() {
+        _blockedReasons
+          ..clear()
+          ..addAll(reasons);
         _candidates = matches;
         _exactResult = exact;
         _searching = false;
-        if (matches.isEmpty && candidates.isNotEmpty) {
-          _error =
-              candidates.any((item) => _normalizeSpecies(item.species) == null)
+        if (matches.isEmpty && found.isNotEmpty) {
+          _error = found.any((item) => _normalizeSpecies(item.species) == null)
               ? 'No se pudo verificar la especie de los animales encontrados.'
               : 'No se encontraron animales de la misma especie.';
         }
@@ -534,7 +570,12 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
 
     String? pairError(GenealogySex? first, GenealogySex? second) {
       if (!datesOnly && first != null && second != null && first == second) {
-        return 'La pareja debe estar formada por un macho y una hembra.';
+        if (_isProgenitor) {
+          return first == GenealogySex.male
+              ? GenealogyParentage.motherSex
+              : GenealogyParentage.fatherSex;
+        }
+        return 'No puedes seleccionar este animal porque ya existe una pareja del mismo sexo vinculada.';
       }
       return null;
     }
@@ -578,8 +619,8 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
               (role == GenealogyRelationship.mother &&
                   sex != GenealogySex.female))) {
         return role == GenealogyRelationship.father
-            ? 'Elige un macho registrado para vincularlo como padre.'
-            : 'Elige una hembra registrada para vincularla como madre.';
+            ? GenealogyParentage.fatherSex
+            : GenealogyParentage.motherSex;
       }
       if (widget.coParent case final other?) {
         final error = pairError(_manualSex(other.sex), sex);
@@ -619,19 +660,10 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       return;
     }
     final candidate = _selectedCandidate;
-    final details = _selectedDetails;
-    if (_original == null && _relativeId == null) {
+    if (!widget.searchById && _original == null && _relativeId == null) {
       final error = _relationshipError(
-        widget.searchById
-            ? _manualSex(
-                details == null
-                    ? candidate?.sex
-                    : details.sex ?? candidate?.sex,
-              )
-            : _sex,
-        widget.searchById
-            ? _candidateBirthForValidation(details ?? candidate!)
-            : _manualBirth(parent: _isProgenitor),
+        _sex,
+        _manualBirth(parent: _isProgenitor),
       );
       if (error != null) {
         setState(() => _error = error);
@@ -648,17 +680,32 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     try {
       if (widget.searchById) {
         final selected = candidate!;
-        final message = await widget.validateCandidate?.call(selected);
+        final relationshipError = await widget.validateCandidate?.call(
+          selected,
+        );
+        final message =
+            relationshipError ?? await widget.verifyBeforeSave?.call(selected);
         if (!mounted ||
             _accountId != _account(context.read<AuthBloc?>()?.state)) {
           return;
         }
         if (message != null) {
+          final blocked =
+              relationshipError != null ||
+              message == GenealogyParentage.fatherSex ||
+              message == GenealogyParentage.motherSex;
           setState(() {
             _saving = false;
             _writeStarted = false;
-            _error = message;
+            if (blocked) {
+              _blockedReasons[selected.id] = message;
+              _selectedCandidate = null;
+              _selectedDetails = null;
+            } else {
+              _error = message;
+            }
           });
+          if (blocked) _showBlockedTooltip(selected.id);
           return;
         }
         if (widget.saveRegistered case final save?) {
@@ -812,6 +859,17 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     }
     final messageInset = widget.searchById ? AppSpacing.l : 0.0;
     final creatingManualRelative = !widget.searchById && widget.editing == null;
+    final rows = <(GenealogyCandidate, String?)>[];
+    final disabled = <(GenealogyCandidate, String)>[];
+    for (final candidate in _candidates) {
+      final reason = _candidateBlockReason(candidate);
+      if (reason == null) {
+        rows.add((candidate, null));
+      } else {
+        disabled.add((candidate, reason));
+      }
+    }
+    rows.addAll(disabled);
     final footer = <Widget>[
       if (_error case final message?)
         Padding(
@@ -860,18 +918,20 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         child: widget.searchById
             ? ListView.builder(
                 padding: EdgeInsets.zero,
-                itemCount: 1 + _candidates.length + footer.length,
+                itemCount: 1 + rows.length + footer.length,
                 itemBuilder: (_, index) {
                   if (index == 0) {
                     return Column(children: _searchFields());
                   }
                   final row = index - 1;
-                  if (row >= _candidates.length) {
-                    return footer[row - _candidates.length];
+                  if (row >= rows.length) {
+                    return footer[row - rows.length];
                   }
+                  final (candidate, reason) = rows[row];
                   return Padding(
+                    key: ValueKey(candidate.id),
                     padding: const EdgeInsets.only(bottom: AppSpacing.xxs),
-                    child: _candidateTile(_candidates[row]),
+                    child: _candidateTile(candidate, reason),
                   );
                 },
               )
@@ -931,22 +991,10 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
       const Center(child: Text('No se encontró un animal con ese ID.')),
   ];
 
-  String? _candidateSexError(GenealogyCandidate candidate) {
-    final role = widget.validationRelationship ?? widget.relationship;
-    final anchor = widget.relationshipAnchor;
-    final linkedSex = role.isParent
-        ? _manualSex(widget.coParent?.sex)
-        : role == GenealogyRelationship.partner
-        ? _manualSex(anchor == null ? widget.animal.sex : anchor.sex)
-        : null;
-    final sex = _manualSex(
-      _resolvedCandidates[candidate.id]?.sex ?? candidate.sex,
-    );
-    if (linkedSex == null || sex != linkedSex) return null;
-
-    return role.isParent
-        ? 'No puedes seleccionar este animal porque ya existe un progenitor del mismo sexo vinculado.'
-        : 'No puedes seleccionar este animal porque ya existe una pareja del mismo sexo vinculada.';
+  void _showBlockedTooltip(String id) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _blockedTooltips[id]?.currentState?.show();
+    });
   }
 
   DateTime? _candidateBirthForValidation(GenealogyCandidate candidate) {
@@ -969,17 +1017,28 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     return DateTime(month.year, month.month, today.day.clamp(1, lastDay));
   }
 
+  bool get _addingManualRelativeParent =>
+      widget.relationshipAnchor?.isManual == true &&
+      (widget.validationRelationship ?? widget.relationship).isParent;
+
   String? _candidateBlockReason(GenealogyCandidate candidate) {
+    if (candidate.id == widget.animal.id) {
+      if (_addingManualRelativeParent) {
+        return _blockedReasons[candidate.id] ?? GenealogyParentage.cycle;
+      }
+      return GenealogyParentage.selfMessage(
+        widget.validationRelationship ?? widget.relationship,
+      );
+    }
     final details = _resolvedCandidates[candidate.id] ?? candidate;
-    return _candidateSexError(candidate) ??
+    return _blockedReasons[candidate.id] ??
         _relationshipError(
-          null,
+          _manualSex(details.sex ?? candidate.sex),
           _candidateBirthForValidation(details),
-          datesOnly: true,
         );
   }
 
-  Widget _candidateTile(GenealogyCandidate candidate) {
+  Widget _candidateTile(GenealogyCandidate candidate, String? blockReason) {
     final session = context.read<AuthBloc?>()?.state;
     final owner = candidate.sameOwner && session is AuthSuccess
         ? session.user
@@ -1002,7 +1061,6 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
     final tutorStyle = AppTypography.body4.copyWith(
       color: AppColors.greyBordes,
     );
-    final blockReason = _candidateBlockReason(candidate);
     final tooltip = blockReason == null
         ? null
         : _blockedTooltips.putIfAbsent(
@@ -1131,13 +1189,7 @@ class _GenealogyRelativeFormState extends State<GenealogyRelativeForm> {
         _selectedDetails = blocked ? null : details;
         if (blocked) _selectedCandidate = null;
       });
-      if (blocked) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            _blockedTooltips[candidate.id]?.currentState?.show();
-          }
-        });
-      }
+      if (blocked) _showBlockedTooltip(candidate.id);
     } catch (_) {
       // The preview can still be selected if the detail request fails.
     } finally {

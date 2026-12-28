@@ -1196,10 +1196,10 @@ class _DewormingFormState extends State<_DewormingForm> {
       );
       return;
     }
-    if (reminder && (next == null || days.isEmpty)) {
+    if (reminder && next == null) {
       ErrorDisplay.showError(
         context,
-        'Selecciona la fecha y cuándo quieres recibir el recordatorio.',
+        'Selecciona la fecha de la próxima dosis.',
       );
       return;
     }
@@ -1315,6 +1315,7 @@ class _DewormingFormState extends State<_DewormingForm> {
             (widget.editing != null &&
                     (!_changed || !widget.editing!.canEdit)) ||
                 pickingLabel ||
+                (reminder && next == null) ||
                 brand.text.trim().isEmpty ||
                 dose.text.trim().isEmpty ||
                 !_validWeight(_weightText) ||
@@ -1587,6 +1588,7 @@ class _DewormingFormState extends State<_DewormingForm> {
                     const SizedBox(height: AppSpacing.l),
                     VaccinationReminderFields(
                       enabled: reminder,
+                      optionalDays: true,
                       date: next,
                       dateValueStyle: AppTypography.inputValue(
                         enabled: !saving,

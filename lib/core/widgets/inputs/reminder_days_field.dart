@@ -11,6 +11,7 @@ class ReminderDaysField extends StatelessWidget {
     this.label = 'Notificar recordatorio',
     this.labelTooltip,
     this.showInfoIcon = false,
+    this.optional = false,
     this.errorText,
   });
 
@@ -28,16 +29,19 @@ class ReminderDaysField extends StatelessWidget {
   final String label;
   final String? labelTooltip;
   final bool showInfoIcon;
+  final bool optional;
   final String? errorText;
 
   @override
   Widget build(BuildContext context) => AppMultiSearchDropdown<int>(
-    label: label,
+    label: optional ? '$label (opcional)' : label,
     labelTooltip: labelTooltip,
     labelIcon: showInfoIcon
         ? const Icon(Icons.info, size: 14, color: AppColors.greyMedio)
         : null,
-    labelStyle: AppTypography.body6.copyWith(color: labelColor),
+    labelStyle: optional
+        ? AppTypography.body6
+        : AppTypography.body6.copyWith(color: labelColor),
     hint: 'Seleccionar',
     items: options,
     selectedItems: selectedDays,

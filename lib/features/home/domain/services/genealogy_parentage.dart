@@ -3,9 +3,30 @@ import '../repositories/animal_genealogy_repository.dart';
 
 class GenealogyParentage {
   static const duplicate =
-      'El mismo animal no puede ser padre y madre de una cría.';
+      'Un mismo animal no puede registrarse como padre y madre de una cría.';
+  static const alreadyParent =
+      'Este animal ya se encuentra registrado como progenitor de la cría.';
   static const cycle =
-      'Este vínculo haría que un animal fuera su propio ancestro.';
+      'Un animal no puede ser su propio ancestro. Revisa las relaciones genealógicas registradas.';
+  static const descendant =
+      'Un animal no puede ser su propio descendiente. Revisa las relaciones genealógicas registradas.';
+  static const fatherSex =
+      'El animal seleccionado debe ser macho para registrarlo como padre.';
+  static const motherSex =
+      'El animal seleccionado debe ser hembra para registrarlo como madre.';
+
+  static String selfMessage(GenealogyRelationship role) => switch (role) {
+    GenealogyRelationship.father =>
+      'Un animal no puede registrarse como su propio padre.',
+    GenealogyRelationship.mother =>
+      'Un animal no puede registrarse como su propia madre.',
+    GenealogyRelationship.parent => cycle,
+    GenealogyRelationship.child => descendant,
+    GenealogyRelationship.partner => 'Un animal no puede ser su propia pareja.',
+    GenealogyRelationship.sibling =>
+      'Un animal no puede registrarse como su propio hermano.',
+  };
+
   final _parents = <String, Set<String>>{};
 
   void addFamily(String root, ConnectedGenealogy family) {
@@ -47,18 +68,23 @@ class GenealogyParentage {
   String? validate(
     String child,
     List<String> parents, {
-    bool addingParent = false,
+    GenealogyRelationship? role,
   }) {
-    if (parents.toSet().length != parents.length ||
-        addingParent &&
-            parents.any((id) => _parents[child]?.contains(id) == true)) {
-      return duplicate;
+    if (parents.toSet().length != parents.length) return duplicate;
+    if (role?.isParent == true &&
+        parents.any((id) => _parents[child]?.contains(id) == true)) {
+      return alreadyParent;
     }
     final pending = [...parents];
     final visited = <String>{};
     while (pending.isNotEmpty) {
       final id = pending.removeLast();
-      if (id == child) return cycle;
+      if (id == child) {
+        if (role != null && role.isParent && parents.contains(child)) {
+          return selfMessage(role);
+        }
+        return role == GenealogyRelationship.child ? descendant : cycle;
+      }
       if (visited.add(id)) pending.addAll(_parents[id] ?? const <String>{});
     }
     return null;

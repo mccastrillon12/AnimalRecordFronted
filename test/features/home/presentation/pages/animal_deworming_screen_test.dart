@@ -7,6 +7,7 @@ import 'package:animal_record/core/widgets/media/image_preview_dialog.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/widgets/buttons/custom_radio_button.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
+import 'package:animal_record/core/widgets/inputs/custom_date_field.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/core/widgets/inputs/dashed_file_picker.dart';
 import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
@@ -684,6 +685,30 @@ void main() {
           .selectedDays,
       isEmpty,
     );
+    TextSpan optionalLabel(String name) =>
+        tester
+                .widget<RichText>(
+                  find.text('$name (opcional)', findRichText: true),
+                )
+                .text
+            as TextSpan;
+    final manufacturer = optionalLabel('Fabricante');
+    final notification = optionalLabel('Notificar recordatorio');
+    expect(
+      notification.children!.first.style,
+      manufacturer.children!.first.style,
+    );
+    expect(
+      notification.children!.last.style,
+      manufacturer.children!.last.style,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ReminderDaysField),
+        matching: find.byIcon(Icons.info),
+      ),
+      findsNothing,
+    );
     expect(find.text('Guardar'), findsOneWidget);
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     addTearDown(tester.view.resetViewInsets);
@@ -769,8 +794,32 @@ void main() {
         );
       }
     }
+    final save = find.widgetWithText(ElevatedButton, 'Guardar');
+    await tester.ensureVisible(reminder);
+    expect(tester.widget<ElevatedButton>(save).onPressed, isNotNull);
+    await tester.tap(reminder);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ElevatedButton>(save).onPressed, isNull);
+    await tester.tap(reminder);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ElevatedButton>(save).onPressed, isNotNull);
+    await tester.tap(reminder);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ElevatedButton>(save).onPressed, isNull);
+    final nextDose = dewormingApplicationToday().add(const Duration(days: 7));
+    final dateField = find.byWidgetPredicate(
+      (widget) => widget is CustomDateField && widget.label == 'Fecha',
+    );
+    tester.widget<CustomDateField>(dateField.last).onChanged!(nextDose);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ElevatedButton>(save).onPressed, isNotNull);
     await tester.tap(find.text('Guardar'));
     await tester.pumpAndSettle();
+    expect(savedPayload?['reminderDays'], isEmpty);
+    expect(
+      savedPayload?['nextDoseDate'],
+      nextDose.toIso8601String().split('T').first,
+    );
     expect(savedPayload?['type'], 'EXTERNAL');
     expect(savedPayload?['productTypeId'], 'external-chewable');
     expect(savedPayload?['dose'], '0,75 Tabletas');

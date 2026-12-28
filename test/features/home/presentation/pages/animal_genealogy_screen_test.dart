@@ -2535,8 +2535,9 @@ void main() {
           expect(
             find.text(
               isFather
-                  ? 'Elige un macho registrado para vincularlo como padre.'
-                  : 'Elige una hembra registrada para vincularla como madre.',
+                  ? 'El animal seleccionado debe ser macho para registrarlo como padre.'
+                  : 'El animal seleccionado debe ser hembra para registrarlo como madre.',
+              findRichText: true,
             ),
             findsOneWidget,
           );
@@ -3061,14 +3062,94 @@ void main() {
     },
   );
 
-  for (final (role, sex, birth, error) in [
+  for (final (sex, message) in [
     (
-      GenealogyRelationship.partner,
       'MALE',
-      '2019-01-01',
+      'El animal seleccionado debe ser hembra para registrarlo como madre.',
+    ),
+    (
+      'FEMALE',
+      'El animal seleccionado debe ser macho para registrarlo como padre.',
+    ),
+  ]) {
+    for (final role in [
+      GenealogyRelationship.partner,
+      GenealogyRelationship.parent,
+    ]) {
+      testWidgets('$role shows the missing parent for registered $sex', (
+        tester,
+      ) async {
+        final repository = _Repository();
+        final candidate = GenealogyCandidate(
+          species: 'CAT',
+          id: 'candidate',
+          name: 'Rayo',
+          code: 'AR-F002',
+          sameOwner: true,
+          sex: sex,
+        );
+        when(
+          () => repository.suggestAnimals('root', 'AR-F002'),
+        ).thenAnswer((_) async => [candidate]);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GenealogyRelativeForm(
+              animal: AnimalModel(
+                id: 'root',
+                name: 'Max',
+                code: 'AR-F001',
+                family: 'Felino',
+                species: 'CAT',
+                sex: role == GenealogyRelationship.partner ? sex : '',
+              ),
+              repository: repository,
+              relationship: role,
+              coParent: role == GenealogyRelationship.parent
+                  ? GenealogyRelative(
+                      id: 'existing',
+                      name: 'Nina',
+                      relationship: GenealogyRelationship.parent,
+                      sex: sex,
+                    )
+                  : null,
+              title: 'Progenitor 2',
+              searchById: true,
+            ),
+          ),
+        );
+        await tester.enterText(find.byType(EditableText), 'F002');
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.info_outline));
+        await tester.pumpAndSettle();
+        expect(find.text(message, findRichText: true), findsOneWidget);
+        expect(find.byIcon(Icons.check_circle), findsNothing);
+        final add = find.widgetWithText(ElevatedButton, 'Agregar');
+        expect(tester.widget<ElevatedButton>(add).onPressed, isNull);
+      });
+    }
+  }
+
+  for (final (role, sex, birth, error) in [
+    (GenealogyRelationship.partner, 'FEMALE', '2021-01-01', null),
+    (
+      GenealogyRelationship.child,
+      'FEMALE',
+      '2021-01-01',
       'No puedes seleccionar este animal porque ya existe una pareja del mismo sexo vinculada.',
     ),
-    (GenealogyRelationship.partner, 'FEMALE', '2021-01-01', null),
+    (
+      GenealogyRelationship.father,
+      'FEMALE',
+      '2019-01-01',
+      'El animal seleccionado debe ser macho para registrarlo como padre.',
+    ),
+    (
+      GenealogyRelationship.mother,
+      'MALE',
+      '2019-01-01',
+      'El animal seleccionado debe ser hembra para registrarlo como madre.',
+    ),
     (
       GenealogyRelationship.parent,
       'FEMALE',
@@ -3132,6 +3213,15 @@ void main() {
             ),
             repository: repository,
             relationship: role,
+            enforceParentRole: role.isParent,
+            coParent: role == GenealogyRelationship.child
+                ? const GenealogyRelative(
+                    id: 'partner',
+                    name: 'Max',
+                    relationship: GenealogyRelationship.partner,
+                    sex: 'MALE',
+                  )
+                : null,
             title: 'Parentesco',
             searchById: true,
             saveRegistered: (_, _) async {
@@ -3143,6 +3233,10 @@ void main() {
       await tester.enterText(find.byType(EditableText), 'F002');
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
+      if (error != null) {
+        expect(find.byIcon(Icons.info_outline), findsOneWidget);
+        expect(find.text(error, findRichText: true), findsNothing);
+      }
       await tester.tap(find.text('Luna'));
       await tester.pumpAndSettle();
       final add = find.widgetWithText(ElevatedButton, 'Agregar');
@@ -3291,7 +3385,7 @@ void main() {
     await tester.pumpAndSettle();
 
     const message =
-        'No puedes seleccionar este animal porque ya existe un progenitor del mismo sexo vinculado.';
+        'El animal seleccionado debe ser macho para registrarlo como padre.';
     final messageText = find.text(message, findRichText: true);
     expect(messageText, findsOneWidget);
     final info = find.byIcon(Icons.info_outline);
@@ -3831,6 +3925,193 @@ void main() {
       );
     });
   }
+
+  for (final (role, message) in [
+    (
+      GenealogyRelationship.father,
+      'Un animal no puede registrarse como su propio padre.',
+    ),
+    (
+      GenealogyRelationship.mother,
+      'Un animal no puede registrarse como su propia madre.',
+    ),
+    (
+      GenealogyRelationship.parent,
+      'Un animal no puede ser su propio ancestro. Revisa las relaciones genealógicas registradas.',
+    ),
+    (
+      GenealogyRelationship.child,
+      'Un animal no puede ser su propio descendiente. Revisa las relaciones genealógicas registradas.',
+    ),
+    (
+      GenealogyRelationship.partner,
+      'Un animal no puede ser su propia pareja.',
+    ),
+    (
+      GenealogyRelationship.sibling,
+      'Un animal no puede registrarse como su propio hermano.',
+    ),
+  ]) {
+    testWidgets('shows the disabled root for $role by prefix and exact ID', (
+      tester,
+    ) async {
+      final repository = _Repository();
+      when(() => repository.suggestAnimals('root', 'AR-F00')).thenAnswer(
+        (_) async => [
+          if (role.isParent)
+            const GenealogyCandidate(
+              id: 'root',
+              name: 'Thor',
+              code: 'AR-F001',
+              species: 'CAT',
+              sameOwner: true,
+            ),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GenealogyRelativeForm(
+            animal: _animal,
+            repository: repository,
+            relationship: role,
+            title: 'Familia',
+            searchById: true,
+          ),
+        ),
+      );
+      final search = find.byType(EditableText);
+      await tester.enterText(search, 'F00');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(find.text('Thor'), findsOneWidget);
+      expect(tester.widget<ListTile>(find.byType(ListTile)).enabled, isFalse);
+      await tester.enterText(search, 'F001');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.text('Thor'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.info_outline));
+      await tester.pumpAndSettle();
+      expect(find.text(message, findRichText: true), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      final add = find.widgetWithText(ElevatedButton, 'Agregar');
+      expect(tester.widget<ElevatedButton>(add).onPressed, isNull);
+    });
+  }
+
+  for (final slot in ['Prog. 1', 'Prog. 2']) {
+    testWidgets('root cannot be $slot of its manual parent', (tester) async {
+      final repository = _Repository();
+      when(() => repository.tree('root')).thenAnswer(
+        (_) async => const [
+          GenealogyRelative(
+            id: 'manual-link',
+            memberId: 'manual-member',
+            treeAnimalId: 'root',
+            name: 'Madera',
+            relationship: GenealogyRelationship.father,
+            isManual: true,
+            sex: 'MALE',
+          ),
+        ],
+      );
+      await openTree(tester, repository);
+      await tester.tap(configuredTooltip('Agregar parentesco de Madera'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Progenitores'));
+      await tester.pumpAndSettle();
+      final slots = find.text(slot);
+      final upperSlot = List.generate(slots.evaluate().length, slots.at).reduce(
+        (a, b) => tester.getCenter(a).dy < tester.getCenter(b).dy ? a : b,
+      );
+      await tester.tap(upperSlot);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Buscar ID'));
+      await tester.pumpAndSettle();
+      final form = tester.widget<GenealogyRelativeForm>(
+        find.byType(GenealogyRelativeForm),
+      );
+      expect(form.relationshipAnchor?.id, 'manual-link');
+      await tester.enterText(find.byType(EditableText), 'F001');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Thor'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Un animal no puede ser su propio ancestro. Revisa las relaciones genealógicas registradas.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      final add = find.widgetWithText(ElevatedButton, 'Agregar');
+      expect(tester.widget<ElevatedButton>(add).onPressed, isNull);
+    });
+  }
+
+  testWidgets('lists selectable animals first even after details load', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final repository = _Repository();
+    GenealogyCandidate animal(int id, String? sex) => GenealogyCandidate(
+      species: 'CAT',
+      id: 'candidate-$id',
+      name: 'Animal $id',
+      code: 'AR-F00$id',
+      sameOwner: false,
+      sex: sex,
+    );
+    when(() => repository.suggestAnimals('root', 'AR-F')).thenAnswer(
+      (_) async => [
+        animal(2, 'MALE'),
+        animal(3, null),
+        animal(4, 'MALE'),
+        animal(5, 'FEMALE'),
+      ],
+    );
+    when(
+      () => repository.findAnimal('root', 'AR-F003'),
+    ).thenAnswer((_) async => animal(3, 'MALE'));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GenealogyRelativeForm(
+          animal: _animal,
+          repository: repository,
+          relationship: GenealogyRelationship.parent,
+          title: 'Progenitor 2',
+          searchById: true,
+          coParent: const GenealogyRelative(
+            id: 'father',
+            name: 'Max',
+            relationship: GenealogyRelationship.father,
+            sex: 'MALE',
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(EditableText), 'F');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    double top(int id) => tester.getTopLeft(find.text('Animal $id')).dy;
+    expect(top(3), lessThan(top(5)));
+    expect(top(5), lessThan(top(2)));
+    expect(top(2), lessThan(top(4)));
+    expect(find.byIcon(Icons.info_outline), findsNWidgets(3));
+
+    await tester.tap(find.text('Animal 3'));
+    await tester.pumpAndSettle();
+    expect(top(5), lessThan(top(2)));
+    expect(top(2), lessThan(top(3)));
+    expect(top(3), lessThan(top(4)));
+    expect(top(4), lessThan(tester.getTopLeft(find.text('Thor')).dy));
+    expect(find.byIcon(Icons.info_outline), findsNWidgets(4));
+    expect(find.byIcon(Icons.check_circle), findsNothing);
+  });
 
   testWidgets('shows every ID match in one lazy scrolling list', (
     tester,

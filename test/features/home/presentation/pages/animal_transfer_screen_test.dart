@@ -317,6 +317,44 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('identification mismatch appears only after leaving the field', (
+    tester,
+  ) async {
+    final cubit = await openFlow(tester);
+    await cubit.search('Barb');
+    cubit.selectRecipient(cubit.state.results.single);
+    cubit.confirmRecipient();
+    await cubit.loadReasons();
+    cubit.selectTransferReason('SALE');
+    await tester.pumpAndSettle();
+
+    final input = find.descendant(
+      of: find.byType(IdSelector),
+      matching: find.byType(TextFormField),
+    );
+    final error = find.text('La identificación no coincide.');
+    final confirm = find.byKey(const Key('transfer-confirm'));
+    await tester.ensureVisible(input);
+    await tester.enterText(input, '1');
+    await tester.pumpAndSettle();
+    expect(error, findsNothing);
+    expect(tester.widget<CustomButton>(confirm).onPressed, isNull);
+
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(error, findsOneWidget);
+    expect(tester.widget<CustomButton>(confirm).onPressed, isNull);
+
+    await tester.showKeyboard(input);
+    await tester.pumpAndSettle();
+    expect(error, findsNothing);
+    await tester.enterText(input, '1234567');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(error, findsNothing);
+    expect(tester.widget<CustomButton>(confirm).onPressed, isNotNull);
+  });
+
   testWidgets(
     'Other shows a required description field using the shared input',
     (tester) async {
