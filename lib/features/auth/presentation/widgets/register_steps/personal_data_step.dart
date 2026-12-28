@@ -54,6 +54,9 @@ class _PersonalDataStepState extends State<PersonalDataStep> {
                 orElse: () => locState.countries.first,
               ).id;
             }
+            final countries = locState is LocationsLoaded
+                ? locState.countries
+                : const <CountryEntity>[];
 
             return Column(
               children: [
@@ -129,39 +132,27 @@ class _PersonalDataStepState extends State<PersonalDataStep> {
                   ],
                 )),
                 const SizedBox(height: AppSpacing.m),
-                if (locState is LocationsLoaded)
-                  registrationField((editing) => PhoneInputField(
-                    label: 'Número de celular',
-                    initialValue: registerState.phone.value,
-                    onChanged: cubit.phoneChanged,
-                    countries: locState.countries,
-                    selectedCountryId: registerState.phoneCountryId.isNotEmpty
-                        ? registerState.phoneCountryId
-                        : (locState.countries.isNotEmpty ? locState.countries.first.id : null),
-                    onCountryChanged: (val) {
-                      if (val != null) cubit.phoneCountryIdChanged(val);
-                    },
-                    errorText: registerState.phoneError
-                        ? 'Celular ya registrado.'
-                        : (!editing && registerState.isPhoneAttempted && registerState.phone.isNotValid
-                            ? 'Introduzca su número de celular en el formato XXX-XXX-XX-XX.'
-                            : null),
-                    hideErrorText: registerState.phoneError,
-                    focusNode: widget.phoneFocusNode,
-                    maxLength: 15,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  ))
-                else
-                  CustomTextField(
-                    label: 'Número de celular',
-                    hint: '3001234567',
-                    initialValue: registerState.phone.value,
-                    onChanged: cubit.phoneChanged,
-                    focusNode: widget.phoneFocusNode,
-                    keyboardType: TextInputType.phone,
-                    maxLength: 15,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  ),
+                registrationField((editing) => PhoneInputField(
+                  label: 'Número de celular',
+                  initialValue: registerState.phone.value,
+                  onChanged: cubit.phoneChanged,
+                  countries: countries,
+                  selectedCountryId: registerState.phoneCountryId.isNotEmpty
+                      ? registerState.phoneCountryId
+                      : (countries.isNotEmpty ? countries.first.id : null),
+                  onCountryChanged: (val) {
+                    if (val != null) cubit.phoneCountryIdChanged(val);
+                  },
+                  errorText: registerState.phoneError
+                      ? 'Celular ya registrado.'
+                      : (!editing && registerState.isPhoneAttempted && registerState.phone.isNotValid
+                          ? 'Introduzca su número de celular en el formato XXX-XXX-XX-XX.'
+                          : null),
+                  hideErrorText: registerState.phoneError,
+                  focusNode: widget.phoneFocusNode,
+                  maxLength: 15,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                )),
               ],
             );
           },

@@ -9,11 +9,9 @@ import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_event.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/auth/presentation/widgets/auth_form_container.dart';
-import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
+import '../widgets/email_or_phone_field.dart';
 import 'package:animal_record/core/widgets/layout/fixed_bottom_action_layout.dart';
-import 'package:animal_record/core/utils/mixed_email_phone_input_formatter.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
-import 'package:animal_record/core/utils/validation_utils.dart';
 
 class ForgotPinScreen extends StatefulWidget {
   final String identifier;
@@ -125,16 +123,8 @@ class _ForgotPinScreenState extends State<ForgotPinScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const SizedBox(height: AppSpacing.xxxl),
-                      CustomTextField(
-                        label: 'Correo electrónico o celular',
-                        hint: 'Correo / Celular',
+                      EmailOrPhoneField(
                         controller: _identifierController,
-                        labelStyle: AppTypography.body6,
-                        borderColor: AppColors.greyMedio,
-                        keyboardType: TextInputType.emailAddress,
-                        maxLength: 50,
-                        inputFormatters: [MixedEmailPhoneInputFormatter()],
-                        validator: ValidationUtils.validateEmailOrPhone,
                       ),
                     ],
                   ),

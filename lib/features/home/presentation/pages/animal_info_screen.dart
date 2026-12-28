@@ -21,6 +21,7 @@ import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/features/auth/presentation/widgets/id_selector.dart';
+import 'package:animal_record/features/auth/presentation/widgets/register_steps/registration_field.dart';
 import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
 import 'package:animal_record/core/errors/failure.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_photo_edit.dart';
@@ -651,8 +652,9 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
     }
 
     String? selectedReason;
-    var enteredIdNumber = '';
-    String? ccError;
+    String? enteredIdNumber;
+    bool matchesOwner() =>
+        ownerIdNumber.isNotEmpty && enteredIdNumber?.trim() == ownerIdNumber;
     String? reasonError;
     var saving = false;
     String? saveError;
@@ -706,18 +708,17 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
                   isInline: true,
                 ),
                 const SizedBox(height: 16),
-                IdSelector(
-                  customLabel: 'Identificación del propietario',
-                  initialIdType: ownerIdType,
-                  idTypeEnabled: false,
-                  hintText: 'Número de documento',
-                  errorText: ccError,
-                  onChanged: (value) {
-                    enteredIdNumber = value;
-                    if (ccError != null) {
-                      setDialogState(() => ccError = null);
-                    }
-                  },
+                registrationField(
+                  (editing) => IdSelector(
+                    customLabel: 'Identificación del propietario',
+                    initialIdType: ownerIdType,
+                    idTypeEnabled: false,
+                    hintText: 'Número de documento',
+                    errorText: !editing && enteredIdNumber != null && !matchesOwner()
+                        ? 'El número no coincide con el propietario.'
+                        : null,
+                    onChanged: (value) => enteredIdNumber = value,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 if (saveError != null)
@@ -733,15 +734,14 @@ class _AnimalInfoScreenState extends State<AnimalInfoScreen>
             isDismissEnabled: !saving,
             validateBeforeConfirm: () {
               if (saving) return false;
+              FocusScope.of(dialogContext).unfocus();
               setDialogState(() {
                 reasonError = selectedReason == null
                     ? 'Seleccione un motivo.'
                     : null;
-                ccError = enteredIdNumber.trim() != ownerIdNumber
-                    ? 'El número no coincide con el propietario.'
-                    : null;
+                enteredIdNumber ??= '';
               });
-              return reasonError == null && ccError == null;
+              return reasonError == null && matchesOwner();
             },
             onConfirm: () async {
               setDialogState(() {

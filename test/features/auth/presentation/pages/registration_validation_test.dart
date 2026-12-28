@@ -1,6 +1,10 @@
 import 'package:animal_record/core/constants/app_strings.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/features/auth/domain/entities/user_entity.dart';
+import 'package:animal_record/features/auth/presentation/cubit/register_cubit.dart';
+import 'package:animal_record/features/auth/presentation/pages/edit_profile_screen.dart';
+import 'package:animal_record/features/auth/presentation/widgets/email_or_phone_field.dart';
+import 'package:animal_record/features/auth/presentation/widgets/register_steps/personal_data_step.dart';
 import 'package:animal_record/features/auth/presentation/pages/my_account_screen.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
@@ -19,6 +23,113 @@ class _Auth extends Mock implements AuthBloc {}
 class _Locations extends Mock implements LocationsCubit {}
 
 void main() {
+  Future<void> checkPhoneError(WidgetTester tester, Finder field) async {
+    final error = find.text(AppStrings.phoneError);
+    await tester.enterText(field, '312');
+    await tester.pump(const Duration(seconds: 3));
+    expect(error, findsNothing);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(error, findsOneWidget);
+      await tester.showKeyboard(field);
+      await tester.pumpAndSettle();
+      expect(error, findsNothing);
+    }
+    await tester.enterText(field, '3123456789');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    expect(error, findsNothing);
+  }
+
+  testWidgets('login and recovery hide errors throughout editing', (
+    tester,
+  ) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: EmailOrPhoneField(controller: controller)),
+      ),
+    );
+    await checkPhoneError(tester, find.byType(TextField));
+  });
+
+  testWidgets('registration validates phone while countries load', (
+    tester,
+  ) async {
+    final locations = _Locations();
+    when(() => locations.stream).thenAnswer((_) => const Stream.empty());
+    when(() => locations.fetchCountries()).thenAnswer((_) async {});
+    when(() => locations.state).thenReturn(const LocationsInitial());
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<LocationsCubit>.value(value: locations),
+          BlocProvider(create: (_) => RegisterCubit(role: 'VETERINARIO')),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: PersonalDataStep()),
+          ),
+        ),
+      ),
+    );
+    await checkPhoneError(
+      tester,
+      find.descendant(
+        of: find.byType(PhoneInputField),
+        matching: find.byType(TextField),
+      ),
+    );
+  });
+
+  testWidgets('edit profile phone errors follow focus', (tester) async {
+    final auth = _Auth();
+    final locations = _Locations();
+    when(() => auth.state).thenReturn(
+      AuthSuccess(
+        UserEntity.empty().copyWith(
+          name: 'Ana Perez',
+          authMethod: 'EMAIL',
+          email: 'ana@example.com',
+        ),
+      ),
+    );
+    when(() => auth.stream).thenAnswer((_) => const Stream.empty());
+    when(() => locations.stream).thenAnswer((_) => const Stream.empty());
+    when(() => locations.fetchCountries()).thenAnswer((_) async {});
+    when(() => locations.fetchDepartments('co')).thenAnswer((_) async {});
+    when(() => locations.state).thenReturn(
+      const LocationsLoaded(
+        countries: [
+          CountryEntity(
+            id: 'co',
+            name: 'Colombia',
+            isoCode: 'CO',
+            dialCode: '+57',
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(
+      MultiBlocProvider(
+        providers: [
+          BlocProvider<AuthBloc>.value(value: auth),
+          BlocProvider<LocationsCubit>.value(value: locations),
+        ],
+        child: const MaterialApp(home: EditProfileScreen()),
+      ),
+    );
+    await checkPhoneError(
+      tester,
+      find.descendant(
+        of: find.byType(PhoneInputField),
+        matching: find.byType(TextField),
+      ),
+    );
+  });
+
   testWidgets('account phone errors follow focus and block invalid saves', (
     tester,
   ) async {

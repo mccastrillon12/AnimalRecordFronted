@@ -1,16 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
-import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
+import '../widgets/email_or_phone_field.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import 'package:animal_record/core/utils/error_display.dart';
 import '../widgets/auth_form_container.dart';
 import '../../../../core/widgets/layout/fixed_bottom_action_layout.dart';
 import 'check_messages_screen.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
-import 'package:animal_record/core/utils/mixed_email_phone_input_formatter.dart';
-import 'package:animal_record/core/utils/validation_utils.dart';
 import 'package:animal_record/core/widgets/utils/keyboard_spacer.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/auth_bloc.dart';
@@ -126,28 +123,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: AppSpacing.xxxl),
-                    CustomTextField(
-                      label: 'Correo electrónico o celular',
-                      hint: 'Correo / Celular',
+                    EmailOrPhoneField(
                       controller: _emailController,
-                      labelStyle: AppTypography.body6,
-                      borderColor: AppColors.greyMedio,
-                      keyboardType: TextInputType.emailAddress,
-                      maxLength: 50,
-                      validator: ValidationUtils.validateEmailOrPhone,
-                      inputFormatters: [MixedEmailPhoneInputFormatter()],
-                      validationDelay: const Duration(seconds: 2),
-                      prefixIcon: _showPrefix
-                          ? Padding(
-                              padding: const EdgeInsets.only(left: 12, right: 4),
-                              child: Text(
-                                '(+57)',
-                                style: AppTypography.body4.copyWith(
-                                  color: AppColors.greyBordes,
-                                ),
-                              ),
-                            )
-                          : null,
+                      showPrefix: _showPrefix,
                     ),
                     const KeyboardSpacer(),
                   ],
