@@ -7,6 +7,9 @@ import XCTest
 class RunnerTests: XCTestCase {
 
   func testRunnerHandlesImagesAndPDFsDirectly() throws {
+    let urlTypes = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]])
+    let schemes = urlTypes.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+    XCTAssertTrue(schemes.contains("animalrecord-share"))
     let documents = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]])
     let types = documents.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }
     XCTAssertTrue(types.contains(UTType.image.identifier))

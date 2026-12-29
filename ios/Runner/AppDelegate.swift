@@ -478,7 +478,8 @@ final class AnimalRecordViewController: FlutterViewController {
             as? [[String: String]] {
           files = queuedFiles
       }
-      files.append(contentsOf: newFiles)
+      // A newly opened document takes priority over a pending photo.
+      files.insert(contentsOf: newFiles, at: 0)
 
       guard let data = try? JSONSerialization.data(withJSONObject: files)
       else { return false }
