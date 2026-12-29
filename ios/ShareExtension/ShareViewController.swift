@@ -1,38 +1,13 @@
 import UIKit
 import UniformTypeIdentifiers
 
-private protocol ContainingAppOpening {
-    func open(_ url: URL, from responder: UIResponder) -> Bool
-}
-
-/// Compatibility adapter for internal distributions where iOS rejects
-/// `NSExtensionContext.open`. Keep this workaround isolated so it can be
-/// replaced without touching the share/import workflow.
-private struct ResponderChainContainingAppOpener: ContainingAppOpening {
-    func open(_ url: URL, from responder: UIResponder) -> Bool {
-        var currentResponder: UIResponder? = responder
-        let legacyOpenSelector = NSSelectorFromString("openURL:")
-
-        while let current = currentResponder {
-            if current.responds(to: legacyOpenSelector) {
-                current.perform(legacyOpenSelector, with: url)
-                return true
-            }
-            currentResponder = current.next
-        }
-        return false
-    }
-}
-
 final class ShareViewController: UIViewController {
     private let appGroup = "group.com.animalRecord.animalRecord.shared"
     private let queueFile = "shared_files.json"
     private let processingQueue = DispatchQueue(label: "com.animalrecord.share.processing")
     private var didStartProcessing = false
     private let statusLabel = UILabel()
-    private let openAppButton = UIButton(type: .system)
-    private let containingAppOpener: ContainingAppOpening =
-        ResponderChainContainingAppOpener()
+    private let doneButton = UIButton(type: .system)
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -43,16 +18,16 @@ final class ShareViewController: UIViewController {
         statusLabel.numberOfLines = 0
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
 
-        openAppButton.setTitle("Abrir Animal Record", for: .normal)
-        openAppButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
-        openAppButton.isHidden = true
-        openAppButton.addTarget(
+        doneButton.setTitle("Listo", for: .normal)
+        doneButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+        doneButton.isHidden = true
+        doneButton.addTarget(
             self,
-            action: #selector(openContainingAppFromButton),
+            action: #selector(closeExtension),
             for: .touchUpInside
         )
 
-        let stack = UIStackView(arrangedSubviews: [statusLabel, openAppButton])
+        let stack = UIStackView(arrangedSubviews: [statusLabel, doneButton])
         stack.axis = .vertical
         stack.alignment = .fill
         stack.spacing = 20
@@ -63,7 +38,7 @@ final class ShareViewController: UIViewController {
             stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
             stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            openAppButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            doneButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
         ])
     }
 
@@ -82,27 +57,20 @@ final class ShareViewController: UIViewController {
         }
 
         let providers = extensionItems.flatMap { $0.attachments ?? [] }
-        let group = DispatchGroup()
-        var importedFiles: [[String: String]] = []
-
-        for provider in providers {
-            guard let typeIdentifier = supportedTypeIdentifier(for: provider) else { continue }
-            group.enter()
-            loadAttachment(from: provider, typeIdentifier: typeIdentifier) {
-                [weak self] imported in
-                defer { group.leave() }
-                guard let self, let imported else { return }
-                self.processingQueue.sync {
-                    importedFiles.append(imported)
-                }
-            }
+        let attachments = providers.compactMap { provider in
+            supportedTypeIdentifier(for: provider).map { (provider, $0) }
         }
-
-        group.notify(queue: processingQueue) { [weak self] in
+        guard attachments.count == 1, let (provider, identifier) = attachments.first else {
+            finish(importSucceeded: false)
+            return
+        }
+        loadAttachment(from: provider, typeIdentifier: identifier) { [weak self] file in
             guard let self else { return }
-            self.persist(importedFiles)
-            DispatchQueue.main.async {
-                self.finish(importSucceeded: !importedFiles.isEmpty)
+            self.processingQueue.async {
+                let saved = file.map { self.persist([$0]) } ?? false
+                DispatchQueue.main.async {
+                    self.finish(importSucceeded: saved)
+                }
             }
         }
     }
@@ -313,12 +281,12 @@ final class ShareViewController: UIViewController {
             .replacingOccurrences(of: ":", with: "_")
     }
 
-    private func persist(_ newFiles: [[String: String]]) {
+    private func persist(_ newFiles: [[String: String]]) -> Bool {
         guard !newFiles.isEmpty,
               let container = FileManager.default.containerURL(
                   forSecurityApplicationGroupIdentifier: appGroup
               )
-        else { return }
+        else { return false }
 
         let queueURL = container.appendingPathComponent(queueFile)
         var files: [[String: String]] = []
@@ -329,58 +297,35 @@ final class ShareViewController: UIViewController {
         }
         files.append(contentsOf: newFiles)
 
-        if let data = try? JSONSerialization.data(withJSONObject: files) {
-            try? data.write(to: queueURL, options: .atomic)
+        do {
+            let data = try JSONSerialization.data(withJSONObject: files)
+            try data.write(to: queueURL, options: .atomic)
+            return true
+        } catch {
+            return false
         }
     }
 
     private func finish(importSucceeded: Bool) {
-        guard importSucceeded,
-              let appURL = URL(string: "animalrecord-share://shared")
-        else {
-            statusLabel.text = "No fue posible preparar el archivo."
-            complete(after: 1.2)
+        guard importSucceeded, let url = URL(string: "animalrecord-share://shared") else {
+            statusLabel.text = "No se pudo guardar el archivo. Comparte una sola imagen o PDF e inténtalo de nuevo."
+            doneButton.isHidden = false
             return
         }
 
-        statusLabel.text = "Abriendo Animal Record..."
-        tryOpeningContainingApp(appURL, showFallback: true)
-    }
-
-    @objc private func openContainingAppFromButton() {
-        guard let appURL = URL(string: "animalrecord-share://shared") else { return }
-        openAppButton.isEnabled = false
-        statusLabel.text = "Abriendo Animal Record..."
-        tryOpeningContainingApp(appURL, showFallback: true)
-    }
-
-    private func tryOpeningContainingApp(_ appURL: URL, showFallback: Bool) {
-        extensionContext?.open(appURL) { [weak self] opened in
-            guard let self else { return }
-            DispatchQueue.main.async {
-                if opened {
-                    self.complete(after: 0.25)
-                    return
-                }
-
-                _ = self.containingAppOpener.open(appURL, from: self)
-                guard showFallback else { return }
-
-                // Do not close the extension after an unconfirmed open. If the
-                // responder-chain request succeeds, iOS moves to the app. If it
-                // is blocked, the user keeps a visible, retryable action.
-                self.statusLabel.text = "Archivo preparado. Continúa en Animal Record."
-                self.openAppButton.setTitle("Abrir Animal Record", for: .normal)
-                self.openAppButton.isEnabled = true
-                self.openAppButton.isHidden = false
-            }
+        // A share extension cannot rely on iOS launching its containing app.
+        statusLabel.text = "Archivo preparado. Abre Animal Record para completar la subida."
+        doneButton.isHidden = false
+        extensionContext?.open(url) { [weak self] opened in
+            guard opened else { return }
+            DispatchQueue.main.async { self?.closeExtension() }
         }
     }
 
-    private func complete(after delay: TimeInterval) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            self?.extensionContext?.completeRequest(returningItems: nil)
-        }
+    @objc private func closeExtension() {
+        guard doneButton.isEnabled else { return }
+        doneButton.isEnabled = false
+        extensionContext?.completeRequest(returningItems: nil)
     }
 
     private func defaultName(for typeIdentifier: String) -> String {

@@ -1,4 +1,5 @@
 import Flutter
+import ImageIO
 import UIKit
 import MSAL
 import Photos
@@ -378,13 +379,26 @@ final class AnimalRecordViewController: FlutterViewController {
   }
 
   private func receiveDocument(at sourceURL: URL) -> Bool {
-      guard let type = UTType(filenameExtension: sourceURL.pathExtension),
-            type.conforms(to: .image) || type.conforms(to: .pdf)
-      else { return false }
-
       let didAccess = sourceURL.startAccessingSecurityScopedResource()
       defer {
           if didAccess { sourceURL.stopAccessingSecurityScopedResource() }
+      }
+
+      var originalName = sourceURL.lastPathComponent
+      let type: UTType
+      if let knownType = UTType(filenameExtension: sourceURL.pathExtension),
+         knownType.conforms(to: .image) || knownType.conforms(to: .pdf) {
+          type = knownType
+      } else {
+          // Some providers use temporary names without a usable extension.
+          guard let image = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+                let identifier = CGImageSourceGetType(image),
+                let detected = UTType(identifier as String),
+                detected.conforms(to: .image),
+                let suffix = detected.preferredFilenameExtension
+          else { return false }
+          type = detected
+          originalName = sourceURL.deletingPathExtension().lastPathComponent + "." + suffix
       }
 
       do {
@@ -397,9 +411,6 @@ final class AnimalRecordViewController: FlutterViewController {
               withIntermediateDirectories: true
           )
 
-          let originalName = sourceURL.lastPathComponent.isEmpty
-              ? (type.conforms(to: .pdf) ? "document.pdf" : "image")
-              : sourceURL.lastPathComponent
           let destination = cacheDirectory.appendingPathComponent(
               "\(UUID().uuidString)-\(originalName)"
           )
