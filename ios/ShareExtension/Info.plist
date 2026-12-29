@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Guardar en Animal Record</string>
+	<string>Animal Record</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -23,14 +23,8 @@
 		<key>NSExtensionAttributes</key>
 		<dict>
 			<key>NSExtensionActivationRule</key>
-			<string>
-			SUBQUERY(extensionItems, $item,
-				SUBQUERY($item.attachments, $attachment,
-					ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image"
-					OR ANY $attachment.registeredTypeIdentifiers UTI-CONFORMS-TO "com.adobe.pdf"
-				).@count == 1
-			).@count == 1
-			</string>
+			<!-- Runner opens images and PDFs directly via CFBundleDocumentTypes. -->
+			<string>FALSEPREDICATE</string>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.share-services</string>

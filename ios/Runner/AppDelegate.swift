@@ -378,28 +378,28 @@ final class AnimalRecordViewController: FlutterViewController {
       return files
   }
 
+  static func sharedDocumentMetadata(at sourceURL: URL) -> (name: String, type: UTType)? {
+      if let knownType = UTType(filenameExtension: sourceURL.pathExtension),
+         knownType.conforms(to: .image) || knownType.conforms(to: .pdf) {
+          return (sourceURL.lastPathComponent, knownType)
+      }
+      // Some providers use temporary names without a usable extension.
+      guard let image = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+            let identifier = CGImageSourceGetType(image),
+            let detected = UTType(identifier as String),
+            detected.conforms(to: .image),
+            let suffix = detected.preferredFilenameExtension
+      else { return nil }
+      return (sourceURL.deletingPathExtension().lastPathComponent + "." + suffix, detected)
+  }
+
   private func receiveDocument(at sourceURL: URL) -> Bool {
       let didAccess = sourceURL.startAccessingSecurityScopedResource()
       defer {
           if didAccess { sourceURL.stopAccessingSecurityScopedResource() }
       }
-
-      var originalName = sourceURL.lastPathComponent
-      let type: UTType
-      if let knownType = UTType(filenameExtension: sourceURL.pathExtension),
-         knownType.conforms(to: .image) || knownType.conforms(to: .pdf) {
-          type = knownType
-      } else {
-          // Some providers use temporary names without a usable extension.
-          guard let image = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
-                let identifier = CGImageSourceGetType(image),
-                let detected = UTType(identifier as String),
-                detected.conforms(to: .image),
-                let suffix = detected.preferredFilenameExtension
-          else { return false }
-          type = detected
-          originalName = sourceURL.deletingPathExtension().lastPathComponent + "." + suffix
-      }
+      guard let (originalName, type) = Self.sharedDocumentMetadata(at: sourceURL)
+      else { return false }
 
       do {
           let cacheDirectory = FileManager.default.urls(
