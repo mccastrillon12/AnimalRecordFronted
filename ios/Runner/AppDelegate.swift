@@ -1,5 +1,6 @@
 import Flutter
 import ImageIO
+import OSLog
 import UIKit
 import MSAL
 import Photos
@@ -23,6 +24,7 @@ final class AnimalRecordViewController: FlutterViewController {
       ?? scene?.windows.first?.rootViewController
   }
   private let sharedFilesChannelName = "com.animalrecord/shared_files"
+  private let shareLog = Logger(subsystem: "com.animalRecord.animalRecord", category: "SharedFiles")
   private let fileDownloadChannelName = "com.animalrecord/file_download"
   private let sharedAppGroup = "group.com.animalRecord.animalRecord.shared"
   private let sharedQueueFile = "shared_files.json"
@@ -91,7 +93,9 @@ final class AnimalRecordViewController: FlutterViewController {
       // initial files. From this point live deliveries are safe; before it,
       // keep files persisted so a cold launch cannot lose the intent.
       self?.flutterIsReadyForSharedFiles = true
-      result(self?.consumeAllSharedFiles() ?? [])
+      let files = self?.consumeAllSharedFiles() ?? []
+      if !files.isEmpty { self?.shareLog.info("Initial files delivered to Flutter") }
+      result(files)
     }
 
     fileDownloadChannel = FlutterMethodChannel(
@@ -369,6 +373,7 @@ final class AnimalRecordViewController: FlutterViewController {
       else { return }
       let files = consumeAllSharedFiles()
       guard !files.isEmpty else { return }
+      shareLog.info("Live files delivered to Flutter")
       sharedFilesChannel.invokeMethod("sharedFilesReceived", arguments: files)
   }
 
@@ -394,12 +399,16 @@ final class AnimalRecordViewController: FlutterViewController {
   }
 
   private func receiveDocument(at sourceURL: URL) -> Bool {
+      shareLog.info("Runner received a file URL")
       let didAccess = sourceURL.startAccessingSecurityScopedResource()
       defer {
           if didAccess { sourceURL.stopAccessingSecurityScopedResource() }
       }
       guard let (originalName, type) = Self.sharedDocumentMetadata(at: sourceURL)
-      else { return false }
+      else {
+          shareLog.error("Could not identify incoming document")
+          return false
+      }
 
       do {
           let cacheDirectory = FileManager.default.urls(
@@ -430,6 +439,7 @@ final class AnimalRecordViewController: FlutterViewController {
           deliverSharedFiles()
           return true
       } catch {
+          shareLog.error("Failed to copy document, code: \((error as NSError).code)")
           return false
       }
   }

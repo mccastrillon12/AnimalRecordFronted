@@ -17,7 +17,18 @@ class RunnerTests: XCTestCase {
     let info = try XCTUnwrap(bundle.infoDictionary?["NSExtension"] as? [String: Any])
     let attributes = try XCTUnwrap(info["NSExtensionAttributes"] as? [String: Any])
     let rule = try XCTUnwrap(attributes["NSExtensionActivationRule"] as? String)
-    XCTAssertEqual(rule, "FALSEPREDICATE")
+    let predicate = NSPredicate(format: rule)
+    func accepts(_ types: [[String]]) -> Bool {
+      let attachments = types.map { ["registeredTypeIdentifiers": $0] }
+      return predicate.evaluate(with: ["extensionItems": [["attachments": attachments]]])
+    }
+    XCTAssertTrue(accepts([["public.jpeg"], ["public.plain-text"]]))
+    XCTAssertTrue(accepts([["public.heic", "public.image"]]))
+    XCTAssertTrue(accepts([["public.jpeg", "public.file-url"]]))
+    XCTAssertFalse(accepts([["public.file-url"]]))
+    XCTAssertFalse(accepts([["com.adobe.pdf"]]))
+    XCTAssertFalse(accepts([["com.adobe.pdf", "public.image"]]))
+    XCTAssertFalse(accepts([["public.jpeg"], ["public.png"]]))
   }
 
   func testDirectImportPreservesPDFAndRecognizesExtensionlessImage() throws {

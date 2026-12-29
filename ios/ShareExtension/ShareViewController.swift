@@ -1,7 +1,10 @@
+import ImageIO
+import OSLog
 import UIKit
 import UniformTypeIdentifiers
 
 final class ShareViewController: UIViewController {
+    private let log = Logger(subsystem: "com.animalRecord.animalRecord", category: "SharedFiles")
     private let appGroup = "group.com.animalRecord.animalRecord.shared"
     private let queueFile = "shared_files.json"
     private let processingQueue = DispatchQueue(label: "com.animalrecord.share.processing")
@@ -64,10 +67,14 @@ final class ShareViewController: UIViewController {
             finish(importSucceeded: false)
             return
         }
+        log.info("Extension received a photo")
         loadAttachment(from: provider, typeIdentifier: identifier) { [weak self] file in
             guard let self else { return }
             self.processingQueue.async {
                 let saved = file.map { self.persist([$0]) } ?? false
+                if !saved, let path = file?["path"] {
+                    try? FileManager.default.removeItem(atPath: path)
+                }
                 DispatchQueue.main.async {
                     self.finish(importSucceeded: saved)
                 }
@@ -76,209 +83,83 @@ final class ShareViewController: UIViewController {
     }
 
     private func supportedTypeIdentifier(for provider: NSItemProvider) -> String? {
-        for identifier in provider.registeredTypeIdentifiers {
-            guard let type = UTType(identifier) else { continue }
-            if type.conforms(to: .pdf) {
-                return identifier
-            }
-        }
-        for identifier in provider.registeredTypeIdentifiers {
-            guard let type = UTType(identifier) else { continue }
-            if type.conforms(to: .image) {
-                return identifier
-            }
-        }
-        if provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) {
-            return UTType.pdf.identifier
-        }
-        if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            return UTType.image.identifier
-        }
-        return nil
+        provider.registeredTypeIdentifiers.first {
+            UTType($0)?.conforms(to: .image) == true
+        } ?? (provider.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+            ? UTType.image.identifier : nil)
     }
 
-    /// WhatsApp may vend an attachment either as a file representation or as
-    /// an in-memory item. Try both forms so the import behaves consistently
-    /// with Android's content URI flow.
     private func loadAttachment(
         from provider: NSItemProvider,
         typeIdentifier: String,
         completion: @escaping ([String: String]?) -> Void
     ) {
-        provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) {
-            [weak self] temporaryURL, _ in
-            guard let self else {
-                completion(nil)
+        // The temporary file is only valid during the provider callback.
+        provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { [weak self] url, _ in
+            guard let self else { return }
+            if let url,
+               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let file = self.savePhoto(source, name: provider.suggestedName, write: { destination in
+                   try FileManager.default.copyItem(at: url, to: destination)
+               }) {
+                completion(file)
                 return
             }
 
-            if let temporaryURL,
-               let imported = self.copyToSharedContainer(
-                   temporaryURL,
-                   suggestedName: provider.suggestedName,
-                   typeIdentifier: typeIdentifier
-               ) {
-                completion(imported)
-                return
-            }
-
-            provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) {
-                [weak self] item, _ in
-                guard let self else {
+            provider.loadDataRepresentation(forTypeIdentifier: typeIdentifier) { data, _ in
+                if let data, let file = self.savePhotoData(data, name: provider.suggestedName) {
+                    completion(file)
+                    return
+                }
+                guard provider.canLoadObject(ofClass: UIImage.self) else {
                     completion(nil)
                     return
                 }
-
-                if let url = item as? URL {
-                    completion(
-                        self.copyToSharedContainer(
-                            url,
-                            suggestedName: provider.suggestedName,
-                            typeIdentifier: typeIdentifier
-                        )
-                    )
-                    return
+                provider.loadObject(ofClass: UIImage.self) { object, _ in
+                    guard let image = object as? UIImage,
+                          let data = image.jpegData(compressionQuality: 0.95) else {
+                        completion(nil)
+                        return
+                    }
+                    completion(self.savePhotoData(data, name: provider.suggestedName))
                 }
-                if let data = item as? Data {
-                    completion(
-                        self.writeToSharedContainer(
-                            data,
-                            suggestedName: provider.suggestedName,
-                            typeIdentifier: typeIdentifier
-                        )
-                    )
-                    return
-                }
-                if let image = item as? UIImage,
-                   let data = image.jpegData(compressionQuality: 1) {
-                    completion(
-                        self.writeToSharedContainer(
-                            data,
-                            suggestedName: provider.suggestedName,
-                            typeIdentifier: UTType.jpeg.identifier
-                        )
-                    )
-                    return
-                }
-                completion(nil)
             }
         }
     }
 
-    private func copyToSharedContainer(
-        _ sourceURL: URL,
-        suggestedName: String?,
-        typeIdentifier: String
+    private func savePhotoData(_ data: Data, name: String?) -> [String: String]? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return savePhoto(source, name: name) { try data.write(to: $0, options: .atomic) }
+    }
+
+    // A provider can report public.image or suggest a filename that does not
+    // match the bytes. Use the encoded format for both MIME and extension.
+    private func savePhoto(
+        _ source: CGImageSource,
+        name: String?,
+        write: (URL) throws -> Void
     ) -> [String: String]? {
-        guard let container = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: appGroup
-        ) else { return nil }
+        guard let identifier = CGImageSourceGetType(source),
+              let type = UTType(identifier as String), type.conforms(to: .image),
+              let suffix = type.preferredFilenameExtension,
+              let mime = type.preferredMIMEType,
+              let container = FileManager.default.containerURL(
+                  forSecurityApplicationGroupIdentifier: appGroup
+              ) else { return nil }
 
         let directory = container.appendingPathComponent("shared_files", isDirectory: true)
-        try? FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true
-        )
-
-        let originalName = fileName(
-            suggestedName: suggestedName,
-            fallbackName: sourceURL.lastPathComponent,
-            typeIdentifier: typeIdentifier
-        )
-        let destination = directory.appendingPathComponent(
-            "\(UUID().uuidString)-\(originalName)"
-        )
-
-        let didAccess = sourceURL.startAccessingSecurityScopedResource()
-        defer {
-            if didAccess { sourceURL.stopAccessingSecurityScopedResource() }
-        }
-
+        let stem = ((name ?? "") as NSString).lastPathComponent as NSString
+        let base = stem.deletingPathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filename = (base.isEmpty ? "image" : base) + "." + suffix
+        let destination = directory.appendingPathComponent(UUID().uuidString + "." + suffix)
         do {
-            try FileManager.default.copyItem(at: sourceURL, to: destination)
-            return importedFile(
-                at: destination,
-                originalName: originalName,
-                typeIdentifier: typeIdentifier
-            )
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try write(destination)
+            return ["path": destination.path, "name": filename, "mimeType": mime]
         } catch {
+            log.error("Photo write failed, code: \((error as NSError).code)")
             return nil
         }
-    }
-
-    private func writeToSharedContainer(
-        _ data: Data,
-        suggestedName: String?,
-        typeIdentifier: String
-    ) -> [String: String]? {
-        guard let container = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: appGroup
-        ) else { return nil }
-
-        let directory = container.appendingPathComponent("shared_files", isDirectory: true)
-        try? FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: true
-        )
-        let originalName = fileName(
-            suggestedName: suggestedName,
-            fallbackName: "",
-            typeIdentifier: typeIdentifier
-        )
-        let destination = directory.appendingPathComponent(
-            "\(UUID().uuidString)-\(originalName)"
-        )
-
-        do {
-            try data.write(to: destination, options: .atomic)
-            return importedFile(
-                at: destination,
-                originalName: originalName,
-                typeIdentifier: typeIdentifier
-            )
-        } catch {
-            return nil
-        }
-    }
-
-    private func importedFile(
-        at url: URL,
-        originalName: String,
-        typeIdentifier: String
-    ) -> [String: String] {
-        let type = UTType(typeIdentifier)
-        return [
-            "path": url.path,
-            "name": originalName,
-            "mimeType": type?.preferredMIMEType ??
-                (type?.conforms(to: .pdf) == true ? "application/pdf" : "image/jpeg"),
-        ]
-    }
-
-    private func fileName(
-        suggestedName: String?,
-        fallbackName: String,
-        typeIdentifier: String
-    ) -> String {
-        let trimmedName = suggestedName?.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
-        var resolvedName: String
-        if let trimmedName, !trimmedName.isEmpty {
-            resolvedName = trimmedName
-        } else {
-            resolvedName = fallbackName.isEmpty
-                ? defaultName(for: typeIdentifier)
-                : fallbackName
-        }
-
-        if URL(fileURLWithPath: resolvedName).pathExtension.isEmpty,
-           let fileExtension = UTType(typeIdentifier)?.preferredFilenameExtension {
-            resolvedName += ".\(fileExtension)"
-        }
-        return resolvedName
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: ":", with: "_")
     }
 
     private func persist(_ newFiles: [[String: String]]) -> Bool {
@@ -308,16 +189,21 @@ final class ShareViewController: UIViewController {
 
     private func finish(importSucceeded: Bool) {
         guard importSucceeded, let url = URL(string: "animalrecord-share://shared") else {
-            statusLabel.text = "No se pudo guardar el archivo. Comparte una sola imagen o PDF e inténtalo de nuevo."
+            log.error("Photo import failed")
+            statusLabel.text = "No se pudo guardar la foto. Inténtalo con una sola imagen."
             doneButton.isHidden = false
             return
         }
 
+        log.info("Photo queued for Runner")
         // A share extension cannot rely on iOS launching its containing app.
         statusLabel.text = "Archivo preparado. Abre Animal Record para completar la subida."
         doneButton.isHidden = false
         extensionContext?.open(url) { [weak self] opened in
-            guard opened else { return }
+            guard opened else {
+                self?.log.info("iOS declined the open request")
+                return
+            }
             DispatchQueue.main.async { self?.closeExtension() }
         }
     }
@@ -326,9 +212,5 @@ final class ShareViewController: UIViewController {
         guard doneButton.isEnabled else { return }
         doneButton.isEnabled = false
         extensionContext?.completeRequest(returningItems: nil)
-    }
-
-    private func defaultName(for typeIdentifier: String) -> String {
-        UTType(typeIdentifier)?.conforms(to: .pdf) == true ? "document.pdf" : "image"
     }
 }
