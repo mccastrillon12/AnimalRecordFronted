@@ -1,3 +1,4 @@
+import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/features/home/presentation/navigation/deworming_notification_destination.dart';
 import 'dart:async';
 import 'package:animal_record/core/utils/error_display.dart';
@@ -11,6 +12,7 @@ import 'package:animal_record/features/auth/presentation/bloc/auth_state.dart';
 import 'package:animal_record/features/home/presentation/navigation/transfer_push_target.dart';
 import 'package:animal_record/features/home/presentation/navigation/home_section_navigation.dart';
 import 'package:animal_record/features/home/presentation/navigation/vaccination_notification_destination.dart';
+import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
 import 'package:animal_record/features/home/domain/repositories/incoming_transfer_preview_repository.dart';
 import 'package:animal_record/features/home/presentation/pages/animal_transfer_requests_screen.dart';
@@ -159,6 +161,20 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       if (!sameSession()) return;
       widget.notifications?.invalidate();
       if (!target.matches(notice)) throw const FormatException();
+      if (target.isTransferResult || target.genealogyType != null) {
+        if (target.genealogyRequestId case final id?) {
+          widget.notifications?.updateGenealogyRequest(id, null);
+        }
+        _loading.hide();
+        await _openInbox(
+          navigator,
+          notice: notice,
+          openInitialNotification:
+              notice.type == NotificationItem.genealogyLinkAdded ||
+              NotificationItem.genealogySenderResults.contains(notice.type),
+        );
+        return;
+      }
       if (notice.isVaccinationReminder || notice.isDewormingReminder) {
         final destination = notice.isDewormingReminder
             ? await loadDewormingNotificationDestination(notice)
@@ -178,21 +194,6 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
             MaterialPageRoute(builder: (_) => destination),
           );
         }
-        return;
-      }
-      if (target.genealogyRequestId != null) {
-        _loading.hide();
-        await navigator.push<void>(
-          MaterialPageRoute(
-            builder: (_) => AnimalTransferNotificationsScreen(
-              repository: widget.repository,
-              push: widget.push,
-              notifications: widget.notifications,
-              previewCache: widget.previewCache,
-              initialNotification: notice,
-            ),
-          ),
-        );
         return;
       }
       final detail = await widget.repository.getDetail(notice.transferId);
@@ -228,7 +229,16 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
         });
       }
       await navigation;
-    } catch (_) {
+    } catch (error) {
+      if (sameSession() &&
+          target.isTransferResult &&
+          (error is ApiException &&
+                  (error.statusCode == 403 || error.statusCode == 404) ||
+              error is FormatException)) {
+        _loading.hide();
+        await _openInbox(navigator);
+        return;
+      }
       _openedIds.remove(target.notificationId);
       if (sameSession()) {
         messenger.showSnackBar(
@@ -252,6 +262,23 @@ class _TransferPushCoordinatorState extends State<TransferPushCoordinator> {
       if (mounted) _openPending();
     }
   }
+
+  Future<void> _openInbox(
+    NavigatorState navigator, {
+    NotificationItem? notice,
+    bool openInitialNotification = false,
+  }) => navigator.push<void>(
+    MaterialPageRoute(
+      builder: (_) => AnimalTransferNotificationsScreen(
+        repository: widget.repository,
+        push: widget.push,
+        notifications: widget.notifications,
+        previewCache: widget.previewCache,
+        initialNotification: notice,
+        openInitialNotification: openInitialNotification,
+      ),
+    ),
+  );
 
   Future<void> _markRead(String id) async {
     if (widget.notifications case final notifications?) {

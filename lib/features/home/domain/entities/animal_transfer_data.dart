@@ -256,8 +256,20 @@ class VaccinationReminderNotification extends Equatable {
 
 class NotificationItem extends Equatable {
   static const transferReceived = 'ANIMAL_TRANSFER_RECEIVED';
+  static const senderResults = {
+    'ANIMAL_TRANSFER_ACCEPTED',
+    'ANIMAL_TRANSFER_REJECTED',
+    'ANIMAL_TRANSFER_MIXED_RESULT',
+  };
   static const genealogyReceived = 'ANIMAL_GENEALOGY_REQUEST_RECEIVED';
   static const genealogyAccepted = 'ANIMAL_GENEALOGY_ACCEPTED';
+  static const genealogyRejected = 'ANIMAL_GENEALOGY_REJECTED';
+  static const genealogySenderResults = {genealogyAccepted, genealogyRejected};
+  static const genealogyResultTypes = {
+    ...genealogySenderResults,
+    genealogyResponseAccepted,
+    genealogyResponseRejected,
+  };
   static const genealogyResponseAccepted = 'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED';
   static const genealogyResponseRejected = 'ANIMAL_GENEALOGY_RESPONSE_REJECTED';
   static const genealogyLinkRemoved = 'ANIMAL_GENEALOGY_LINK_REMOVED';
@@ -268,6 +280,7 @@ class NotificationItem extends Equatable {
   static const recipientMixedResult = 'ANIMAL_TRANSFER_RECIPIENT_MIXED_RESULT';
 
   bool get changesOwnedAnimals => switch (type) {
+    'ANIMAL_TRANSFER_EXPIRED' ||
     'ANIMAL_TRANSFER_ACCEPTED' ||
     'ANIMAL_TRANSFER_REJECTED' ||
     'ANIMAL_TRANSFER_MIXED_RESULT' ||
@@ -281,6 +294,8 @@ class NotificationItem extends Equatable {
   final String? genealogyRemovalActorName;
   final String? genealogyAdditionActorName;
   final String? genealogyAdditionFamilyBranchId;
+  final String? genealogyAdditionRelativeAnimalId;
+  final ({String sourceName, String targetName})? genealogySibling;
   final String? animalId;
   final String title;
   final String text;
@@ -316,6 +331,8 @@ class NotificationItem extends Equatable {
     this.genealogyRemovalActorName,
     this.genealogyAdditionActorName,
     this.genealogyAdditionFamilyBranchId,
+    this.genealogyAdditionRelativeAnimalId,
+    this.genealogySibling,
     this.animalId,
     required this.title,
     required this.text,
@@ -330,13 +347,15 @@ class NotificationItem extends Equatable {
     this.dewormingAnimalName,
   });
 
-  NotificationItem withReadAt(DateTime value) => NotificationItem(
+  NotificationItem withReadAt(DateTime? value) => NotificationItem(
     id: id,
     transferId: transferId,
     genealogyRequestId: genealogyRequestId,
     genealogyRemovalActorName: genealogyRemovalActorName,
     genealogyAdditionActorName: genealogyAdditionActorName,
     genealogyAdditionFamilyBranchId: genealogyAdditionFamilyBranchId,
+    genealogyAdditionRelativeAnimalId: genealogyAdditionRelativeAnimalId,
+    genealogySibling: genealogySibling,
     animalId: animalId,
     title: title,
     text: text,
@@ -359,6 +378,8 @@ class NotificationItem extends Equatable {
     genealogyRemovalActorName,
     genealogyAdditionActorName,
     genealogyAdditionFamilyBranchId,
+    genealogyAdditionRelativeAnimalId,
+    genealogySibling,
     animalId,
     title,
     text,

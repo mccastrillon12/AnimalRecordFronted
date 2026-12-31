@@ -9,7 +9,7 @@ import 'package:google_sign_in/google_sign_in.dart' as google_sign_in;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../widgets/auth_form_container.dart';
-import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
+import '../widgets/email_or_phone_field.dart';
 import 'package:animal_record/core/widgets/buttons/custom_button.dart';
 import '../pages/register_screen.dart';
 import '../pages/password_screen.dart';
@@ -31,9 +31,7 @@ import 'package:animal_record/core/services/microsoft_auth_service.dart';
 import 'package:animal_record/core/widgets/utils/keyboard_spacer.dart';
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
-import 'package:animal_record/core/utils/mixed_email_phone_input_formatter.dart';
 import 'package:animal_record/core/services/apple_auth_service.dart';
-import 'package:animal_record/core/utils/validation_utils.dart';
 
 class LoginScreen extends StatefulWidget {
   final bool hideBiometrics;
@@ -396,28 +394,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   Padding(
                     padding: const EdgeInsets.only(top: AppSpacing.m),
-                    child: CustomTextField(
-                      label: 'Correo electrónico o celular',
-                      hint: 'Correo / Celular',
+                    child: EmailOrPhoneField(
                       controller: _identifierController,
-                      labelStyle: AppTypography.body6,
-                      borderColor: AppColors.greyMedio,
-                      keyboardType: TextInputType.emailAddress,
-                      maxLength: 50,
-                      validator: ValidationUtils.validateEmailOrPhone,
-                      inputFormatters: [MixedEmailPhoneInputFormatter()],
-                      validationDelay: const Duration(seconds: 2),
-                      prefixIcon: _showPrefix
-                          ? Padding(
-                              padding: const EdgeInsets.only(left: 12, right: 4),
-                              child: Text(
-                                '(+57)',
-                                style: AppTypography.body4.copyWith(
-                                  color: AppColors.greyBordes,
-                                ),
-                              ),
-                            )
-                          : null,
+                      showPrefix: _showPrefix,
                     ),
                   ),
                   Padding(

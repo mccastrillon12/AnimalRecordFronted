@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/domain/services/transfer_expiry.dart';
 import 'dart:async';
 
 import 'package:animal_record/core/network/api_exception.dart';
@@ -33,6 +34,54 @@ void main() {
     cubit = TransferDetailCubit(repository, request.id);
   });
   tearDown(() => cubit.close());
+  test(
+    'usa el vencimiento del servidor más cercano entre todas las páginas',
+    () async {
+      TransferRequest pending(int day) => TransferRequest(
+        id: '$day',
+        status: 'PENDING',
+        version: 1,
+        recipientName: 'B',
+        expiresAt: DateTime.utc(2030, 1, day),
+      );
+      when(
+        () => repository.listRequests(direction: 'OUTGOING', status: 'PENDING'),
+      ).thenAnswer((_) async => TransferPage([pending(10)], 'two'));
+      when(
+        () => repository.listRequests(
+          direction: 'OUTGOING',
+          status: 'PENDING',
+          cursor: 'two',
+        ),
+      ).thenAnswer((_) async => TransferPage([pending(4)], null));
+      expect(
+        await TransferExpiry.nearest(repository, 'OUTGOING'),
+        DateTime.utc(2030, 1, 4),
+      );
+    },
+  );
+  test(
+    'retira las acciones pendientes cuando el servidor confirma el vencimiento',
+    () async {
+      const expired = TransferRequest(
+        id: 'transfer-1',
+        status: 'EXPIRED',
+        version: 4,
+        recipientName: 'Receptor',
+      );
+      var current = request;
+      when(() => repository.getDetail(request.id)).thenAnswer(
+        (_) async => TransferDetail(current, const TransferPage([item], null)),
+      );
+      await cubit.refresh();
+      current = expired;
+      final changed = cubit.stream.firstWhere(
+        (s) => s.request?.status == 'EXPIRED',
+      );
+      TransferExpiry.of(repository).refresh();
+      expect((await changed).canRetryDecision, isFalse);
+    },
+  );
 
   test('mantiene la foto ausente sin pedir la ficha vigente', () async {
     when(() => repository.getDetail(request.id)).thenAnswer(

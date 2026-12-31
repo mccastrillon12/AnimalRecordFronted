@@ -77,6 +77,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Desactivar enlace'), findsNothing);
 
+      await tester.binding.setSurfaceSize(const Size(844, 375));
+      await tester.pumpAndSettle();
+      final qr = find.byType(Image).first;
+      final qrRect = tester.getRect(qr);
+      expect(qrRect.center.dx, closeTo(422, 1));
+      expect(qrRect.bottom, lessThan(375));
+      expect(
+        tester.getTopLeft(find.text('Copiar enlace')).dy,
+        greaterThan(qrRect.bottom),
+      );
+      await tester.ensureVisible(find.byType(CupertinoSwitch).last);
+      await tester.pumpAndSettle();
+      expect(find.byType(CupertinoSwitch).last.hitTestable(), findsOneWidget);
+      await tester.binding.setSurfaceSize(const Size(375, 900));
+      await tester.pumpAndSettle();
+
       final phoneSwitch = find.byType(CupertinoSwitch).first;
       await tester.ensureVisible(phoneSwitch);
       await tester.tap(phoneSwitch);
@@ -136,6 +152,9 @@ void main() {
       expect(tester.widget<CupertinoSwitch>(phoneSwitch).value, isFalse);
       expect(qrUrls, [url, phoneUrl, url]);
     },
-    variant: TargetPlatformVariant.only(TargetPlatform.android),
+    variant: TargetPlatformVariant(<TargetPlatform>{
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
   );
 }

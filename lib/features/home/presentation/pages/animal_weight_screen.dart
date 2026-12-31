@@ -1,3 +1,4 @@
+import 'package:animal_record/core/widgets/buttons/app_close_button.dart';
 import 'package:animal_record/core/widgets/buttons/record_actions_menu.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
@@ -17,6 +18,8 @@ import 'package:animal_record/features/home/presentation/models/animal_model.dar
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_weight_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:animal_record/core/widgets/feedback/side_tooltip.dart';
 import 'package:flutter/services.dart';
 
 /// Weight tracking and record management.
@@ -58,10 +61,25 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
         : parse(_lbController.text) != parse(_initialLb);
   }
 
-  bool get _canSaveEdit =>
-      _editing == null ||
-      _weightChanged ||
-      !DateUtils.isSameDay(_date, _editing!.date);
+  double? get _weight {
+    if (_editing != null && !_weightChanged) return _editing!.weightKg;
+    final controller = _unit == 'KG' ? _kgController : _lbController;
+    return double.tryParse(controller.text.replaceAll(',', '.'));
+  }
+
+  bool get _canSave {
+    final date = _date;
+    final weight = _weight;
+    return !_saving &&
+        widget.animal.canWrite &&
+        !date.isAfter(_bogotaToday()) &&
+        weight != null &&
+        weight > 0 &&
+        (_editing == null ||
+            _weightChanged ||
+            !DateUtils.isSameDay(date, _editing!.date));
+  }
+
   String? _weightError;
 
   @override
@@ -225,9 +243,11 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
   }
 
   void _openForm([AnimalWeightRecord? record]) {
+    if (record != null && !record.canModify) return;
     _editing = record;
     _unit = 'KG';
     _date = record?.date ?? _bogotaToday();
+    _weightError = null;
     _intentKey = AnimalWeightService.newKey();
     _syncing = true;
     _kgController.text = record == null
@@ -245,26 +265,16 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
   }
 
   Future<void> _save() async {
-    if (_saving || !widget.animal.canWrite || !_canSaveEdit) return;
-    final controller = _unit == 'KG' ? _kgController : _lbController;
+    if (!_canSave) return;
+    final date = _date;
+    final weight = _weight!;
     final dateOnly = _editing != null && !_weightChanged;
-    final weight = dateOnly
-        ? _editing!.weightKg
-        : double.tryParse(controller.text.replaceAll(',', '.'));
-    if (weight == null || weight <= 0) {
-      _error('Ingresa un peso mayor que cero.');
-      return;
-    }
-    if (_date.isAfter(_bogotaToday())) {
-      _error(const ApiException(statusCode: 400, message: 'Fecha futura'));
-      return;
-    }
     setState(() => _saving = true);
     try {
       if (_editing == null) {
         await _service.create(
           widget.animal.id,
-          _date,
+          date,
           weight,
           _unit,
           _intentKey,
@@ -273,7 +283,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
         await _service.update(
           widget.animal.id,
           _editing!,
-          _date,
+          date,
           weight,
           dateOnly ? 'KG' : _unit,
         );
@@ -292,6 +302,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
   }
 
   Future<void> _remove(AnimalWeightRecord record) async {
+    if (!record.canModify) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -337,7 +348,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
         ? ''
         : (value * factor).toStringAsFixed(1).replaceAll('.', ',');
     _syncing = false;
-    if (_showForm && _editing != null) setState(() {});
+    if (_showForm) setState(() {});
   }
 
   @override
@@ -392,55 +403,38 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
             )
           : null,
       expandFixedBody: true,
-      onClose: () => Navigator.of(context).pop(),
+      onClose: _showForm
+          ? () => setState(() => _showForm = false)
+          : () => Navigator.of(context).pop(),
       headerChildren: [
         if (showSummary)
           Positioned(
-            top: 23,
+            top: 24 + AppSpacing.s,
             left: 29,
-            right: 22,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                InkWell(
-                  onTap: _openPreferences,
-                  child: SizedBox(
-                    height: 24,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.settings,
-                          size: 18,
+            child: InkWell(
+              onTap: _openPreferences,
+              child: SizedBox(
+                height: 24,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.settings,
+                      size: 18,
+                      color: AppColors.greyIconos,
+                    ),
+                    const SizedBox(width: 8),
+                    Center(
+                      child: Text(
+                        'Preferencias',
+                        style: AppTypography.body6.copyWith(
                           color: AppColors.greyIconos,
                         ),
-                        const SizedBox(width: 8),
-                        Center(
-                          child: Text(
-                            'Preferencias',
-                            style: AppTypography.body6.copyWith(
-                              color: AppColors.greyIconos,
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(
-                    Icons.close,
-                    size: AppSpacing.iconSizeSmall,
-                    color: AppColors.greyIconos,
-                  ),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 24,
-                    height: 24,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         if (showHistory)
@@ -458,38 +452,18 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
             ),
           ),
       ],
-      trailingIcon: showHistory || showSummary
+      trailingIcon: showHistory
           ? const SizedBox.shrink()
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_showForm)
-                  TextButton(
-                    onPressed: () => setState(() => _showForm = false),
-                    child: Text(
-                      'Cancelar',
-                      style: AppTypography.body4.copyWith(
-                        color: AppColors.greyTextos,
-                      ),
-                    ),
-                  ),
-                IconButton(
-                  onPressed: _showForm
-                      ? () => setState(() => _showForm = false)
-                      : () => Navigator.of(context).pop(),
-                  icon: const Icon(
-                    Icons.close,
-                    size: AppSpacing.iconSizeSmall,
-                    color: AppColors.greyIconos,
-                  ),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 24,
-                    height: 24,
-                  ),
-                ),
-              ],
+          : _showForm
+          ? null
+          : const Padding(
+              padding: EdgeInsets.all(AppSpacing.s),
+              child: AppCloseButton(
+                showText: false,
+                contentColor: AppColors.textPrimary,
+              ),
             ),
+      showBottomActionWhenUnobstructed: _showForm,
       bottomPadding: const EdgeInsets.fromLTRB(22, AppSpacing.m, 22, 0),
       bottomChild:
           !widget.animal.canWrite ||
@@ -503,7 +477,7 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                   : (_records.isEmpty ? '+ Registrar peso' : 'Registrar peso'),
               isLoading: _saving,
               onPressed: _showForm
-                  ? (_canSaveEdit ? _save : null)
+                  ? (_canSave ? _save : null)
                   : () => _openForm(),
             ),
       child: _showForm
@@ -649,14 +623,37 @@ class _AnimalWeightScreenState extends State<AnimalWeightScreen> {
                   '${_displayWeight(record.weightKg)} ${_preferences.unitLabel}',
                   style: AppTypography.body5,
                 ),
-              if (_showAll && widget.animal.canWrite)
+              if (_showAll && (widget.animal.canWrite || !record.canModify))
                 Padding(
                   padding: const EdgeInsets.only(left: 22),
-                  child: RecordActionsMenu(
-                    key: ValueKey(record.id),
-                    onEdit: () => _openForm(record),
-                    onDelete: () => _remove(record),
-                  ),
+                  child: record.canModify
+                      ? RecordActionsMenu(
+                          key: ValueKey(record.id),
+                          onEdit: () => _openForm(record),
+                          onDelete: () => _remove(record),
+                        )
+                      : SideTooltip(
+                          key: ValueKey(record.id),
+                          anchorOnRight: true,
+                          fitContent: true,
+                          message: switch (record.origin) {
+                            WeightRecordOrigin.clinicalHistory =>
+                              'Origen: Historia clínica',
+                            WeightRecordOrigin.deworming =>
+                              'Origen: Desparasitación',
+                            _ => 'Origen del registro de peso no disponible.',
+                          },
+                          child: SizedBox.square(
+                            dimension: 28,
+                            child: Center(
+                              child: SvgPicture.asset(
+                                'assets/icons/weight.svg',
+                                width: 20,
+                                height: 20,
+                              ),
+                            ),
+                          ),
+                        ),
                 ),
             ],
           ),

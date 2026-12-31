@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 class AnimalPicture extends StatefulWidget {
+  static const dimmedOpacity = 0.4;
+
   final AnimalModel animal;
   final double? width;
   final double? height;

@@ -16,6 +16,7 @@ import '../widgets/country_dropdown.dart';
 import '../widgets/department_dropdown.dart';
 import '../widgets/city_dropdown.dart';
 import '../widgets/phone_input_field.dart';
+import '../widgets/register_steps/registration_field.dart';
 import '../../../../features/locations/presentation/cubit/locations_cubit.dart';
 import '../../../../features/locations/presentation/cubit/locations_state.dart';
 import '../../../../features/locations/domain/entities/country_entity.dart';
@@ -569,32 +570,32 @@ class _LocationSelector extends StatelessWidget {
         return Column(
           children: [
             if (showPhoneField && countries.isNotEmpty) ...[
-              PhoneInputField(
-                label: 'Número de celular (Opcional)',
-                initialValue: editState.phone.value,
-                onChanged: cubit.phoneChanged,
-                focusNode: phoneFocusNode,
-                countries: countries,
-                selectedCountryId: editState.phoneCountryId.isEmpty
-                    ? colombiaId
-                    : editState.phoneCountryId,
-                onCountryChanged: (val) {
-                  if (val != null) {
-                    final country = countries.cast<CountryEntity>().firstWhere(
-                      (c) => c.id == val,
-                      orElse: () => countries.first,
-                    );
-                    cubit.phoneCountryIdChanged(val, country.dialCode);
-                  }
-                },
-                errorText:
-                    editState.isPhoneAttempted &&
-                        editState.phone.isNotValid &&
-                        editState.phone.value.isNotEmpty
-                    ? AppStrings.phoneError
-                    : null,
-                isOptional: true,
-              ),
+              registrationField((editing) => PhoneInputField(
+                  label: 'Número de celular (Opcional)',
+                  initialValue: editState.phone.value,
+                  onChanged: cubit.phoneChanged,
+                  focusNode: phoneFocusNode,
+                  countries: countries,
+                  selectedCountryId: editState.phoneCountryId.isEmpty
+                      ? colombiaId
+                      : editState.phoneCountryId,
+                  onCountryChanged: (val) {
+                    if (val != null) {
+                      final country = countries.cast<CountryEntity>().firstWhere(
+                        (c) => c.id == val,
+                        orElse: () => countries.first,
+                      );
+                      cubit.phoneCountryIdChanged(val, country.dialCode);
+                    }
+                  },
+                  errorText:
+                      !editing && editState.isPhoneAttempted &&
+                          editState.phone.isNotValid &&
+                          editState.phone.value.isNotEmpty
+                      ? AppStrings.phoneError
+                      : null,
+                  isOptional: true,
+                )),
               const SizedBox(height: AppSpacing.m),
             ],
 

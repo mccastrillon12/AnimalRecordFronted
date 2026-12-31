@@ -1,4 +1,13 @@
+import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
+import '../widgets/animal_weight_input.dart';
+import 'package:animal_record/features/home/domain/entities/agenda_event.dart';
+import 'package:animal_record/features/home/domain/services/agenda_dates.dart';
+import 'dart:async';
 import 'dart:typed_data';
+
+import 'package:animal_record/core/network/api_exception.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
+import 'package:animal_record/core/widgets/feedback/side_tooltip.dart';
 import 'package:animal_record/core/theme/app_borders.dart';
 import 'package:animal_record/core/theme/app_shadows.dart';
 import 'package:animal_record/core/widgets/inputs/selected_file_tile.dart';
@@ -32,6 +41,7 @@ import 'package:animal_record/core/theme/app_spacing.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/widgets/inputs/labeled_toggle.dart';
 import 'package:animal_record/features/home/data/services/animal_deworming_service.dart';
+import 'package:animal_record/features/home/data/services/animal_weight_service.dart';
 import 'package:animal_record/features/home/presentation/models/animal_model.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_status_tag.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -139,7 +149,7 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
         periodId: periodId,
       );
       if (!mounted) return;
-      await Navigator.push(
+      final changed = await Navigator.push<bool>(
         context,
         MaterialPageRoute(
           builder: (_) => DewormingCertificate(
@@ -150,6 +160,7 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
           ),
         ),
       );
+      if (mounted && changed == true) await _reload();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -231,7 +242,9 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
                 )
               : (historical
                     ? records.isEmpty && cursor == null
-                    : current?.internal == null && current?.external == null)
+                    : current?.internal == null &&
+                          current?.external == null &&
+                          current?.mixed == null)
               ? _emptyState(
                   inviteToCreate: !historical && widget.animal.canWrite,
                 )
@@ -256,6 +269,8 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
                             'Desparasitación externa',
                             current?.external,
                           ),
+                          const SizedBox(height: AppSpacing.l),
+                          _currentCard('Desparasitación mixta', current?.mixed),
                         ],
                 ),
         ),
@@ -294,7 +309,11 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
     final saved = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
-        builder: (_) => _DewormingForm(animal: widget.animal, service: service),
+        builder: (_) => _DewormingForm(
+          animal: widget.animal,
+          service: service,
+          current: current!,
+        ),
       ),
     );
     if (mounted && saved == true) await _reload();
@@ -321,6 +340,7 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
       );
 
   Widget _recordCard(DewormingRecord record) {
+    const menuButtonWidth = 48.0;
     final isInternal = record.type == 'INTERNAL';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -332,34 +352,143 @@ class _AnimalDewormingScreenState extends State<AnimalDewormingScreen> {
             AppSpacing.xs,
             AppSpacing.s,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Stack(
             children: [
-              Text(_displayDate(record.appliedOn), style: AppTypography.body6),
-              const SizedBox(height: AppSpacing.xs),
-              _row('Producto:', record.brand),
-              if (record.authorName case final author?) ...[
-                const SizedBox(height: AppSpacing.xs),
-                _row('Por:', author),
-              ],
-              const SizedBox(height: AppSpacing.xs),
-              Row(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  AnimalStatusTag(
-                    label: isInternal ? 'Interna' : 'Externa',
-                    color: isInternal
-                        ? AppColors.primaryFrances
-                        : AppColors.greyTextos,
-                    background: AppColors.bgHielo,
-                  ),
-                  const SizedBox(width: AppSpacing.s),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: _certificateAction(record),
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      top: 16,
+                      right: menuButtonWidth,
+                    ),
+                    child: Text(
+                      _displayDate(record.appliedOn),
+                      style: AppTypography.body6,
                     ),
                   ),
+                  const SizedBox(height: AppSpacing.xs),
+                  _row('Producto:', record.brand),
+                  if (record.authorName case final author?) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    _row('Por:', author),
+                  ],
+                  const SizedBox(height: AppSpacing.xs),
+                  Row(
+                    children: [
+                      AnimalStatusTag(
+                        label: _dewormingTypeLabel(record.type),
+                        color: isInternal
+                            ? AppColors.primaryFrances
+                            : AppColors.greyTextos,
+                        background: AppColors.bgHielo,
+                      ),
+                      const SizedBox(width: AppSpacing.s),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: _certificateAction(record),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
+              ),
+              Positioned(
+                right: 0,
+                top: 0,
+                child: AppPopupActionMenu<String>(
+                  keepOpeningPosition: true,
+                  menuWidth: 128,
+                  offset: const Offset(
+                    -AppSpacing.xxs - AppSpacing.iconSizeSmall / 2,
+                    0,
+                  ),
+                  position: PopupMenuPosition.under,
+                  menuPadding: EdgeInsets.zero,
+                  actions: [
+                    if (record.canEdit &&
+                        widget.animal.canWrite &&
+                        periodId == null)
+                      AppPopupMenuAction(
+                        value: 'edit',
+                        label: 'Editar',
+                        iconAsset: AppIcons.edit,
+                        iconColor: AppColors.greyMedio,
+                      ),
+                    if (record.canDelete &&
+                        widget.animal.canWrite &&
+                        periodId == null)
+                      AppPopupMenuAction(
+                        value: 'delete',
+                        label: 'Eliminar',
+                        iconAsset: 'assets/icons/icon_trash.svg',
+                        iconColor: AppColors.errorRojo,
+                        textColor: AppColors.errorRojo,
+                      ),
+                  ],
+                  onSelected: (action) async {
+                    if (action == 'edit') {
+                      final full = await service.detail(
+                        widget.animal.id,
+                        record.id,
+                      );
+                      if (!mounted || !full.canEdit) return;
+                      final changed = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => _DewormingForm(
+                            animal: widget.animal,
+                            service: service,
+                            editing: full,
+                          ),
+                        ),
+                      );
+                      if (mounted && changed != null) await _reload();
+                    } else {
+                      showDialog<void>(
+                        context: context,
+                        builder: (dialogContext) => ConfirmDialog(
+                          title:
+                              '¿Está seguro de eliminar esta desparasitación?',
+                          description:
+                              'Se eliminarán el certificado y sus recordatorios pendientes.',
+                          confirmLabel: 'Eliminar',
+                          onConfirm: () async {
+                            try {
+                              await service.delete(widget.animal.id, record);
+                              if (mounted) await _reload();
+                            } catch (_) {
+                              if (mounted) {
+                                ErrorDisplay.showError(
+                                  context,
+                                  'No se pudo eliminar. Actualiza el historial e inténtalo de nuevo.',
+                                );
+                                await _reload();
+                              }
+                            }
+                          },
+                        ),
+                      );
+                    }
+                  },
+                  trigger: const SizedBox(
+                    width: menuButtonWidth,
+                    height: menuButtonWidth,
+                    child: Padding(
+                      padding: EdgeInsets.only(right: AppSpacing.xxs),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Icon(
+                          Icons.more_vert,
+                          size: AppSpacing.iconSizeSmall,
+                          color: AppColors.greyMedio,
+                          semanticLabel: 'Opciones de desparasitación',
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
@@ -409,20 +538,41 @@ Widget _row(String label, String value) => Row(
   ],
 );
 
-class DewormingCertificate extends StatelessWidget {
+class DewormingCertificate extends StatefulWidget {
   final AnimalModel animal;
   final DewormingRecord record;
   final AnimalDewormingService service;
   final String? periodId;
-  final _menuAnchor = GlobalKey();
-
-  DewormingCertificate({
+  const DewormingCertificate({
     super.key,
     required this.animal,
     required this.record,
     required this.service,
     this.periodId,
   });
+
+  Widget agendaDestination() {
+    if (periodId != null ||
+        animal.ownershipHistory?.periodId != null ||
+        !animal.canWrite ||
+        record.editingDeadline == null ||
+        !record.canEdit) {
+      return this;
+    }
+    return _DewormingForm(animal: animal, service: service, editing: record);
+  }
+
+  @override
+  State<DewormingCertificate> createState() => _DewormingCertificateState();
+}
+
+class _DewormingCertificateState extends State<DewormingCertificate> {
+  final _menuAnchor = GlobalKey();
+  late DewormingRecord record = widget.record;
+  AnimalModel get animal => widget.animal;
+  AnimalDewormingService get service => widget.service;
+  String? get periodId => widget.periodId;
+
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.bgOxford,
@@ -452,6 +602,9 @@ class DewormingCertificate extends StatelessWidget {
                 trailing: _DewormingCertificateMenu(
                   key: _menuAnchor,
                   onSend: () => _export(context),
+                  onEdit: periodId == null && animal.canWrite && record.canEdit
+                      ? () => _edit(context)
+                      : null,
                 ),
               ),
               const SizedBox(
@@ -500,6 +653,32 @@ class DewormingCertificate extends StatelessWidget {
       ],
     ),
   );
+
+  Future<void> _edit(BuildContext context) async {
+    final result = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            _DewormingForm(animal: animal, service: service, editing: record),
+      ),
+    );
+    if (result == null || !mounted) return;
+    if (result) {
+      Navigator.pop(this.context, true);
+      return;
+    }
+    try {
+      final latest = await service.detail(animal.id, record.id);
+      if (mounted) setState(() => record = latest);
+    } catch (_) {
+      if (mounted) {
+        ErrorDisplay.showError(
+          this.context,
+          'No se pudo actualizar el certificado.',
+        );
+      }
+    }
+  }
 
   String _recordWeight() {
     final kg = record.data['weightKg'];
@@ -599,7 +778,7 @@ class DewormingCertificate extends StatelessWidget {
       );
     }
     return SharedFileMedicationAnalysisEntity(
-      name: application.type == 'INTERNAL' ? 'Interna' : 'Externa',
+      name: _dewormingTypeLabel(application.type),
       instructions: '',
       details: [
         for (final (label, value) in _productDetails(application))
@@ -643,7 +822,7 @@ class DewormingCertificate extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            record.type == 'INTERNAL' ? 'Interna' : 'Externa',
+            _dewormingTypeLabel(record.type),
             style: AppTypography.body6,
             textAlign: TextAlign.center,
           ),
@@ -718,9 +897,14 @@ class DewormingCertificate extends StatelessWidget {
 }
 
 class _DewormingCertificateMenu extends StatefulWidget {
-  const _DewormingCertificateMenu({super.key, required this.onSend});
+  const _DewormingCertificateMenu({
+    super.key,
+    required this.onSend,
+    this.onEdit,
+  });
 
   final Future<void> Function() onSend;
+  final Future<void> Function()? onEdit;
 
   @override
   State<_DewormingCertificateMenu> createState() =>
@@ -748,15 +932,22 @@ class _DewormingCertificateMenuState extends State<_DewormingCertificateMenu> {
     menuPadding: EdgeInsets.zero,
     menuWidth: 128,
     enabled: !_sending,
-    actions: const [
-      AppPopupMenuAction(
+    actions: [
+      if (widget.onEdit != null)
+        const AppPopupMenuAction(
+          value: 'edit',
+          label: 'Editar',
+          iconAsset: AppIcons.edit,
+          iconColor: AppColors.greyMedio,
+        ),
+      const AppPopupMenuAction(
         value: 'send',
         label: 'Enviar',
         iconAsset: AppIcons.export,
         iconColor: AppColors.greyMedio,
       ),
     ],
-    onSelected: (_) => _send(),
+    onSelected: (value) => value == 'edit' ? widget.onEdit?.call() : _send(),
     trigger: SizedBox(
       width: 48,
       height: 48,
@@ -824,16 +1015,26 @@ class _BottomCardShadowClipper extends CustomClipper<Rect> {
   bool shouldReclip(covariant _BottomCardShadowClipper oldClipper) => false;
 }
 
+DateTime dewormingApplicationToday([DateTime? now]) => DateUtils.dateOnly(
+  AgendaDates.wallTime(now ?? DateTime.now(), agendaDefaultZone),
+);
+
 class _DewormingForm extends StatefulWidget {
   final AnimalModel animal;
   final AnimalDewormingService service;
-  const _DewormingForm({required this.animal, required this.service});
+  final DewormingCurrent? current;
+  final DewormingRecord? editing;
+  const _DewormingForm({
+    required this.animal,
+    required this.service,
+    this.current,
+    this.editing,
+  });
   @override
   State<_DewormingForm> createState() => _DewormingFormState();
 }
 
 class _DewormingFormState extends State<_DewormingForm> {
-  static const _headerBottomPadding = 10.0;
   static const _doseMaxLength = 160;
   static final _numericDose = RegExp(r'^\d+(?:[.,]\d*)?$');
   final key = GlobalKey<FormState>();
@@ -847,29 +1048,121 @@ class _DewormingFormState extends State<_DewormingForm> {
   String? intentKey;
   String? lastSubmission;
   bool showLabel = false;
-  DateTime applied = DateUtils.dateOnly(DateTime.now());
+  DateTime applied = dewormingApplicationToday();
   DateTime? next;
   String type = 'INTERNAL', unit = 'KG';
   String? productTypeId;
+  String? productTypeName;
+  String get _doseUnit => dewormingDoseUnit(productTypeName);
   late Future<Map<String, String>> productTypes;
   bool reminder = false, saving = false;
   List<int> days = [];
   XFile? selectedLabel;
   Uint8List? selectedLabelBytes;
   bool pickingLabel = false;
+  String? _initialValues;
+  bool _leaving = false;
+  String get _values => jsonEncode([
+    brand.text,
+    dose.text,
+    manufacturer.text,
+    notes.text,
+    kg.text,
+    lb.text,
+    type,
+    productTypeId,
+    applied.toIso8601String(),
+    next?.toIso8601String(),
+    reminder,
+    days,
+    showLabel,
+    selectedLabel?.path,
+  ]);
+  bool get _changed => _initialValues != null && _values != _initialValues;
+  String _weightHelp = 'Ingresa el peso del animal en kg o lb.';
+
   @override
   void initState() {
     super.initState();
-    productTypes = widget.service.productTypes(type);
+    final record = widget.editing;
+    if (record != null) {
+      type = record.type;
+      productTypeId = record.productTypeId;
+      productTypeName = record.productTypeName;
+      applied = StringFormatters.parseCivilDate(record.appliedOn) ?? applied;
+      next = StringFormatters.parseCivilDate(record.nextDoseDate);
+      brand.text = record.brand;
+      dose.text = editableDewormingDose(record.dose);
+      manufacturer.text = record.data['manufacturer'] as String? ?? '';
+      notes.text = record.data['notes'] as String? ?? '';
+      days = (record.data['reminderDays'] as List? ?? [])
+          .whereType<int>()
+          .toList();
+      reminder = days.isNotEmpty;
+      showLabel = record.hasLabel;
+    }
+    productTypes = _loadProductTypes();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _initialValues ??= _values);
+    });
+    final weightKg = record == null
+        ? widget.current?.weightKg
+        : (record.data['weightKg'] as num?)?.toDouble();
+    final weightLb = record == null
+        ? widget.current?.weightLb
+        : (record.data['weightLb'] as num?)?.toDouble();
+    if (record?.data['weightUnit'] == 'LB' &&
+        weightLb != null &&
+        weightLb.isFinite &&
+        weightLb > 0) {
+      lb.text = weightLb.toString().replaceAll('.', ',');
+      _sync(false);
+      return;
+    }
+    if (weightKg != null && weightKg.isFinite && weightKg > 0) {
+      kg.text = weightKg.toString().replaceAll('.', ',');
+      _sync(true);
+    } else if (weightLb != null && weightLb.isFinite && weightLb > 0) {
+      lb.text = weightLb.toString().replaceAll('.', ',');
+      _sync(false);
+    }
+    if (record == null && kg.text.isNotEmpty) {
+      _weightHelp = 'El peso precargado se puede editar si ha cambiado.';
+      _loadWeightDate();
+    }
+  }
+
+  Future<void> _loadWeightDate() async {
+    try {
+      final history = await di.sl<AnimalWeightService>().getAll(
+        widget.animal.id,
+      );
+      if (!mounted || history.isEmpty) return;
+      final kg = widget.current!.weightKg;
+      final inKg = kg != null && kg.isFinite && kg > 0;
+      final original = inKg ? kg : widget.current!.weightLb!;
+      DateTime? recordedOn;
+      for (final record in history) {
+        final value = inKg ? record.weightKg : record.weightKg * 2.20462262;
+        if (value.toStringAsFixed(2) != original.toStringAsFixed(2)) continue;
+        if (recordedOn == null || record.date.isAfter(recordedOn)) {
+          recordedOn = record.date;
+        }
+      }
+      if (recordedOn == null) return;
+      final date = StringFormatters.formatSpanishDate(recordedOn);
+      setState(() {
+        _weightHelp =
+            'El peso precargado corresponde al último registrado en la aplicación en:\n$date';
+      });
+    } catch (_) {
+      // Keep the general help available if the weight history cannot be read.
+    }
   }
 
   void _sync(bool fromKg) {
     unit = fromKg ? 'KG' : 'LB';
-    final value = double.tryParse((fromKg ? kg : lb).text.replaceAll(',', '.'));
-    final target = fromKg ? lb : kg;
-    target.text = value == null
-        ? ''
-        : (fromKg ? value * 2.20462262 : value / 2.20462262).toStringAsFixed(2);
+    syncAnimalWeight((fromKg ? kg : lb).text, fromKg ? lb : kg, fromKg: fromKg);
   }
 
   @override
@@ -884,7 +1177,18 @@ class _DewormingFormState extends State<_DewormingForm> {
   String _date(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   Future<void> _save() async {
-    if (saving || pickingLabel || !key.currentState!.validate()) return;
+    if (saving ||
+        pickingLabel ||
+        (widget.editing != null && (!_changed || !widget.editing!.canEdit)) ||
+        !key.currentState!.validate())
+      return;
+    if (applied.isAfter(dewormingApplicationToday())) {
+      ErrorDisplay.showError(
+        context,
+        'La fecha de aplicación no puede ser posterior a hoy en Colombia.',
+      );
+      return;
+    }
     if (next != null && !next!.isAfter(applied)) {
       ErrorDisplay.showError(
         context,
@@ -892,24 +1196,24 @@ class _DewormingFormState extends State<_DewormingForm> {
       );
       return;
     }
-    if (reminder && (next == null || days.isEmpty)) {
+    if (reminder && next == null) {
       ErrorDisplay.showError(
         context,
-        'Selecciona la fecha y cuándo quieres recibir el recordatorio.',
+        'Selecciona la fecha de la próxima dosis.',
       );
       return;
     }
     setState(() => saving = true);
+    final weight = double.tryParse(_weightText.replaceAll(',', '.'));
     final payload = <String, dynamic>{
       'appliedOn': _date(applied),
       'type': type,
       if (productTypeId != null) 'productTypeId': productTypeId,
       'brand': brand.text.trim(),
       'dose': _savedDose,
-      'weight': double.parse(
-        (unit == 'KG' ? kg : lb).text.replaceAll(',', '.'),
-      ),
-      'weightUnit': unit,
+      if (weight != null) 'weight': weight,
+      if (weight != null) 'weightUnit': unit,
+      if (widget.editing case final record?) 'version': record.version,
       'manufacturer': manufacturer.text.trim().isEmpty
           ? null
           : manufacturer.text.trim(),
@@ -929,8 +1233,44 @@ class _DewormingFormState extends State<_DewormingForm> {
         payload,
         labelPath: labelPath,
         idempotencyKey: intentKey,
+        editing: widget.editing,
+        removeLabel: widget.editing?.hasLabel == true && !showLabel,
       );
-      if (mounted) Navigator.pop(context, true);
+      if (!mounted) return;
+      if (widget.editing == null && weight != null) {
+        if (di.sl.isRegistered<AnimalWeightService>()) {
+          di.sl<AnimalWeightService>().invalidateAnimals([widget.animal.id]);
+        }
+        final animals = context.read<AnimalCubit?>();
+        if (animals?.animals.any((animal) => animal.id == widget.animal.id) ==
+            true) {
+          unawaited(animals!.loadAnimalDetails(widget.animal.id));
+        }
+      }
+      ErrorDisplay.showSuccess(
+        context,
+        'Desparasitación guardada exitosamente.',
+      );
+      Navigator.pop(context, true);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (widget.editing != null && error.statusCode == 409) {
+        ErrorDisplay.showError(
+          context,
+          'El registro cambió. Se actualizará el certificado.',
+        );
+        Navigator.pop(context, false);
+      } else {
+        ErrorDisplay.showError(
+          context,
+          error.statusCode == 409
+              ? 'El servidor detectó un conflicto al guardar la desparasitación.'
+              : error.backendMessage ==
+                    'Application requires a valid date up to today'
+              ? 'La fecha de aplicación debe ser hoy o anterior.'
+              : error.message,
+        );
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -942,275 +1282,364 @@ class _DewormingFormState extends State<_DewormingForm> {
     }
   }
 
+  bool get _showEditingCountdown => widget.editing?.editingDeadline != null;
+
   @override
-  Widget build(BuildContext context) => ModalPageLayout(
-    title: 'Nueva desparasitación',
-    onClose: saving ? () {} : () => Navigator.pop(context),
-    titleStyle: AppTypography.heading2,
-    titlePadding: const EdgeInsets.only(top: 84, bottom: 5),
-    fixedTitle: true,
-    fixedHeaderHeight:
-        89 + MediaQuery.textScalerOf(context).scale(36) + _headerBottomPadding,
-    fixedHeaderChild: Padding(
-      padding: const EdgeInsets.only(bottom: _headerBottomPadding),
-      child: Semantics(
-        key: const Key('deworming-application-date'),
-        button: true,
-        enabled: !saving,
-        child: InkWell(
-          onTap: saving ? null : _pickAppliedDate,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s),
-            child: Text.rich(
-              TextSpan(
-                text: StringFormatters.formatSpanishDate(applied),
-                children: const [
-                  TextSpan(
-                    text: ' - Fecha',
-                    style: TextStyle(color: AppColors.greyBordes),
-                  ),
-                ],
-              ),
-              style: AppTypography.body4,
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
+  Widget build(BuildContext context) => PopScope(
+    canPop: _leaving || (!_changed && !saving),
+    onPopInvokedWithResult: (didPop, result) {
+      if (!didPop && !saving) _cancel();
+    },
+    child: ModalPageLayout(
+      title: widget.editing == null
+          ? 'Nueva desparasitación'
+          : 'Editar desparasitación',
+      onClose: saving ? () {} : _cancel,
+      titleStyle: AppTypography.heading2,
+      titlePadding: EdgeInsets.only(
+        top: 84,
+        bottom: _showEditingCountdown ? 0 : 5,
       ),
-    ),
-    bottomPadding: const EdgeInsets.fromLTRB(
-      AppSpacing.l,
-      AppSpacing.m,
-      AppSpacing.l,
-      0,
-    ),
-    bottomChild: CustomButton(
-      text: 'Guardar',
-      isLoading: saving,
-      onPressed:
-          pickingLabel ||
-              brand.text.trim().isEmpty ||
-              dose.text.trim().isEmpty ||
-              !_validWeight((unit == 'KG' ? kg : lb).text)
-          ? null
-          : _save,
-    ),
-    child: Form(
-      key: key,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.l),
-        child: Column(
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: AppColors.bgHielo,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.s),
-                child: _paper(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.m,
-                    AppSpacing.xl,
-                    AppSpacing.m,
-                    AppSpacing.m,
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+      fixedTitle: !_showEditingCountdown,
+      fixedHeaderHeight: 89 + MediaQuery.textScalerOf(context).scale(24),
+      bottomPadding: const EdgeInsets.fromLTRB(
+        AppSpacing.l,
+        AppSpacing.m,
+        AppSpacing.l,
+        0,
+      ),
+      bottomChild: CustomButton(
+        text: 'Guardar',
+        isLoading: saving,
+        onPressed:
+            (widget.editing != null &&
+                    (!_changed || !widget.editing!.canEdit)) ||
+                pickingLabel ||
+                (reminder && next == null) ||
+                brand.text.trim().isEmpty ||
+                dose.text.trim().isEmpty ||
+                !_validWeight(_weightText) ||
+                (widget.editing?.productTypeId != null &&
+                    widget.editing?.type != type &&
+                    productTypeId == null)
+            ? null
+            : _save,
+      ),
+      child: Form(
+        key: key,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.l,
+            _showEditingCountdown ? 0 : AppSpacing.l,
+            AppSpacing.l,
+            AppSpacing.l,
+          ),
+          child: Column(
+            children: [
+              if (_showEditingCountdown)
+                StreamBuilder(
+                  stream: Stream.periodic(const Duration(seconds: 1)),
+                  builder: (context, _) {
+                    final seconds = widget.editing!.editingDeadline!
+                        .difference(DateTime.now().toUtc())
+                        .inSeconds
+                        .clamp(0, 172800);
+                    String digits(int value) =>
+                        value.toString().padLeft(2, '0');
+                    return Container(
+                      height: 24,
+                      margin: const EdgeInsets.symmetric(vertical: 25),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.bgHielo,
+                        borderRadius: AppBorders.xLarge(),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x1F000000),
+                            blurRadius: 6,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text('Peso', style: AppTypography.body6),
-                          const SizedBox(width: AppSpacing.xxs),
                           const Icon(
-                            Icons.info,
-                            size: 16,
-                            color: AppColors.greyMedio,
+                            Icons.settings,
+                            size: 12,
+                            color: AppColors.semanticAzulMedio,
+                          ),
+                          const SizedBox(width: AppSpacing.xxs),
+                          Text(
+                            'Modo edición expira en: ${digits(seconds ~/ 3600)}:${digits(seconds % 3600 ~/ 60)}:${digits(seconds % 60)}',
+                            style: AppTypography.body5.copyWith(
+                              color: AppColors.semanticAzulMedio,
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: AppSpacing.inputTopPadding),
-                      Row(
-                        children: [
-                          Expanded(child: _weightInput(kg, 'kg')),
-                          const SizedBox(width: AppSpacing.m),
-                          Expanded(child: _weightInput(lb, 'lb')),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.l),
-                      Text(
-                        'Tipo de desparasitación',
-                        style: AppTypography.body6,
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Wrap(
-                        spacing: AppSpacing.xl,
-                        runSpacing: AppSpacing.s,
-                        children: [
-                          CustomRadioButton<String>(
-                            label: 'Interna',
-                            value: 'INTERNAL',
-                            groupValue: type,
-                            onChanged: saving ? null : _changeType,
-                          ),
-                          CustomRadioButton<String>(
-                            label: 'Externa',
-                            value: 'EXTERNAL',
-                            groupValue: type,
-                            onChanged: saving ? null : _changeType,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.l),
-                      _productTypeField(),
-                      const SizedBox(height: AppSpacing.l),
-                      _input(brand, 'Marca'),
-                      _input(
-                        manufacturer,
-                        'Fabricante (opcional)',
-                        required: false,
-                      ),
-                      _input(
-                        dose,
-                        'Dosis',
-                        hint: '-ml',
-                        suffix: _numericDose.hasMatch(dose.text.trim())
-                            ? 'ml'
-                            : null,
-                        maxLength: _doseMaxLength,
-                        validator: (_) => _savedDose.length > _doseMaxLength
-                            ? 'Máximo $_doseMaxLength caracteres'
-                            : null,
-                      ),
-                      LabeledToggle(
-                        label: 'Subir etiqueta',
-                        value: showLabel,
-                        onChanged: saving || pickingLabel
-                            ? null
-                            : (value) => setState(() {
-                                showLabel = value;
-                                if (!value) _clearLabel();
-                              }),
-                        trailing: true,
-                      ),
-                      if (showLabel) ...[
-                        const SizedBox(height: AppSpacing.l),
-                        _labelField(),
-                      ],
-                    ],
-                  ),
+                    );
+                  },
                 ),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.l),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _paper(
-                    padding: const EdgeInsets.symmetric(vertical: AppSpacing.m),
+
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.bgHielo,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.s),
+                  child: _paper(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.m,
+                      AppSpacing.xl,
+                      AppSpacing.m,
+                      AppSpacing.m,
+                    ),
                     Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        CustomDateField(
+                          key: const Key('deworming-application-date'),
+                          label: 'Fecha',
+                          value: applied,
+                          enabled: !saving,
+                          valueStyle: AppTypography.inputValue(
+                            enabled: !saving,
+                          ),
+                          lastDate: dewormingApplicationToday(),
+                          fieldDateFormatter:
+                              StringFormatters.formatSpanishDate,
+                          onChanged: (date) => setState(() {
+                            applied = DateUtils.dateOnly(date);
+                            if (next?.isAfter(applied) == false) next = null;
+                          }),
+                        ),
+                        const SizedBox(height: AppSpacing.l),
                         Row(
                           children: [
-                            Expanded(
-                              child: Text(
-                                'Observaciones',
-                                style: AppTypography.body4Bold,
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: saving
-                                  ? null
-                                  : notesFocus.requestFocus,
-                              tooltip: 'Editar observaciones',
-                              padding: EdgeInsets.zero,
-                              alignment: Alignment.centerRight,
-                              icon: SvgPicture.asset(
-                                'assets/icons/icon_edit 1.svg',
-                                width: 20,
-                                height: 20,
-                                colorFilter: const ColorFilter.mode(
-                                  AppColors.greyMedio,
-                                  BlendMode.srcIn,
+                            Text('Peso', style: AppTypography.body6),
+                            const SizedBox(width: AppSpacing.xxs),
+                            SideTooltip(
+                              message: _weightHelp,
+                              child: const SizedBox.square(
+                                dimension: 24,
+                                child: Icon(
+                                  Icons.help,
+                                  size: 16,
+                                  color: AppColors.greyMedio,
                                 ),
                               ),
                             ),
                           ],
                         ),
-                        TextFormField(
-                          controller: notes,
-                          focusNode: notesFocus,
-                          readOnly: saving,
-                          minLines: 4,
-                          maxLines: null,
-                          keyboardType: TextInputType.multiline,
-                          textCapitalization: TextCapitalization.sentences,
-                          style: AppTypography.body4,
-                          decoration: InputDecoration(
-                            hintText:
-                                'Escribe recomendaciones o notas importantes',
-                            hintMaxLines: 2,
-                            hintStyle: AppTypography.body4.copyWith(
-                              color: AppColors.greyBordes,
-                            ),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            filled: false,
-                            isDense: true,
-                            contentPadding: EdgeInsets.zero,
+                        const SizedBox(height: AppSpacing.inputTopPadding),
+                        Row(
+                          children: [
+                            Expanded(child: _weightInput(kg, 'kg')),
+                            const SizedBox(width: AppSpacing.m),
+                            Expanded(child: _weightInput(lb, 'lb')),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.l),
+                        Text(
+                          'Tipo de desparasitación',
+                          style: AppTypography.body6,
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            spacing: AppSpacing.m,
+                            runSpacing: AppSpacing.s,
+                            children: [
+                              CustomRadioButton<String>(
+                                label: 'Interna',
+                                value: 'INTERNAL',
+                                groupValue: type,
+                                onChanged: saving ? null : _changeType,
+                              ),
+                              CustomRadioButton<String>(
+                                label: 'Externa',
+                                value: 'EXTERNAL',
+                                groupValue: type,
+                                onChanged: saving ? null : _changeType,
+                              ),
+                              CustomRadioButton<String>(
+                                label: 'Mixta',
+                                value: 'MIXED',
+                                groupValue: type,
+                                onChanged: saving ? null : _changeType,
+                              ),
+                            ],
                           ),
                         ),
+                        const SizedBox(height: AppSpacing.l),
+                        _productTypeField(),
+                        const SizedBox(height: AppSpacing.l),
+                        _input(brand, 'Marca'),
+                        _input(
+                          manufacturer,
+                          'Fabricante (opcional)',
+                          required: false,
+                        ),
+                        _input(
+                          dose,
+                          'Dosis/Cantidad',
+                          hint: '-$_doseUnit',
+                          suffix: _numericDose.hasMatch(dose.text.trim())
+                              ? _doseUnit
+                              : null,
+                          maxLength: _doseMaxLength,
+                          validator: (_) => _savedDose.length > _doseMaxLength
+                              ? 'Máximo $_doseMaxLength caracteres'
+                              : null,
+                        ),
+                        LabeledToggle(
+                          label: 'Subir etiqueta',
+                          value: showLabel,
+                          onChanged: saving || pickingLabel
+                              ? null
+                              : (value) => setState(() {
+                                  showLabel = value;
+                                  if (!value) _clearLabel();
+                                }),
+                          trailing: true,
+                        ),
+                        if (showLabel) ...[
+                          const SizedBox(height: AppSpacing.l),
+                          _labelField(),
+                        ],
                       ],
                     ),
                   ),
-                  const SizedBox(height: AppSpacing.l),
-                  VaccinationReminderFields(
-                    enabled: reminder,
-                    date: next,
-                    showDate: true,
-                    showDateWhenDisabled: next != null,
-                    onDateChanged: saving
-                        ? null
-                        : (date) =>
-                              setState(() => next = DateUtils.dateOnly(date)),
-                    daysBefore: days,
-                    onEnabledChanged: saving
-                        ? null
-                        : (value) => setState(() => reminder = value),
-                    onDaysChanged: saving
-                        ? null
-                        : (value) => setState(() => days = value),
-                  ),
-                  if (next != null && !reminder)
-                    TextButton(
-                      onPressed: saving
-                          ? null
-                          : () => setState(() => next = null),
-                      child: const Text('Quitar fecha'),
-                    ),
-                ],
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.l),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _paper(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: AppSpacing.m,
+                      ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Observaciones',
+                                  style: AppTypography.body4Bold,
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: saving
+                                    ? null
+                                    : notesFocus.requestFocus,
+                                tooltip: 'Editar observaciones',
+                                padding: EdgeInsets.zero,
+                                alignment: Alignment.centerRight,
+                                icon: SvgPicture.asset(
+                                  'assets/icons/icon_edit 1.svg',
+                                  width: 20,
+                                  height: 20,
+                                  colorFilter: const ColorFilter.mode(
+                                    AppColors.greyMedio,
+                                    BlendMode.srcIn,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          TextFormField(
+                            controller: notes,
+                            focusNode: notesFocus,
+                            readOnly: saving,
+                            minLines: 4,
+                            maxLines: null,
+                            keyboardType: TextInputType.multiline,
+                            textCapitalization: TextCapitalization.sentences,
+                            style: AppTypography.body4,
+                            decoration: InputDecoration(
+                              hintText:
+                                  'Escribe recomendaciones o notas importantes',
+                              hintMaxLines: 2,
+                              hintStyle: AppTypography.body4.copyWith(
+                                color: AppColors.greyBordes,
+                              ),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              isDense: true,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.l),
+                    VaccinationReminderFields(
+                      enabled: reminder,
+                      optionalDays: true,
+                      date: next,
+                      dateValueStyle: AppTypography.inputValue(
+                        enabled: !saving,
+                      ),
+                      showDate: true,
+                      showDateWhenDisabled: next != null,
+                      onDateChanged: saving
+                          ? null
+                          : (date) =>
+                                setState(() => next = DateUtils.dateOnly(date)),
+                      daysBefore: days,
+                      onEnabledChanged: saving
+                          ? null
+                          : (value) => setState(() => reminder = value),
+                      onDaysChanged: saving
+                          ? null
+                          : (value) => setState(() => days = value),
+                    ),
+                    if (next != null && !reminder)
+                      TextButton(
+                        onPressed: saving
+                            ? null
+                            : () => setState(() => next = null),
+                        child: const Text('Quitar fecha'),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     ),
   );
-  Future<void> _pickAppliedDate() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final date = await CustomDateField.pickDate(
-      context,
-      value: applied,
-      lastDate: DateTime.now(),
-    );
-    if (date == null || !mounted) return;
-    setState(() {
-      applied = DateUtils.dateOnly(date);
-      if (next?.isAfter(applied) == false) next = null;
+  Future<void> _cancel() async {
+    if (_changed) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => ConfirmDialog(
+          title: '¿Está seguro de cancelar la edición?',
+          description: 'Los cambios realizados se perderán.',
+          confirmLabel: 'Descartar cambios',
+          closeOnConfirm: false,
+          onConfirm: () => Navigator.pop(dialogContext, true),
+        ),
+      );
+      if (discard != true || !mounted) return;
+    }
+    setState(() => _leaving = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Navigator.pop(context);
     });
   }
 
@@ -1219,8 +1648,25 @@ class _DewormingFormState extends State<_DewormingForm> {
     setState(() {
       type = value;
       productTypeId = null;
-      productTypes = widget.service.productTypes(type);
+      productTypeName = null;
+      productTypes = _loadProductTypes();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _initialValues ??= _values);
+      });
     });
+  }
+
+  Future<Map<String, String>> _loadProductTypes() async {
+    final requestedType = type;
+    final options = await widget.service.productTypes(requestedType);
+    final name = options[productTypeId];
+    if (mounted &&
+        requestedType == type &&
+        name != null &&
+        name != productTypeName) {
+      setState(() => productTypeName = name);
+    }
+    return options;
   }
 
   Widget _productTypeField() => FutureBuilder<Map<String, String>>(
@@ -1249,7 +1695,10 @@ class _DewormingFormState extends State<_DewormingForm> {
             isInline: true,
             scrollIntoViewOnOpen: false,
             preserveOrder: true,
-            onChanged: (value) => setState(() => productTypeId = value),
+            onChanged: (value) => setState(() {
+              productTypeId = value;
+              productTypeName = options[value];
+            }),
             showClearOption: false,
           ),
           if (snapshot.hasError && !loading)
@@ -1258,9 +1707,7 @@ class _DewormingFormState extends State<_DewormingForm> {
               child: TextButton(
                 onPressed: saving
                     ? null
-                    : () => setState(
-                        () => productTypes = widget.service.productTypes(type),
-                      ),
+                    : () => setState(() => productTypes = _loadProductTypes()),
                 child: const Text('Reintentar cargar tipos de producto'),
               ),
             ),
@@ -1270,15 +1717,14 @@ class _DewormingFormState extends State<_DewormingForm> {
   );
 
   Widget _weightInput(TextEditingController controller, String suffix) =>
-      CustomTextField(
-        label: '',
-        hint: '- $suffix',
-        suffixText: suffix,
-        suffixTextWhenNotEmpty: true,
+      animalWeightInput(
         controller: controller,
+        unit: suffix,
         enabled: !saving,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        validator: (value) => _validWeight(value) ? null : 'Peso inválido',
+        validator: (value) =>
+            unit == suffix.toUpperCase() && !_validWeight(value)
+            ? 'Peso inválido'
+            : null,
         onChanged: (_) => setState(() => _sync(suffix == 'kg')),
       );
 
@@ -1304,7 +1750,9 @@ class _DewormingFormState extends State<_DewormingForm> {
     return DashedFilePicker(
       hasSelectedFile: false,
       onTap: saving || pickingLabel ? null : _pickLabel,
-      title: 'Pulsa aquí para subir una imagen',
+      title: widget.editing?.hasLabel == true
+          ? 'Pulsa aquí para reemplazar la etiqueta'
+          : 'Pulsa aquí para subir una imagen',
       formats: 'PNG, JPG o JPEG',
       sizeLimit: 'hasta 1 MiB',
       singleLineMetadata: true,
@@ -1364,14 +1812,17 @@ class _DewormingFormState extends State<_DewormingForm> {
     }
   }
 
-  bool _validWeight(String? value) {
-    final parsed = double.tryParse((value ?? '').replaceAll(',', '.'));
-    return parsed != null && parsed.isFinite && parsed > 0;
-  }
-
   String get _savedDose {
     final value = dose.text.trim();
-    return _numericDose.hasMatch(value) ? '$value ml' : value;
+    return _numericDose.hasMatch(value) ? '$value $_doseUnit' : value;
+  }
+
+  String get _weightText => (unit == 'KG' ? kg : lb).text.trim();
+
+  bool _validWeight(String? value) {
+    if (value == null || value.trim().isEmpty) return true;
+    final parsed = double.tryParse(value.replaceAll(',', '.'));
+    return parsed != null && parsed.isFinite && parsed > 0;
   }
 
   Widget _input(
@@ -1399,4 +1850,32 @@ class _DewormingFormState extends State<_DewormingForm> {
           : validator?.call(value),
     ),
   );
+}
+
+String _dewormingTypeLabel(String type) => switch (type) {
+  'INTERNAL' => 'Interna',
+  'EXTERNAL' => 'Externa',
+  'MIXED' => 'Mixta',
+  _ => type,
+};
+
+String dewormingDoseUnit(String? productName) =>
+    switch (productName?.trim().toLowerCase()) {
+      'tableta' ||
+      'tableta o comprimidos' ||
+      'tableta o comprimido' ||
+      'tableta masticable' ||
+      'tabletas masticables' => 'Tabletas',
+      'pipeta' || 'collar' || 'collares' => 'ud',
+      final String name when name.startsWith('collar ') => 'ud',
+      'pasta oral' => 'g',
+      _ => 'ml',
+    };
+
+String editableDewormingDose(String saved) {
+  final match = RegExp(
+    r'^(\d+(?:[.,]\d*)?)\s+(?:ml|Tabletas|ud|g)$',
+    caseSensitive: false,
+  ).firstMatch(saved.trim());
+  return match?.group(1) ?? saved;
 }

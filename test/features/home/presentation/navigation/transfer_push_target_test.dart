@@ -36,10 +36,42 @@ void main() {
     },
   );
 
+  test('vínculo directo exige el mismo aviso, tipo y animal autorizado', () {
+    const type = NotificationItem.genealogyLinkAdded;
+    const animal = '44444444-4444-4444-8444-444444444444';
+    final data = {
+      'schemaVersion': '1',
+      'type': type,
+      'notificationId': valid['notificationId'],
+      'animalId': animal,
+      'relationship': 'SIBLING',
+      'sourceName': 'Luna',
+      'targetName': 'Thor',
+    };
+    final target = TransferPushTarget.parse(data)!;
+    NotificationItem notice(String id, String kind, String animalId) =>
+        NotificationItem(
+          id: id,
+          transferId: '',
+          type: kind,
+          animalId: animalId,
+          title: '',
+          text: '',
+        );
+    final id = target.notificationId;
+    expect(target.matches(notice(id, type, animal)), isTrue);
+    expect(target.matches(notice('other', type, animal)), isFalse);
+    expect(
+      target.matches(notice(id, NotificationItem.genealogyLinkRemoved, animal)),
+      isFalse,
+    );
+    expect(target.matches(notice(id, type, 'other')), isFalse);
+    expect(TransferPushTarget.parse({...data, 'animalId': '../other'}), isNull);
+  });
+
   test('rechaza los pushes que no son solicitudes recibidas', () {
     expect(TransferPushTarget.parse(valid), isNotNull);
     for (final changes in [
-      {'type': 'ANIMAL_TRANSFER_ACCEPTED'},
       {'type': 'AGENDA_REMINDER'},
       {'schemaVersion': '2'},
       {'transferId': '../other'},
@@ -49,6 +81,31 @@ void main() {
     }
   });
 
+  for (final type in ['ANIMAL_TRANSFER_ACCEPTED', 'ANIMAL_TRANSFER_REJECTED']) {
+    test('validates $type against the notice type and transfer ID', () {
+      final target = TransferPushTarget.parse({...valid, 'type': type})!;
+      NotificationItem notice(String noticeType, String transfer) =>
+          NotificationItem(
+            id: valid['notificationId'] as String,
+            transferId: transfer,
+            title: '',
+            text: '',
+            type: noticeType,
+          );
+      expect(target.isTransferResult, isTrue);
+      expect(
+        target.matches(notice(type, valid['transferId'] as String)),
+        isTrue,
+      );
+      expect(
+        target.matches(
+          notice('ANIMAL_TRANSFER_RECEIVED', valid['transferId'] as String),
+        ),
+        isFalse,
+      );
+      expect(target.matches(notice(type, 'other')), isFalse);
+    });
+  }
   test('valida la solicitud de genealogía contra el aviso del servidor', () {
     const requestId = '33333333-3333-4333-8333-333333333333';
     final data = {
@@ -76,14 +133,32 @@ void main() {
       isNull,
     );
     for (final type in [
-      NotificationItem.genealogyAccepted,
-      'ANIMAL_GENEALOGY_REJECTED',
-      'ANIMAL_GENEALOGY_RESPONSE_ACCEPTED',
-      'ANIMAL_GENEALOGY_RESPONSE_REJECTED',
-      'ANIMAL_GENEALOGY_EXPIRED',
+      NotificationItem.genealogyResponseAccepted,
+      NotificationItem.genealogyResponseRejected,
     ]) {
       expect(TransferPushTarget.parse({...data, 'type': type}), isNull);
     }
+    for (final type in NotificationItem.genealogySenderResults) {
+      final result = TransferPushTarget.parse({...data, 'type': type})!;
+      NotificationItem notice(String kind, String id) => NotificationItem(
+        id: valid['notificationId'] as String,
+        transferId: '',
+        genealogyRequestId: id,
+        type: kind,
+        title: '',
+        text: '',
+      );
+      expect(result.matches(notice(type, requestId)), isTrue);
+      expect(result.matches(notice(type, 'other')), isFalse);
+      expect(
+        result.matches(notice(NotificationItem.genealogyReceived, requestId)),
+        isFalse,
+      );
+    }
+    expect(
+      TransferPushTarget.parse({...data, 'type': 'ANIMAL_GENEALOGY_EXPIRED'}),
+      isNull,
+    );
   });
 
   test('exige que el aviso del servidor corresponda a la ruta del push', () {

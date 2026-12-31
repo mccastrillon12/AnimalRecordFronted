@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:animal_record/features/home/domain/usecases/animal_history_usecases.dart';
 import 'package:animal_record/core/errors/failure.dart';
 import 'dart:convert';
@@ -9,7 +10,7 @@ import 'package:animal_record/features/home/domain/entities/update_animal_params
 import 'package:animal_record/features/home/data/services/animal_history_cache.dart';
 import 'package:animal_record/features/home/domain/entities/animal_transfer_data.dart';
 import 'package:animal_record/features/home/domain/repositories/animal_transfer_repository.dart';
-import 'package:animal_record/features/home/domain/usecases/confirm_animal_picture_usecase.dart';
+import 'package:animal_record/features/home/domain/usecases/delete_animal_picture_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/create_animal_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animals_by_owner_usecase.dart';
@@ -31,8 +32,8 @@ class MockGetAnimalByIdUseCase extends Mock implements GetAnimalByIdUseCase {}
 
 class MockUpdateAnimalUseCase extends Mock implements UpdateAnimalUseCase {}
 
-class MockConfirmAnimalPictureUseCase extends Mock
-    implements ConfirmAnimalPictureUseCase {}
+class MockDeleteAnimalPictureUseCase extends Mock
+    implements DeleteAnimalPictureUseCase {}
 
 class MockSearchAnimalsUseCase extends Mock implements SearchAnimalsUseCase {}
 
@@ -45,6 +46,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late MockGetAnimalsByOwnerUseCase getAnimalsByOwnerUseCase;
   late MockUploadAnimalPictureUseCase uploadAnimalPictureUseCase;
+  late MockDeleteAnimalPictureUseCase deleteAnimalPictureUseCase;
   late AnimalCubit cubit;
 
   const ownerId = 'owner-1';
@@ -84,12 +86,13 @@ void main() {
   setUp(() {
     getAnimalsByOwnerUseCase = MockGetAnimalsByOwnerUseCase();
     uploadAnimalPictureUseCase = MockUploadAnimalPictureUseCase();
+    deleteAnimalPictureUseCase = MockDeleteAnimalPictureUseCase();
     cubit = AnimalCubit(
       createAnimalUseCase: MockCreateAnimalUseCase(),
       getAnimalsByOwnerUseCase: getAnimalsByOwnerUseCase,
       getAnimalByIdUseCase: MockGetAnimalByIdUseCase(),
       updateAnimalUseCase: MockUpdateAnimalUseCase(),
-      confirmAnimalPictureUseCase: MockConfirmAnimalPictureUseCase(),
+      deleteAnimalPictureUseCase: deleteAnimalPictureUseCase,
       searchAnimalsUseCase: MockSearchAnimalsUseCase(),
       uploadAnimalPictureUseCase: uploadAnimalPictureUseCase,
     );
@@ -126,7 +129,7 @@ void main() {
         getAnimalsByOwnerUseCase: getAnimalsByOwnerUseCase,
         getAnimalByIdUseCase: cubit.getAnimalByIdUseCase,
         updateAnimalUseCase: cubit.updateAnimalUseCase,
-        confirmAnimalPictureUseCase: cubit.confirmAnimalPictureUseCase,
+        deleteAnimalPictureUseCase: deleteAnimalPictureUseCase,
         searchAnimalsUseCase: cubit.searchAnimalsUseCase,
         uploadAnimalPictureUseCase: uploadAnimalPictureUseCase,
         historicalAnimalLoader: LoadHistoricalAnimalUseCase(
@@ -240,11 +243,11 @@ void main() {
         ),
       );
       await cubit.updateProfilePicture(animalId, imagePath);
-      await cubit.deleteProfilePicture(animalId);
+      await cubit.deleteProfilePicture(historical);
       verifyZeroInteractions(cubit.getAnimalByIdUseCase as Mock);
       verifyZeroInteractions(cubit.updateAnimalUseCase as Mock);
       verifyZeroInteractions(uploadAnimalPictureUseCase);
-      verifyZeroInteractions(cubit.confirmAnimalPictureUseCase as Mock);
+      verifyZeroInteractions(deleteAnimalPictureUseCase);
       expect(cubit.animals.single.isActive, isTrue);
       expect(cubit.animals.single.canWrite, isFalse);
 
@@ -298,6 +301,91 @@ void main() {
     expect(cubit.animals, [originalAnimal]);
     verify(() => getAnimalsByOwnerUseCase(ownerId)).called(2);
   });
+
+  test('conserva la foto hasta que se confirme la eliminación', () async {
+    final response = Completer<Either<Failure, void>>();
+    when(
+      () => getAnimalsByOwnerUseCase(ownerId),
+    ).thenAnswer((_) async => const Right([updatedAnimal]));
+    when(
+      () => deleteAnimalPictureUseCase(animalId),
+    ).thenAnswer((_) => response.future);
+    await cubit.loadAnimals(ownerId);
+
+    final deletion = cubit.deleteProfilePicture(updatedAnimal);
+    expect(cubit.animals.single.profilePictureUrl, finalUrl);
+    response.complete(const Right(null));
+
+    expect(await deletion, isNull);
+    expect(cubit.animals.single.profilePictureUrl, isNull);
+    expect(cubit.state, isA<AnimalsLoaded>());
+  });
+
+  test('recarga la ficha tras un conflicto al eliminar la foto', () async {
+    const conflict = ServerFailure('La foto cambió.', statusCode: 409);
+    final details = cubit.getAnimalByIdUseCase as MockGetAnimalByIdUseCase;
+    when(
+      () => getAnimalsByOwnerUseCase(ownerId),
+    ).thenAnswer((_) async => const Right([originalAnimal]));
+    when(
+      () => deleteAnimalPictureUseCase(animalId),
+    ).thenAnswer((_) async => const Left(conflict));
+    when(
+      () => details(animalId),
+    ).thenAnswer((_) async => const Right(updatedAnimal));
+    await cubit.loadAnimals(ownerId);
+
+    expect(await cubit.deleteProfilePicture(originalAnimal), conflict);
+    verifyInOrder([
+      () => deleteAnimalPictureUseCase(animalId),
+      () => details(animalId),
+    ]);
+    expect(cubit.state, const AnimalsLoaded([updatedAnimal]));
+  });
+
+  test('conserva la foto cuando la API devuelve 403', () async {
+    const forbidden = ServerFailure('Sin permiso.', statusCode: 403);
+    when(
+      () => getAnimalsByOwnerUseCase(ownerId),
+    ).thenAnswer((_) async => const Right([updatedAnimal]));
+    when(
+      () => deleteAnimalPictureUseCase(animalId),
+    ).thenAnswer((_) async => const Left(forbidden));
+    await cubit.loadAnimals(ownerId);
+
+    expect(await cubit.deleteProfilePicture(updatedAnimal), forbidden);
+    expect(cubit.state, const AnimalsLoaded([updatedAnimal]));
+  });
+
+  test(
+    'recupera la ficha antes de reintentar si falló la recarga del 409',
+    () async {
+      const conflict = ServerFailure('La foto cambió.', statusCode: 409);
+      final details = cubit.getAnimalByIdUseCase as MockGetAnimalByIdUseCase;
+      when(
+        () => getAnimalsByOwnerUseCase(ownerId),
+      ).thenAnswer((_) async => const Right([originalAnimal]));
+      when(
+        () => deleteAnimalPictureUseCase(animalId),
+      ).thenAnswer((_) async => const Left(conflict));
+      when(
+        () => details(animalId),
+      ).thenAnswer((_) async => const Left(ServerFailure('Sin conexión.')));
+      await cubit.loadAnimals(ownerId);
+
+      expect(
+        await cubit.deleteProfilePicture(originalAnimal),
+        isA<ServerFailure>(),
+      );
+      when(
+        () => details(animalId),
+      ).thenAnswer((_) async => const Right(updatedAnimal));
+      expect(await cubit.deleteProfilePicture(originalAnimal), conflict);
+
+      verify(() => deleteAnimalPictureUseCase(animalId)).called(1);
+      expect(cubit.state, const AnimalsLoaded([updatedAnimal]));
+    },
+  );
 
   test('mantiene los estados de carga y éxito al subir una imagen', () async {
     var loadCount = 0;

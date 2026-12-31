@@ -2,7 +2,29 @@ import 'package:animal_record/core/network/api_client.dart';
 import 'package:dio/dio.dart';
 import 'package:uuid/uuid.dart';
 
+enum WeightRecordOrigin {
+  manual,
+  clinicalHistory,
+  deworming,
+  unknown;
+
+  static WeightRecordOrigin fromApi(Object? value) => switch (value) {
+    'MANUAL' => manual,
+    'CLINICAL_HISTORY' => clinicalHistory,
+    'DEWORMING' => deworming,
+    _ => unknown,
+  };
+}
+
 class AnimalWeightRecord {
+  final WeightRecordOrigin origin;
+  bool get canModify => origin == WeightRecordOrigin.manual;
+
+  void requireManualOrigin() {
+    if (!canModify)
+      throw StateError('Solo se pueden modificar pesos manuales.');
+  }
+
   final String id;
   final DateTime date;
   final double weightKg;
@@ -10,6 +32,7 @@ class AnimalWeightRecord {
   final int version;
 
   const AnimalWeightRecord({
+    required this.origin,
     required this.id,
     required this.date,
     required this.weightKg,
@@ -19,6 +42,7 @@ class AnimalWeightRecord {
 
   factory AnimalWeightRecord.fromJson(Map<String, dynamic> json) =>
       AnimalWeightRecord(
+        origin: WeightRecordOrigin.fromApi(json['source']),
         id: json['id'].toString(),
         date: DateTime.parse(json['date'].toString()),
         weightKg: (json['weightKg'] as num).toDouble(),
@@ -184,6 +208,7 @@ class AnimalWeightService {
     double weight,
     String unit,
   ) async {
+    record.requireManualOrigin();
     await client.put(
       '/animals/${Uri.encodeComponent(animalId)}/weights/${Uri.encodeComponent(record.id)}',
       data: {..._body(date, weight, unit), 'version': record.version},
@@ -192,6 +217,7 @@ class AnimalWeightService {
   }
 
   Future<void> delete(String animalId, AnimalWeightRecord record) async {
+    record.requireManualOrigin();
     await client.delete(
       '/animals/${Uri.encodeComponent(animalId)}/weights/${Uri.encodeComponent(record.id)}',
       queryParameters: {'version': record.version},

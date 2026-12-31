@@ -1,3 +1,6 @@
+import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
+import 'package:animal_record/core/widgets/menus/app_popup_action_menu.dart';
+import 'package:animal_record/features/home/presentation/utils/genealogy_species_feedback.dart';
 import 'package:animal_record/features/home/presentation/navigation/deworming_notification_destination.dart';
 import 'dart:async';
 import 'package:animal_record/features/home/presentation/navigation/vaccination_notification_destination.dart';
@@ -43,6 +46,7 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
     this.notifications,
     this.previewCache,
     this.initialNotification,
+    this.openInitialNotification = false,
   });
 
   final AnimalTransferRepository repository;
@@ -50,6 +54,7 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
   final TransferNotificationsCubit? notifications;
   final IncomingTransferPreviewRepository? previewCache;
   final NotificationItem? initialNotification;
+  final bool openInitialNotification;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +63,7 @@ class AnimalTransferNotificationsScreen extends StatelessWidget {
       push: push,
       previewCache: previewCache,
       initialNotification: initialNotification,
+      openInitialNotification: openInitialNotification,
     );
     if (notifications case final cubit?) {
       return BlocProvider.value(value: cubit, child: body);
@@ -75,12 +81,14 @@ class _NotificationsBody extends StatefulWidget {
     this.push,
     this.previewCache,
     this.initialNotification,
+    required this.openInitialNotification,
   });
 
   final AnimalTransferRepository repository;
   final PushNotifications? push;
   final IncomingTransferPreviewRepository? previewCache;
   final NotificationItem? initialNotification;
+  final bool openInitialNotification;
 
   @override
   State<_NotificationsBody> createState() => _NotificationsBodyState();
@@ -115,7 +123,15 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     _focusedNotification = widget.initialNotification;
     if (_ownerId case final id?) {
       _cubit.useAccount(id);
-      unawaited(_cubit.ensureLoaded());
+      unawaited(_cubit.refresh(reconcile: true));
+    }
+    if (widget.openInitialNotification && _focusedNotification != null) {
+      final item = _focusedNotification!;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _sameAccount) {
+          unawaited(_open(item, [if (item.readAt == null) item.id]));
+        }
+      });
     }
     _received = widget.push?.received.listen((message) {
       if (TransferPushTarget.parse(message.data) != null && _active) {
@@ -127,7 +143,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       onResume: () {
         _active = true;
         if (_sameAccount) {
-          unawaited(_cubit.checkForUpdates());
+          unawaited(_cubit.refresh(reconcile: true));
         }
       },
       onHide: () => _active = false,
@@ -150,7 +166,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
 
   Future<void> _refreshInbox() async {
     if (!_sameAccount) return;
-    await _cubit.refresh();
+    await _cubit.refresh(reconcile: true);
   }
 
   Future<void> _markRead(Iterable<String> ids) async {
@@ -187,6 +203,10 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       } finally {
         _opening = false;
       }
+      return;
+    }
+    if (NotificationItem.genealogyResultTypes.contains(item.type)) {
+      await _openGenealogyResult(item, unreadIds);
       return;
     }
     if (item.isGenealogy) {
@@ -239,7 +259,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       if (feedback != null ||
           !item.isTransferInvitation ||
           detail.request.status != 'PENDING') {
-        if (item.readAt == null) await _cubit.markRead(item.id);
+        await _markRead(unreadIds);
         return;
       }
       navigated = true;
@@ -257,7 +277,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       );
       if (item.readAt == null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _sameAccount) unawaited(_cubit.markRead(item.id));
+          if (mounted && _sameAccount) unawaited(_markRead(unreadIds));
         });
       }
       await navigation;
@@ -317,9 +337,6 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       item: item,
       calendarMessage: calendarMessage,
       onOpen: () => _open(item, unreadIds),
-      onRead: unreadIds.isNotEmpty && !loading
-          ? () => _markRead(unreadIds)
-          : null,
     );
     final eventId = item.calendarEventId;
     if (!item.isCalendarReminder ||
@@ -356,12 +373,144 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
     }
   }
 
-  Future<void> _openGenealogy(String animalId) async {
+  Widget _inboxRow(NotificationItem item, List<String> ids, bool loading) {
+    const menuButtonWidth = 48.0;
+    final unread = ids.isNotEmpty;
+    final effective = unread && item.readAt != null
+        ? item.withReadAt(null)
+        : item;
+    return Column(
+      key: ValueKey('inbox-${item.id}'),
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: item.isGenealogy
+                  ? _genealogyRow(effective, ids)
+                  : _notificationRow(effective, ids, loading: loading),
+            ),
+            if (unread)
+              IconButton(
+                tooltip: 'Marcar como leída',
+                onPressed: loading ? null : () => _markRead(ids),
+                icon: const Icon(Icons.check, color: AppColors.greyMedio),
+              )
+            else
+              AppPopupActionMenu<String>(
+                keepOpeningPosition: true,
+                enabled: !loading,
+                position: PopupMenuPosition.under,
+                offset: const Offset(-menuButtonWidth / 2, 0),
+                menuPadding: EdgeInsets.zero,
+                trigger: const SizedBox.square(
+                  dimension: menuButtonWidth,
+                  child: Center(
+                    child: Icon(
+                      Icons.more_vert,
+                      color: AppColors.greyMedio,
+                      semanticLabel: 'Opciones de notificación',
+                    ),
+                  ),
+                ),
+                actions: const [
+                  AppPopupMenuAction(
+                    value: 'unread',
+                    label: 'Marcar no leída',
+                    icon: Icons.mark_email_unread_outlined,
+                    iconColor: AppColors.greyMedio,
+                  ),
+                  AppPopupMenuAction(
+                    value: 'delete',
+                    label: 'Eliminar',
+                    iconAsset: 'assets/icons/icon_trash.svg',
+                    iconColor: AppColors.errorRojo,
+                    textColor: AppColors.errorRojo,
+                  ),
+                ],
+                onSelected: (action) =>
+                    _changeNotice(item, delete: action == 'delete'),
+              ),
+          ],
+        ),
+        const Divider(height: 1),
+      ],
+    );
+  }
+
+  Future<void> _changeNotice(
+    NotificationItem item, {
+    required bool delete,
+  }) async {
+    if (!_sameAccount) return;
+    if (delete) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => ConfirmDialog(
+          title: 'Eliminar notificación',
+          description: '¿Está seguro de que desea eliminar esta notificación?',
+          confirmLabel: 'Eliminar',
+          closeOnConfirm: false,
+          onConfirm: () => Navigator.of(dialogContext).pop(true),
+        ),
+      );
+      if (confirmed != true || !mounted || !_sameAccount) return;
+    }
+    if (_focusedNotification?.id == item.id) {
+      setState(() => _focusedNotification = null);
+    }
+    await _cubit.changeNotice(item.id, delete: delete);
+  }
+
+  Future<void> _openGenealogyResult(
+    NotificationItem item,
+    List<String> unreadIds,
+  ) async {
+    if (_opening || !_sameAccount) return;
+    _opening = true;
+    try {
+      await _markRead(unreadIds);
+      if (!mounted || !_sameAccount) return;
+      final requestId = item.genealogyRequestId;
+      final request = requestId == null
+          ? null
+          : await _cubit.genealogyRequest(
+              requestId,
+              () => di.sl<AnimalGenealogyRepository>().request(requestId),
+            );
+      if (!mounted ||
+          !_sameAccount ||
+          request == null ||
+          request.id != requestId ||
+          request.incoming ||
+          (request.status != 'ACCEPTED' && request.status != 'REJECTED')) {
+        return;
+      }
+      final id =
+          request.initiatorAnimalId ?? request.sourceAnimalId ?? item.animalId;
+      if (id == null || id.trim().isEmpty) {
+        ErrorDisplay.showError(
+          context,
+          'No se pudo identificar el animal de la solicitud.',
+        );
+        return;
+      }
+      await _openGenealogy(id, requireOwnership: true);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _openGenealogy(
+    String animalId, {
+    bool requireOwnership = false,
+  }) async {
     try {
       final result = await di.sl<GetAnimalByIdUseCase>()(animalId);
       if (!mounted || !_sameAccount) return;
       final animal = result.fold((_) => null, (animal) => animal);
-      if (animal?.id == animalId) {
+      if (animal?.id == animalId &&
+          (!requireOwnership || animal?.ownerId == _ownerId)) {
         await Navigator.of(context).push<void>(
           MaterialPageRoute(
             builder: (_) => AnimalGenealogyScreen(
@@ -422,9 +571,14 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       if (accept && status == 'ACCEPTED' && mounted && _sameAccount) {
         await _openGenealogy(animalId ?? updated.targetAnimalId);
       }
-    } catch (_) {
+    } catch (error) {
       if (mounted && _sameAccount) {
-        ErrorDisplay.showError(context, 'No se pudo registrar la decisión.');
+        final message = genealogySpeciesError(error);
+        if (message != null) updated = request;
+        ErrorDisplay.showError(
+          context,
+          message ?? 'No se pudo registrar la decisión.',
+        );
       }
     } finally {
       _decisionsInProgress.remove(request.id);
@@ -467,6 +621,9 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
               final request = snapshot.data;
               final code = request?.codeFor(animalId) ?? '';
               final received = item.type == NotificationItem.genealogyReceived;
+              final isSenderResult =
+                  request?.incoming != true &&
+                  NotificationItem.genealogySenderResults.contains(item.type);
               final canDecide = received && request?.canDecide == true;
               return FutureBuilder<({String code, String species})?>(
                 future:
@@ -483,6 +640,9 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                   request: request,
                   code: code.isEmpty ? icon.data?.code ?? '' : code,
                   species: code.isEmpty ? icon.data?.species ?? '' : '',
+                  onOpen: isSenderResult
+                      ? () => unawaited(_open(item, unreadIds))
+                      : null,
                   onRead: item.type == NotificationItem.genealogyLinkAdded
                       ? () => unawaited(_open(item, unreadIds))
                       : unreadIds.isEmpty
@@ -554,6 +714,11 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
       appBar: AppBar(
         toolbarHeight: 80,
         backgroundColor: Colors.transparent,
+        flexibleSpace: const SizedBox.expand(
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: AppColors.backgroundDegrade),
+          ),
+        ),
         foregroundColor: AppColors.white,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -562,11 +727,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
           message: MaterialLocalizations.of(context).backButtonTooltip,
           child: AppBackButton(onPressed: () => Navigator.maybePop(context)),
         ),
-        flexibleSpace: const SizedBox.expand(
-          child: DecoratedBox(
-            decoration: BoxDecoration(gradient: AppColors.backgroundDegrade),
-          ),
-        ),
+
         centerTitle: true,
         title: Row(
           mainAxisSize: MainAxisSize.min,
@@ -588,9 +749,22 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
               child: Text('Inicia sesión para ver tus notificaciones.'),
             )
           : BlocBuilder<TransferNotificationsCubit, TransferNotificationsState>(
-              builder: (context, state) => _whenInboxReady(
-                state,
-                () => Column(
+              builder: (context, state) => _whenInboxReady(state, () {
+                final rows = _notificationRows(
+                  _itemsWithFocus(state.items),
+                  focusedId:
+                      widget.openInitialNotification ||
+                          NotificationItem.senderResults.contains(
+                            _focusedNotification?.type,
+                          )
+                      ? _focusedNotification?.id
+                      : null,
+                ).toList();
+                bool isNew(
+                  ({NotificationItem item, List<String> unreadIds}) r,
+                ) => r.unreadIds.isNotEmpty;
+                final previous = rows.where((r) => !isNew(r)).toList();
+                return Column(
                   children: [
                     ColoredBox(
                       color: AppColors.bgBlancoAntiFlash,
@@ -605,7 +779,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                               child: Text(
                                 state.unreadCount == null
                                     ? 'Nuevas'
-                                    : 'Nuevas (${state.unreadCount})',
+                                    : 'Nuevas ($unread)',
                                 style: AppTypography.body4,
                               ),
                             ),
@@ -622,9 +796,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                                   tapTargetSize:
                                       MaterialTapTargetSize.shrinkWrap,
                                 ),
-                                onPressed:
-                                    state.loading ||
-                                        (state.unreadCount ?? 0) == 0
+                                onPressed: state.loading || unread == 0
                                     ? null
                                     : _cubit.markAllRead,
                                 child: const Text(
@@ -643,7 +815,7 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                         child: CustomScrollView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           slivers: [
-                            if (_itemsWithFocus(state.items).isEmpty &&
+                            if (rows.isEmpty &&
                                 !state.loading &&
                                 state.error == null &&
                                 state.cursor == null)
@@ -671,19 +843,30 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                                         child: const Text('Actualizar'),
                                       ),
                                     ),
-                                  for (final row in _notificationRows(
-                                    _itemsWithFocus(state.items),
-                                  )) ...[
-                                    if (row.item.isGenealogy)
-                                      _genealogyRow(row.item, row.unreadIds)
-                                    else
-                                      _notificationRow(
-                                        row.item,
-                                        row.unreadIds,
-                                        loading: state.loading,
+                                  for (final row in rows.where(isNew))
+                                    _inboxRow(
+                                      row.item,
+                                      row.unreadIds,
+                                      state.loading,
+                                    ),
+                                  if (previous.isNotEmpty)
+                                    Container(
+                                      color: AppColors.bgBlancoAntiFlash,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: AppSpacing.m,
+                                        vertical: AppSpacing.xs,
                                       ),
-                                    const Divider(height: 1),
-                                  ],
+                                      child: Text(
+                                        'Notificaciones previas',
+                                        style: AppTypography.body4,
+                                      ),
+                                    ),
+                                  for (final row in previous)
+                                    _inboxRow(
+                                      row.item,
+                                      const [],
+                                      state.loading,
+                                    ),
                                   if (state.cursor != null)
                                     TextButton(
                                       onPressed: state.loading
@@ -698,8 +881,8 @@ class _NotificationsBodyState extends State<_NotificationsBody> {
                       ),
                     ),
                   ],
-                ),
-              ),
+                );
+              }),
             ),
     );
   }
@@ -736,10 +919,15 @@ int? _outcomeCount(NotificationItem item) => item.itemIds.isNotEmpty
       );
 
 Iterable<({NotificationItem item, List<String> unreadIds})> _notificationRows(
-  List<NotificationItem> items,
-) {
+  List<NotificationItem> items, {
+  String? focusedId,
+}) {
   final rows = _groupNotificationRows(items).indexed.toList();
   rows.sort((a, b) {
+    if (a.$2.item.id != b.$2.item.id) {
+      if (a.$2.item.id == focusedId) return -1;
+      if (b.$2.item.id == focusedId) return 1;
+    }
     final order = switch ((a.$2.item.createdAt, b.$2.item.createdAt)) {
       (final left?, final right?) => right.compareTo(left),
       (null, null) => 0,
@@ -844,13 +1032,13 @@ class _NotificationRow extends StatelessWidget {
   const _NotificationRow({
     required this.item,
     required this.onOpen,
-    this.onRead,
+
     this.calendarMessage,
   });
 
   final NotificationItem item;
   final VoidCallback onOpen;
-  final VoidCallback? onRead;
+
   final String? calendarMessage;
 
   static final _sentenceEnd = RegExp(r'[.!?…][»”"\]]*$');
@@ -1182,11 +1370,6 @@ class _NotificationRow extends StatelessWidget {
                   ),
                 ],
               ),
-            ),
-            IconButton(
-              onPressed: onRead,
-              tooltip: unread ? 'Marcar como leída' : 'Leída',
-              icon: const Icon(Icons.check, color: AppColors.greyMedio),
             ),
           ],
         ),

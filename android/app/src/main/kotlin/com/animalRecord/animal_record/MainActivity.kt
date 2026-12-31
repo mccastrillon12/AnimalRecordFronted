@@ -9,6 +9,7 @@ import android.database.Cursor
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -17,8 +18,10 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import io.flutter.embedding.android.FlutterFragment
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterShellArgs
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
@@ -44,6 +47,18 @@ class MainActivity : FlutterFragmentActivity() {
     private var methodChannel: MethodChannel? = null
     private var pendingDownload: PendingDownload? = null
     private var foregroundPushAlerts: ForegroundPushAlerts? = null
+    override fun onSaveInstanceState(outState: Bundle) {
+        // Android can kill the process when a permission is revoked. The debugger
+        // only resumes the initial launch, never a restored FlutterFragment.
+        for (fragment in supportFragmentManager.fragments.filterIsInstance<FlutterFragment>()) {
+            val args = fragment.flutterShellArgs
+            if (FlutterShellArgs.ARG_START_PAUSED in args.toArray()) {
+                args.remove(FlutterShellArgs.ARG_START_PAUSED)
+                fragment.arguments?.putStringArray("initialization_args", args.toArray())
+            }
+        }
+        super.onSaveInstanceState(outState)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)

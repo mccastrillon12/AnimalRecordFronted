@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/domain/services/transfer_expiry.dart';
 import 'dart:async';
 
 import 'package:animal_record/core/network/api_exception.dart';
@@ -32,7 +33,23 @@ class TransferRequestsCubit extends Cubit<TransferRequestsState> {
   final IncomingTransferPreviewRepository? previewCache;
   int _generation = 0;
   TransferRequestsCubit(this.repository, {this.previewCache})
-    : super(const TransferRequestsState());
+    : super(const TransferRequestsState()) {
+    _updates = TransferExpiry.of(repository).updates.listen((_) {
+      unawaited(
+        load(
+          direction: state.direction,
+          filter: state.filter,
+          forceRefresh: true,
+        ),
+      );
+    });
+  }
+  late final StreamSubscription<void> _updates;
+  @override
+  Future<void> close() {
+    _updates.cancel();
+    return super.close();
+  }
 
   Future<void> load({
     String direction = 'INCOMING',
@@ -190,6 +207,7 @@ class TransferDetailCubit extends Cubit<TransferDetailState> {
   final Map<String?, Future<void>> _imageRefreshes = {};
   final Map<String, DateTime> _imageRetries = {};
   _DecisionIntent? _pendingDecision;
+  late final StreamSubscription<void> _updates;
   Timer? _processingPoll;
   int _readGeneration = 0;
 
@@ -210,6 +228,11 @@ class TransferDetailCubit extends Cubit<TransferDetailState> {
                  cursor: initialDetail.page.nextCursor,
                ),
        ) {
+    _updates = TransferExpiry.of(repository).updates.listen((_) {
+      if (!state.loading && state.request?.status == 'PENDING') {
+        unawaited(refresh());
+      }
+    });
     final cached = previewCache?.peek(transferId);
     if (initialDetail != null) {
       _itemCursors.addEntries(
@@ -689,11 +712,17 @@ class TransferDetailCubit extends Cubit<TransferDetailState> {
         ),
       );
       if (statusCode == 409 || uncertain) await refresh();
+      if (!isClosed &&
+          statusCode == 409 &&
+          state.request?.status == 'EXPIRED') {
+        TransferExpiry.of(repository).refresh();
+      }
     }
   }
 
   @override
   Future<void> close() {
+    _updates.cancel();
     _processingPoll?.cancel();
     _pendingDecision = null;
     return super.close();

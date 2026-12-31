@@ -222,11 +222,50 @@ class _AnimalShareScreenState extends State<AnimalShareScreen> {
   }, failure: 'No se pudo guardar el código QR.');
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, viewport) =>
+        _buildScreen(viewport.maxWidth > viewport.maxHeight),
+  );
+
+  Widget _buildScreen(bool landscape) {
     final settings = _settings;
     final hasLink = settings?.url != null;
     final bodyStyle = AppTypography.body4.copyWith(color: AppColors.white);
 
+    final header = Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            AppSpacing.m,
+            landscape ? AppSpacing.xxs : AppSpacing.xl,
+            AppSpacing.m,
+            0,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const AppBackButton(label: 'Atrás'),
+              TextButton.icon(
+                onPressed: _openInfo,
+                iconAlignment: IconAlignment.end,
+                icon: const Icon(Icons.visibility, size: 22),
+                label: const Text('Ver Info.'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.white,
+                  disabledForegroundColor: AppColors.greyBordes,
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: landscape ? AppSpacing.xxs : AppSpacing.l),
+        Text(
+          'Compartir',
+          style: AppTypography.heading1.copyWith(color: AppColors.white),
+        ),
+        SizedBox(height: landscape ? AppSpacing.s : AppSpacing.xxl),
+      ],
+    );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
@@ -239,47 +278,45 @@ class _AnimalShareScreenState extends State<AnimalShareScreen> {
           child: SafeArea(
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.m,
-                        AppSpacing.xl,
-                        AppSpacing.m,
-                        0,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const AppBackButton(label: 'Atrás'),
-                          TextButton.icon(
-                            onPressed: _openInfo,
-                            iconAlignment: IconAlignment.end,
-                            icon: const Icon(Icons.visibility, size: 22),
-                            label: const Text('Ver Info.'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.white,
-                              disabledForegroundColor: AppColors.greyBordes,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.l),
-                    Text(
-                      'Compartir',
-                      style: AppTypography.heading1.copyWith(
-                        color: AppColors.white,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xxl),
-                    Expanded(
-                      child: hasLink
-                          ? _buildLinkContents(settings!, bodyStyle)
-                          : _buildPlaceholder(settings == null, bodyStyle),
-                    ),
-                  ],
+                constraints: BoxConstraints(maxWidth: landscape ? 900 : 480),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final qrSize = landscape
+                        ? (constraints.maxHeight - 176).clamp(144.0, 288.0)
+                        : 288.0;
+                    final content = hasLink
+                        ? ListView(
+                            padding: EdgeInsets.zero,
+                            children: [
+                              if (landscape) header,
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.l,
+                                  0,
+                                  AppSpacing.l,
+                                  AppSpacing.l,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: _linkContents(
+                                    settings!,
+                                    bodyStyle,
+                                    qrSize,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          )
+                        : _buildPlaceholder(settings == null, bodyStyle);
+                    if (landscape && hasLink) return content;
+                    return Column(
+                      children: [
+                        header,
+                        Expanded(child: content),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -320,105 +357,101 @@ class _AnimalShareScreenState extends State<AnimalShareScreen> {
     );
   }
 
-  Widget _buildLinkContents(AnimalShareSettings settings, TextStyle bodyStyle) {
+  List<Widget> _linkContents(
+    AnimalShareSettings settings,
+    TextStyle bodyStyle,
+    double qrSize,
+  ) {
     final animal = widget.animal;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.l,
-        0,
-        AppSpacing.l,
-        AppSpacing.l,
-      ),
-      children: [
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.s,
-            AppSpacing.xs,
-            AppSpacing.s,
-            AppSpacing.l,
-          ),
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: AppBorders.medium(),
-          ),
-          child: Column(
-            children: [
-              Image.memory(
-                _qr!,
-                width: 288,
-                fit: BoxFit.contain,
-                filterQuality: FilterQuality.none,
-                semanticLabel: 'Código QR del perfil de ${animal.name}',
-              ),
-              const SizedBox(height: AppSpacing.xxs),
-              Text(
-                '${animal.name} - ${animal.code}',
-                textAlign: TextAlign.center,
-                style: AppTypography.body1,
-              ),
-            ],
-          ),
+    return [
+      Container(
+        margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.s,
+          AppSpacing.xs,
+          AppSpacing.s,
+          AppSpacing.l,
         ),
-        const SizedBox(height: AppSpacing.xxl),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: AppBorders.medium(),
+        ),
+        child: Column(
           children: [
-            Expanded(
-              child: Builder(
-                builder: (context) => AnimalActionButton(
-                  iconPath: 'assets/icons/send-2.svg',
-                  label: 'Compartir',
-                  onTap: () => _share(context),
-                ),
-              ),
+            Image.memory(
+              _qr!,
+              width: qrSize,
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.none,
+              semanticLabel: 'Código QR del perfil de ${animal.name}',
             ),
-            Expanded(
-              child: AnimalActionButton(
-                iconPath: 'assets/icons/link-circle.svg',
-                label: 'Copiar enlace',
-                onTap: _copyLink,
-              ),
-            ),
-            Expanded(
-              child: AnimalActionButton(
-                iconPath: 'assets/icons/vuesax-bold-receive-square.svg',
-                label: 'Descargar QR',
-                onTap: _downloadQr,
-              ),
+            const SizedBox(height: AppSpacing.xxs),
+            Text(
+              '${animal.name} - ${animal.code}',
+              textAlign: TextAlign.center,
+              style: AppTypography.body1,
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xl),
-        Text(
-          'Configuraciones',
-          style: bodyStyle.copyWith(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: AppSpacing.xxs),
-        Text(
-          'Enciende o apaga las siguientes configuraciones dependiendo de qué tipo de información personal quieres compartir.',
-          style: AppTypography.body6.copyWith(
-            color: AppColors.white,
-            height: 1.55,
+      ),
+      SizedBox(height: qrSize < 288 ? AppSpacing.m : AppSpacing.xxl),
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Builder(
+              builder: (context) => AnimalActionButton(
+                iconPath: 'assets/icons/vuesax-bold-send-2.svg',
+                label: 'Compartir',
+                onTap: () => _share(context),
+              ),
+            ),
           ),
+          Expanded(
+            child: AnimalActionButton(
+              iconPath: 'assets/icons/vuesax-bold-link-circle.svg',
+              label: 'Copiar enlace',
+              onTap: _copyLink,
+            ),
+          ),
+          Expanded(
+            child: AnimalActionButton(
+              iconPath: 'assets/icons/vuesax-bold-receive-square1.svg',
+              label: 'Descargar QR',
+              onTap: _downloadQr,
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.xl),
+      Text(
+        'Configuraciones',
+        style: bodyStyle.copyWith(fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(height: AppSpacing.xxs),
+      Text(
+        'Enciende o apaga las siguientes configuraciones dependiendo de qué tipo de información personal quieres compartir.',
+        style: AppTypography.body6.copyWith(
+          color: AppColors.white,
+          height: 1.55,
         ),
-        const SizedBox(height: AppSpacing.m),
-        _preference(
-          'Mostrar número celular',
-          settings.showPhone,
-          (value) =>
-              _savePreferences(showPhone: value, showEmail: settings.showEmail),
-          bodyStyle,
-        ),
-        _preference(
-          'Mostrar correo electrónico',
-          settings.showEmail,
-          (value) =>
-              _savePreferences(showPhone: settings.showPhone, showEmail: value),
-          bodyStyle,
-        ),
-      ],
-    );
+      ),
+      const SizedBox(height: AppSpacing.m),
+      _preference(
+        'Mostrar número celular',
+        settings.showPhone,
+        (value) =>
+            _savePreferences(showPhone: value, showEmail: settings.showEmail),
+        bodyStyle,
+      ),
+      _preference(
+        'Mostrar correo electrónico',
+        settings.showEmail,
+        (value) =>
+            _savePreferences(showPhone: settings.showPhone, showEmail: value),
+        bodyStyle,
+      ),
+    ];
   }
 
   Widget _preference(

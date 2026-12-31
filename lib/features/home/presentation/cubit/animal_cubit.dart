@@ -8,7 +8,7 @@ import 'package:animal_record/features/home/domain/entities/update_animal_params
 import 'package:animal_record/features/home/domain/usecases/create_animal_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animals_by_owner_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/update_animal_usecase.dart';
-import 'package:animal_record/features/home/domain/usecases/confirm_animal_picture_usecase.dart';
+import 'package:animal_record/features/home/domain/usecases/delete_animal_picture_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/search_animals_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/upload_animal_picture_usecase.dart';
@@ -19,7 +19,7 @@ class AnimalCubit extends Cubit<AnimalState> {
   final GetAnimalsByOwnerUseCase getAnimalsByOwnerUseCase;
   final GetAnimalByIdUseCase getAnimalByIdUseCase;
   final UpdateAnimalUseCase updateAnimalUseCase;
-  final ConfirmAnimalPictureUseCase confirmAnimalPictureUseCase;
+  final DeleteAnimalPictureUseCase deleteAnimalPictureUseCase;
   final SearchAnimalsUseCase searchAnimalsUseCase;
   final UploadAnimalPictureUseCase uploadAnimalPictureUseCase;
   final LoadHistoricalAnimalUseCase? historicalAnimalLoader;
@@ -29,7 +29,7 @@ class AnimalCubit extends Cubit<AnimalState> {
     required this.getAnimalsByOwnerUseCase,
     required this.getAnimalByIdUseCase,
     required this.updateAnimalUseCase,
-    required this.confirmAnimalPictureUseCase,
+    required this.deleteAnimalPictureUseCase,
     required this.searchAnimalsUseCase,
     required this.uploadAnimalPictureUseCase,
     this.historicalAnimalLoader,
@@ -42,6 +42,8 @@ class AnimalCubit extends Cubit<AnimalState> {
   String? _currentOwnerId;
   int _ownerLoadGeneration = 0;
   bool _ownerLoadInProgress = false;
+  final _pictureDeletions = <String, Object>{};
+  final _pictureConflicts = <String, ServerFailure>{};
 
   String? get currentOwnerId => _currentOwnerId;
 
@@ -67,7 +69,11 @@ class AnimalCubit extends Cubit<AnimalState> {
 
     final generation = ++_ownerLoadGeneration;
     _ownerLoadInProgress = true;
-    if (!sameOwner) _animals = [];
+    if (!sameOwner) {
+      _animals = [];
+      _pictureDeletions.clear();
+      _pictureConflicts.clear();
+    }
     _currentOwnerId = ownerId;
     historicalAnimalLoader?.useAccount(ownerId);
     final preserveList = silent && sameOwner && state is AnimalsLoaded;
@@ -127,18 +133,7 @@ class AnimalCubit extends Cubit<AnimalState> {
       (failure) =>
           emit(AnimalError(failure.message, existingAnimals: _animals)),
       (animal) {
-        // Update the animal in the local cache
-        _animals = List.of(_animals);
-        final index = _animals.indexWhere(
-          (a) => a.id == animal.id && !a.isHistorical,
-        );
-        if (index != -1) {
-          _animals[index] = animal.withOwnershipAccessFrom(_animals[index]);
-        } else {
-          _animals.add(animal);
-        }
-
-        // Just emit loaded state so the UI rebuilds without showing a success message
+        _cacheAnimalDetails(animal);
         emit(AnimalsLoaded(_animals));
       },
     );
@@ -241,7 +236,9 @@ class AnimalCubit extends Cubit<AnimalState> {
   ///
   /// The upload workflow is coordinated by [UploadAnimalPictureUseCase].
   Future<void> updateProfilePicture(String animalId, String imagePath) async {
-    if (!_allowWrite(animalId)) return;
+    if (_pictureDeletions.containsKey(animalId) || !_allowWrite(animalId)) {
+      return;
+    }
     emit(AnimalPictureUploading(existingAnimals: _animals, animalId: animalId));
 
     try {
@@ -294,60 +291,102 @@ class AnimalCubit extends Cubit<AnimalState> {
     }
   }
 
-  /// Deletes the profile picture for the given animal by sending an empty URL.
-  Future<void> deleteProfilePicture(String animalId) async {
-    if (!_allowWrite(animalId)) return;
+  Future<Failure?> deleteProfilePicture(AnimalEntity animal) async {
+    final animalId = animal.id;
+    if (!animal.canWrite || !_canWrite(animalId)) {
+      return const ServerFailure(
+        'Tu cuenta no tiene permiso para editar este animal.',
+        statusCode: 403,
+      );
+    }
+    final currentState = state;
+    if (_pictureDeletions.containsKey(animalId) ||
+        (currentState is AnimalPictureUploading &&
+            currentState.animalId == animalId)) {
+      return const ServerFailure('Ya hay un cambio de foto en curso.');
+    }
+
+    final request = Object();
+    final ownerId = _currentOwnerId;
+    _pictureDeletions[animalId] = request;
     emit(AnimalPictureUploading(existingAnimals: _animals, animalId: animalId));
 
     try {
-      final result = await confirmAnimalPictureUseCase(
-        animalId: animalId,
-        finalUrl: '',
-      );
+      var failure =
+          _pictureConflicts[animalId] ??
+          (await deleteAnimalPictureUseCase(
+            animalId,
+          )).fold<Failure?>((failure) => failure, (_) => null);
+      var pictureChanged = failure == null;
+      if (isClosed || _pictureDeletions[animalId] != request) {
+        return const ServerFailure(
+          'La sesión cambió. Vuelve a abrir la ficha.',
+        );
+      }
 
-      await result.fold(
-        (failure) async {
-          emit(AnimalError(failure.message, existingAnimals: _animals));
-        },
-        (_) async {
-          // Re-fetch animals to get the updated data
-          if (_currentOwnerId != null) {
-            final fetchResult = await getAnimalsByOwnerUseCase(
-              _currentOwnerId!,
+      if (failure is ServerFailure && failure.statusCode == 409) {
+        _pictureConflicts[animalId] = failure;
+        final refreshed = await getAnimalByIdUseCase(animalId);
+        if (isClosed || _pictureDeletions[animalId] != request) {
+          return const ServerFailure(
+            'La sesión cambió. Vuelve a abrir la ficha.',
+          );
+        }
+        refreshed.fold<void>(
+          (_) {
+            failure = const ServerFailure(
+              'No se pudo cargar la foto actual. Vuelve a abrir la ficha.',
+              statusCode: 409,
             );
-            fetchResult.fold(
-              (l) => _updateAnimalPictureInList(animalId, null),
-              (fetchedAnimals) => _animals = _withCachedHistory(fetchedAnimals),
-            );
-          } else {
-            _updateAnimalPictureInList(animalId, null);
-          }
+          },
+          (current) {
+            _cacheAnimalDetails(current);
+            pictureChanged = true;
+          },
+        );
+      } else if (failure == null) {
+        if (!_animals.any(
+          (item) => item.id == animalId && !item.isHistorical,
+        )) {
+          _cacheAnimalDetails(animal);
+        }
+        _updateAnimalPictureInList(animalId, null);
+      }
 
-          AnimalEntity updatedAnimal;
-          try {
-            updatedAnimal = _animals.firstWhere((a) => a.id == animalId);
-          } catch (_) {
-            _updateAnimalPictureInList(animalId, null);
-            updatedAnimal = _animals.firstWhere((a) => a.id == animalId);
-          }
+      emit(AnimalsLoaded(_animals));
+      if (pictureChanged && _ownerLoadInProgress && ownerId != null) {
+        unawaited(loadAnimals(ownerId, forceRefresh: true, silent: true));
+      }
+      return failure;
+    } catch (_) {
+      if (!isClosed && _pictureDeletions[animalId] == request) {
+        emit(AnimalsLoaded(_animals));
+      }
+      return const ServerFailure('No se pudo eliminar la foto.');
+    } finally {
+      if (_pictureDeletions[animalId] == request) {
+        _pictureDeletions.remove(animalId);
+      }
+    }
+  }
 
-          emit(AnimalPictureUploaded(updatedAnimal, allAnimals: _animals));
-        },
-      );
-    } catch (e) {
-      emit(
-        AnimalError(
-          'Error inesperado: ${e.toString()}.',
-          existingAnimals: _animals,
-        ),
-      );
+  void _cacheAnimalDetails(AnimalEntity animal) {
+    _pictureConflicts.remove(animal.id);
+    _animals = List.of(_animals);
+    final index = _animals.indexWhere(
+      (a) => a.id == animal.id && !a.isHistorical,
+    );
+    if (index == -1) {
+      _animals.add(animal);
+    } else {
+      _animals[index] = animal.withOwnershipAccessFrom(_animals[index]);
     }
   }
 
   /// Helper to manually update the profilePictureUrl in the cached list.
   void _updateAnimalPictureInList(String animalId, String? url) {
     _animals = _animals.map((a) {
-      if (a.id == animalId) {
+      if (a.id == animalId && !a.isHistorical) {
         return AnimalEntity(
           id: a.id,
           name: a.name,
@@ -398,11 +437,13 @@ class AnimalCubit extends Cubit<AnimalState> {
     }).toList();
   }
 
-  bool _allowWrite(String animalId) {
+  bool _canWrite(String animalId) {
     final matches = _animals.where((animal) => animal.id == animalId);
-    if (matches.isEmpty || matches.any((animal) => animal.canWrite)) {
-      return true;
-    }
+    return matches.isEmpty || matches.any((animal) => animal.canWrite);
+  }
+
+  bool _allowWrite(String animalId) {
+    if (_canWrite(animalId)) return true;
     emit(
       AnimalError('El animal es de solo lectura.', existingAnimals: _animals),
     );
@@ -468,6 +509,8 @@ class AnimalCubit extends Cubit<AnimalState> {
     _ownerLoadInProgress = false;
     _animals = [];
     _currentOwnerId = null;
+    _pictureDeletions.clear();
+    _pictureConflicts.clear();
     historicalAnimalLoader?.clear();
     emit(AnimalInitial());
   }

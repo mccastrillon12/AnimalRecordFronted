@@ -64,7 +64,6 @@ class AnimalCard extends StatelessWidget {
   final AnimalModel animal;
   final AnimalCardMode mode;
   final VoidCallback? onTap;
-  final VoidCallback? onMenuTap;
   final VoidCallback? onEditPhoto;
   final String? localPhotoPath;
   final bool photoDeleted;
@@ -74,7 +73,6 @@ class AnimalCard extends StatelessWidget {
     required this.animal,
     this.mode = AnimalCardMode.list,
     this.onTap,
-    this.onMenuTap,
     this.onEditPhoto,
     this.localPhotoPath,
     this.photoDeleted = false,
@@ -235,10 +233,13 @@ class AnimalCard extends StatelessWidget {
           ),
 
           // Code
-          Text(
-            animal.code,
-            style: AppTypography.body5.copyWith(color: AppColors.greyMedio),
-            textAlign: TextAlign.center,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              animal.code,
+              style: AppTypography.body5.copyWith(color: AppColors.greyMedio),
+              maxLines: 1,
+            ),
           ),
         ],
       ),
@@ -251,7 +252,7 @@ class AnimalCard extends StatelessWidget {
 
   Widget _buildCompactListCard() {
     final isPending = animal.transferStatus == 'PENDING';
-    final detailsOpacity = isPending ? 0.4 : 1.0;
+    final detailsOpacity = isPending ? AnimalPicture.dimmedOpacity : 1.0;
     return Container(
       height: 63,
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -316,19 +317,6 @@ class AnimalCard extends StatelessWidget {
                 if (animal.transferStatus == 'TRANSFERRED')
                   AnimalStatusTag.transferred(),
               ],
-            )
-          else if (animal.canWrite)
-            GestureDetector(
-              onTap: onMenuTap,
-              child: SvgPicture.asset(
-                'assets/icons/icon_ContextMenu.svg',
-                width: AppSpacing.iconSizeSmall,
-                height: AppSpacing.iconSizeSmall,
-                colorFilter: const ColorFilter.mode(
-                  AppColors.greyMedio,
-                  BlendMode.srcIn,
-                ),
-              ),
             ),
         ],
       ),

@@ -10,12 +10,14 @@ class LabeledToggle extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.trailing = false,
+    this.activeColor = AppColors.primaryFrances,
   });
 
   final String label;
   final bool value;
   final ValueChanged<bool>? onChanged;
   final bool trailing;
+  final Color activeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +27,7 @@ class LabeledToggle extends StatelessWidget {
       height: AppSpacing.iconSizeSmall,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
-        color: value ? AppColors.primaryFrances : AppColors.greyDelineante,
+        color: value ? activeColor : AppColors.greyDelineante,
       ),
       child: AnimatedAlign(
         duration: const Duration(milliseconds: 200),

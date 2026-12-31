@@ -238,7 +238,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     name: item['name'] as String,
     relationship: GenealogyRelationship.parse(item['relationship']),
     anchorId: item['anchorId'] == animalId ? null : item['anchorId'] as String?,
-    birthDate: StringFormatters.parseCivilDate(item['birthDate'] as String?),
+    birthDate: _birthDate(item),
     deathDate: DateTime.tryParse(item['deathDate'] as String? ?? ''),
     sex: item['sex'] as String?,
     isAlive: item['isAlive'] as bool?,
@@ -250,8 +250,12 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
     familyPartner: _familyPartner(item),
     familyPartnerId: item['familyPartnerId'] as String?,
     familyBranchId: item['familyBranchId'] as String?,
-    approximateAgeMinMonths: item['approximateAgeMonths'] as int?,
-    approximateAgeMaxMonths: item['approximateAgeMonths'] as int?,
+    approximateAgeMinMonths:
+        (item['approximateAgeMinMonths'] ?? item['approximateAgeMonths'])
+            as int?,
+    approximateAgeMaxMonths:
+        (item['approximateAgeMaxMonths'] ?? item['approximateAgeMonths'])
+            as int?,
     isManual: true,
     readOnly: readOnly,
   );
@@ -340,15 +344,13 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
           readOnly || item['readOnly'] == true || details['readOnly'] == true,
       tutorName: details['ownerName'] as String?,
       sex: details['sex'] as String?,
-      birthDate: _registeredBirthDate(details),
+      birthDate: _birthDate(details),
       deathDate: StringFormatters.parseCivilDate(
         details['deathDate'] as String?,
       ),
       isAlive: details['isAlive'] as bool?,
-      approximateAgeMinMonths:
-          (item['animal'] as Map?)?['approximateAgeMinMonths'] as int?,
-      approximateAgeMaxMonths:
-          (item['animal'] as Map?)?['approximateAgeMaxMonths'] as int?,
+      approximateAgeMinMonths: details['approximateAgeMinMonths'] as int?,
+      approximateAgeMaxMonths: details['approximateAgeMaxMonths'] as int?,
       profilePictureUrl: validAnimalImageUrl(
         details['profilePictureUrl'] as String?,
         allowInsecureHttp: false,
@@ -362,7 +364,11 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         relativeAnimalId: (item['target'] as Map)['animalId'] as String?,
         name: (item['target'] as Map)['name'] as String,
         code: (item['target'] as Map)['code'] as String?,
-        birthDate: _registeredBirthDate(item['target'] as Map),
+        birthDate: _birthDate(item['target'] as Map),
+        approximateAgeMinMonths:
+            (item['target'] as Map)['approximateAgeMinMonths'] as int?,
+        approximateAgeMaxMonths:
+            (item['target'] as Map)['approximateAgeMaxMonths'] as int?,
         sex: (item['target'] as Map)['sex'] as String?,
         profilePictureUrl: validAnimalImageUrl(
           (item['target'] as Map)['profilePictureUrl'] as String?,
@@ -420,16 +426,20 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
           (manual ? manualTreeAnimalId : null),
       parentIds: (item['parentIds'] as List?)?.cast<String>(),
       familyBranchId: branchId,
-      birthDate: manual
-          ? StringFormatters.parseCivilDate(details['birthDate'] as String?)
-          : _registeredBirthDate(details),
+      birthDate: _birthDate(details),
       deathDate: StringFormatters.parseCivilDate(
         details['deathDate'] as String?,
       ),
       sex: details['sex'] as String?,
       isAlive: details['isAlive'] as bool?,
-      approximateAgeMinMonths: details['approximateAgeMinMonths'] as int?,
-      approximateAgeMaxMonths: details['approximateAgeMaxMonths'] as int?,
+      approximateAgeMinMonths:
+          (details['approximateAgeMinMonths'] ??
+                  details['approximateAgeMonths'])
+              as int?,
+      approximateAgeMaxMonths:
+          (details['approximateAgeMaxMonths'] ??
+                  details['approximateAgeMonths'])
+              as int?,
       tutorName: manual
           ? details['tutorName'] as String?
           : details['ownerName'] as String?,
@@ -758,13 +768,17 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   GenealogyCandidate _candidate(Map<String, dynamic> item) =>
       GenealogyCandidate(
         sex: item['sex'] as String?,
+        species: item['species'] as String?,
         id: item['id'] as String,
         name: item['name'] as String,
         code: item['code'] as String,
         sameOwner: item['sameOwner'] as bool,
         ownerName: item['ownerName'] as String?,
         ownerEmail: item['ownerEmail'] as String?,
-        birthDate: _registeredBirthDate(item),
+        birthDate: _birthDate(item),
+        unknownBirthDate: item['unknownBirthDate'] == true,
+        approximateAgeMinMonths: item['approximateAgeMinMonths'] as int?,
+        approximateAgeMaxMonths: item['approximateAgeMaxMonths'] as int?,
         isAlive: item['isAlive'] as bool?,
         deathDate: StringFormatters.parseCivilDate(
           item['deathDate'] as String?,
@@ -775,37 +789,48 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         ),
       );
 
-  DateTime? _registeredBirthDate(Map? animal) =>
+  DateTime? _birthDate(Map? animal) =>
       animal?['unknownBirthDate'] == true
       ? null
-      : DateTime.tryParse(animal?['birthDate'] as String? ?? '');
+      : StringFormatters.parseBirthDate(animal?['birthDate'] as String?);
+
+  GenealogyWriteFailure? _speciesFailure(ApiException error) =>
+      error.statusCode != 409
+      ? null
+      : switch (error.backendMessage) {
+          'GENEALOGY_SPECIES_MISMATCH' => GenealogyWriteFailure.speciesMismatch,
+          'GENEALOGY_SPECIES_UNKNOWN' => GenealogyWriteFailure.speciesUnknown,
+          _ => null,
+        };
 
   Future<T> _write<T>(Future<T> operation) async {
     try {
       return await operation;
     } on ApiException catch (error) {
-      final reason = switch (error.statusCode ?? 0) {
-        403 => GenealogyWriteFailure.forbidden,
-        404 => GenealogyWriteFailure.missing,
-        409
-            when error.backendMessage ==
-                'This animal already has two parents' =>
-          GenealogyWriteFailure.parentLimit,
-        409
-            when error.backendMessage ==
-                'The original parentage approval could not be verified for the current owners' =>
-          GenealogyWriteFailure.parentageApprovalUnverified,
-        409 => GenealogyWriteFailure.conflict,
-        400
-            when error.backendMessage?.contains(
-                  'property familyPartnerId should not exist',
-                ) ==
-                true =>
-          GenealogyWriteFailure.unsupportedPartner,
-        400 || 422 => null,
-        >= 400 && < 500 => GenealogyWriteFailure.rejected,
-        _ => null,
-      };
+      final reason =
+          _speciesFailure(error) ??
+          switch (error.statusCode ?? 0) {
+            403 => GenealogyWriteFailure.forbidden,
+            404 => GenealogyWriteFailure.missing,
+            409
+                when error.backendMessage ==
+                    'This animal already has two parents' =>
+              GenealogyWriteFailure.parentLimit,
+            409
+                when error.backendMessage ==
+                    'The original parentage approval could not be verified for the current owners' =>
+              GenealogyWriteFailure.parentageApprovalUnverified,
+            409 => GenealogyWriteFailure.conflict,
+            400
+                when error.backendMessage?.contains(
+                      'property familyPartnerId should not exist',
+                    ) ==
+                    true =>
+              GenealogyWriteFailure.unsupportedPartner,
+            400 || 422 => null,
+            >= 400 && < 500 => GenealogyWriteFailure.rejected,
+            _ => null,
+          };
       if (reason == null) rethrow;
       throw reason;
     }
@@ -837,7 +862,11 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
   Map<String, Object> _manualDetails(ManualGenealogyRelative relative) => {
     'name': relative.name,
     if (relative.sex case final sex?) 'sex': sex.name.toUpperCase(),
-    if (relative.birthDate case final date?)
+    if (relative.approximateAge case (final min, final max)) ...{
+      'unknownBirthDate': true,
+      'approximateAgeMinMonths': min,
+      'approximateAgeMaxMonths': max,
+    } else if (relative.birthDate case final date?)
       'birthDate': date.toIso8601String().split('T').first,
     'isAlive': relative.isAlive,
     if (!relative.isAlive && relative.deathDate != null)
@@ -1295,6 +1324,7 @@ class AnimalGenealogyRepositoryImpl implements AnimalGenealogyRepository {
         return _request(item);
       }
     } on ApiException catch (error) {
+      if (_speciesFailure(error) case final failure?) throw failure;
       if (error.statusCode != null &&
           error.statusCode != 409 &&
           error.statusCode != 502 &&

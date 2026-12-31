@@ -1,4 +1,8 @@
 class StringFormatters {
+  /// Birth dates are calendar days, even when the API adds a time and offset.
+  static DateTime? parseBirthDate(String? value) =>
+      parseCivilDate(value?.trim().split(RegExp(r'[Tt ]')).first);
+
   static DateTime? parseCivilDate(String? value) {
     if (value == null || !RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
       return null;

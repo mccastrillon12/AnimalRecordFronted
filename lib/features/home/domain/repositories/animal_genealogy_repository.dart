@@ -83,7 +83,11 @@ class GenealogyRelative {
 }
 
 class GenealogyCandidate {
+  final bool unknownBirthDate;
+  final int? approximateAgeMinMonths;
+  final int? approximateAgeMaxMonths;
   final String? sex;
+  final String? species;
   final String id;
   final String name;
   final String code;
@@ -96,7 +100,11 @@ class GenealogyCandidate {
   final DateTime? deathDate;
 
   const GenealogyCandidate({
+    this.unknownBirthDate = false,
+    this.approximateAgeMinMonths,
+    this.approximateAgeMaxMonths,
     this.sex,
+    this.species,
     required this.id,
     required this.name,
     required this.code,
@@ -288,6 +296,7 @@ class ManualGenealogyRelative {
   final String? anchorId;
   final GenealogySex? sex;
   final DateTime? birthDate;
+  final (int, int)? approximateAge;
   final DateTime? deathDate;
   final bool isAlive;
   final String? familyPartnerId;
@@ -298,6 +307,7 @@ class ManualGenealogyRelative {
     this.anchorId,
     required this.sex,
     this.birthDate,
+    this.approximateAge,
     this.deathDate,
     required this.isAlive,
     this.familyPartnerId,
@@ -316,6 +326,8 @@ enum GenealogyWriteFailure implements Exception {
   missing,
   parentLimit,
   parentageApprovalUnverified,
+  speciesMismatch,
+  speciesUnknown,
   conflict,
   unsupportedPartner,
   invalidData,

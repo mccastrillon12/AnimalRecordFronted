@@ -307,6 +307,18 @@ class AnimalModel {
     return sex == 'macho' ? 'Macho' : 'Hembra';
   }
 
+  static const approximateAgeRanges = <String, (int, int)>{
+    '0-6 meses': (0, 6),
+    '7-11 meses': (7, 11),
+    '1-3 años': (12, 36),
+    '4-6 años': (48, 72),
+    '7-10 años': (84, 120),
+    '11-15 años': (132, 180),
+    '16-20 años': (192, 240),
+    '21-25 años': (252, 300),
+    '+25 años': (300, 1200),
+  };
+
   /// Reverse-maps (min, max) months to a human-readable approximate age label.
   static String approximateAgeLabel(int min, int max) {
     if (min == max) {
@@ -316,18 +328,7 @@ class AnimalModel {
       }
       return '$min ${min == 1 ? 'mes' : 'meses'}';
     }
-    const ranges = {
-      '0-6 meses': (0, 6),
-      '7-11 meses': (7, 11),
-      '1-3 años': (12, 36),
-      '4-6 años': (48, 72),
-      '7-10 años': (84, 120),
-      '11-15 años': (132, 180),
-      '16-20 años': (192, 240),
-      '21-25 años': (252, 300),
-      '+25 años': (300, 1200),
-    };
-    for (final entry in ranges.entries) {
+    for (final entry in approximateAgeRanges.entries) {
       if (entry.value.$1 == min && entry.value.$2 == max) {
         return entry.key;
       }

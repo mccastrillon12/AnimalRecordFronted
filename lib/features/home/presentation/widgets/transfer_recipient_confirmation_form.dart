@@ -5,12 +5,14 @@ import 'package:animal_record/core/utils/string_formatters.dart';
 import 'package:animal_record/core/widgets/dropdowns/app_dropdown.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/features/auth/presentation/widgets/id_selector.dart';
+import 'package:animal_record/features/auth/presentation/widgets/register_steps/registration_field.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_transfer_state.dart';
 import 'package:animal_record/features/home/domain/services/transfer_comment_policy.dart';
 import 'package:flutter/material.dart';
 
 class TransferRecipientConfirmationForm extends StatelessWidget {
   final AnimalTransferState state;
+  final ValueChanged<bool> onReasonOpenChanged;
   final ValueChanged<String> onIdentificationChanged;
   final ValueChanged<String?> onReasonChanged;
   final ValueChanged<String> onOtherReasonChanged;
@@ -18,6 +20,7 @@ class TransferRecipientConfirmationForm extends StatelessWidget {
   const TransferRecipientConfirmationForm({
     super.key,
     required this.state,
+    required this.onReasonOpenChanged,
     required this.onIdentificationChanged,
     required this.onReasonChanged,
     required this.onOtherReasonChanged,
@@ -48,19 +51,24 @@ class TransferRecipientConfirmationForm extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.l),
-        IdSelector(
-          key: ValueKey('transfer-identification-${recipient.id}'),
-          initialValue: state.identificationNumber,
-          initialIdType: recipient.formattedIdentificationType,
-          idTypeEnabled: false,
-          hintText: '',
-          labelStyle: AppTypography.body6.copyWith(color: AppColors.greyBordes),
-          errorText:
-              state.identificationNumber.isNotEmpty &&
-                  state.identificationNumber != recipient.identificationNumber
-              ? 'La identificación no coincide.'
-              : null,
-          onChanged: onIdentificationChanged,
+        registrationField(
+          (editing) => IdSelector(
+            key: ValueKey('transfer-identification-${recipient.id}'),
+            initialValue: state.identificationNumber,
+            initialIdType: recipient.formattedIdentificationType,
+            idTypeEnabled: false,
+            hintText: '',
+            labelStyle: AppTypography.body6.copyWith(
+              color: AppColors.greyBordes,
+            ),
+            errorText:
+                !editing &&
+                    state.identificationNumber.isNotEmpty &&
+                    state.identificationNumber != recipient.identificationNumber
+                ? 'La identificación no coincide.'
+                : null,
+            onChanged: onIdentificationChanged,
+          ),
         ),
         const SizedBox(height: AppSpacing.m),
         AppDropdown<String>(
@@ -76,7 +84,9 @@ class TransferRecipientConfirmationForm extends StatelessWidget {
               .firstWhere((reason) => reason.code == code)
               .name,
           preserveOrder: true,
-          pushContent: false,
+          isInline: true,
+          scrollIntoViewOnOpen: false,
+          onOpenChanged: onReasonOpenChanged,
           onChanged: (reason) {
             FocusScope.of(context).unfocus();
             onReasonChanged(reason);

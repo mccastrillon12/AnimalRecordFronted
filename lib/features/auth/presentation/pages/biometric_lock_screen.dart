@@ -1,3 +1,4 @@
+import 'package:animal_record/features/auth/presentation/widgets/auth_content_column.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:animal_record/core/constants/app_routes.dart';
@@ -146,7 +147,7 @@ class _BiometricLockScreenState extends State<BiometricLockScreen>
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
             child: FadeTransition(
               opacity: _opacity,
-              child: Column(
+              child: AuthContentColumn(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const Spacer(),

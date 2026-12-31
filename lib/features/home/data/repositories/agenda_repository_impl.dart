@@ -132,7 +132,17 @@ class AgendaRepositoryImpl implements AgendaRepository {
         ),
     ];
     final reminder = json['reminder'] as Map?;
+    final source = json['source'] as Map?;
     return AgendaEvent(
+      source: source == null
+          ? null
+          : (
+              type: source['type'] as String,
+              animalId: source['animalId'] as String,
+              vaccinationId: source['vaccinationId'] as String?,
+              documentId: source['documentId'] as String?,
+              recordId: source['recordId'] as String?,
+            ),
       id: json['id'] as String,
       version: json['version'] as int,
       animals: animals,

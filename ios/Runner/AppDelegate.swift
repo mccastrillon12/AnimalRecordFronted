@@ -1,10 +1,17 @@
 import Flutter
+import ImageIO
+import OSLog
 import UIKit
 import MSAL
 import Photos
 import UniformTypeIdentifiers
 import UserNotifications
 import QuickLook
+
+@objc(AnimalRecordViewController)
+final class AnimalRecordViewController: FlutterViewController {
+  override var prefersStatusBarHidden: Bool { false }
+}
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
@@ -17,6 +24,7 @@ import QuickLook
       ?? scene?.windows.first?.rootViewController
   }
   private let sharedFilesChannelName = "com.animalrecord/shared_files"
+  private let shareLog = Logger(subsystem: "com.animalRecord.animalRecord", category: "SharedFiles")
   private let fileDownloadChannelName = "com.animalrecord/file_download"
   private let sharedAppGroup = "group.com.animalRecord.animalRecord.shared"
   private let sharedQueueFile = "shared_files.json"
@@ -53,6 +61,25 @@ import QuickLook
   }
 
   private func configureChannels(messenger: FlutterBinaryMessenger) {
+    FlutterMethodChannel(name: "com.animalrecord/push_alerts", binaryMessenger: messenger)
+      .setMethodCallHandler { call, result in
+        guard call.method == "openSettings" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let path: String
+        if #available(iOS 16.0, *) {
+          path = UIApplication.openNotificationSettingsURLString
+        } else {
+          path = UIApplication.openSettingsURLString
+        }
+        guard let url = URL(string: path) else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+      }
+
     sharedFilesChannel = FlutterMethodChannel(
       name: sharedFilesChannelName,
       binaryMessenger: messenger
@@ -66,7 +93,9 @@ import QuickLook
       // initial files. From this point live deliveries are safe; before it,
       // keep files persisted so a cold launch cannot lose the intent.
       self?.flutterIsReadyForSharedFiles = true
-      result(self?.consumeAllSharedFiles() ?? [])
+      let files = self?.consumeAllSharedFiles() ?? []
+      if !files.isEmpty { self?.shareLog.info("Initial files delivered to Flutter") }
+      result(files)
     }
 
     fileDownloadChannel = FlutterMethodChannel(
@@ -344,6 +373,7 @@ import QuickLook
       else { return }
       let files = consumeAllSharedFiles()
       guard !files.isEmpty else { return }
+      shareLog.info("Live files delivered to Flutter")
       sharedFilesChannel.invokeMethod("sharedFilesReceived", arguments: files)
   }
 
@@ -353,14 +383,31 @@ import QuickLook
       return files
   }
 
-  private func receiveDocument(at sourceURL: URL) -> Bool {
-      guard let type = UTType(filenameExtension: sourceURL.pathExtension),
-            type.conforms(to: .image) || type.conforms(to: .pdf)
-      else { return false }
+  static func sharedDocumentMetadata(at sourceURL: URL) -> (name: String, type: UTType)? {
+      if let knownType = UTType(filenameExtension: sourceURL.pathExtension),
+         knownType.conforms(to: .image) || knownType.conforms(to: .pdf) {
+          return (sourceURL.lastPathComponent, knownType)
+      }
+      // Some providers use temporary names without a usable extension.
+      guard let image = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+            let identifier = CGImageSourceGetType(image),
+            let detected = UTType(identifier as String),
+            detected.conforms(to: .image),
+            let suffix = detected.preferredFilenameExtension
+      else { return nil }
+      return (sourceURL.deletingPathExtension().lastPathComponent + "." + suffix, detected)
+  }
 
+  private func receiveDocument(at sourceURL: URL) -> Bool {
+      shareLog.info("Runner received a file URL")
       let didAccess = sourceURL.startAccessingSecurityScopedResource()
       defer {
           if didAccess { sourceURL.stopAccessingSecurityScopedResource() }
+      }
+      guard let (originalName, type) = Self.sharedDocumentMetadata(at: sourceURL)
+      else {
+          shareLog.error("Could not identify incoming document")
+          return false
       }
 
       do {
@@ -373,9 +420,6 @@ import QuickLook
               withIntermediateDirectories: true
           )
 
-          let originalName = sourceURL.lastPathComponent.isEmpty
-              ? (type.conforms(to: .pdf) ? "document.pdf" : "image")
-              : sourceURL.lastPathComponent
           let destination = cacheDirectory.appendingPathComponent(
               "\(UUID().uuidString)-\(originalName)"
           )
@@ -395,6 +439,7 @@ import QuickLook
           deliverSharedFiles()
           return true
       } catch {
+          shareLog.error("Failed to copy document, code: \((error as NSError).code)")
           return false
       }
   }
@@ -433,7 +478,8 @@ import QuickLook
             as? [[String: String]] {
           files = queuedFiles
       }
-      files.append(contentsOf: newFiles)
+      // A newly opened document takes priority over a pending photo.
+      files.insert(contentsOf: newFiles, at: 0)
 
       guard let data = try? JSONSerialization.data(withJSONObject: files)
       else { return false }

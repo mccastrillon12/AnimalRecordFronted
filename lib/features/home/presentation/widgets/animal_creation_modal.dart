@@ -1,3 +1,5 @@
+import 'package:animal_record/core/widgets/layout/compact_height.dart';
+import 'animal_weight_input.dart';
 import 'package:animal_record/core/utils/initial_capital_text_formatter.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -63,10 +65,14 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
 
   // — Step 1 state —
   SpeciesEntity? _selectedSpecies;
+  int _speciesRequest = 0;
 
   // — Step 2 state —
   final _nameController = TextEditingController();
-  String? _selectedBreed;
+  BreedEntity? _selectedBreed;
+  List<BreedEntity> _breeds = const [];
+  bool _breedsLoading = false;
+  int _breedsRequest = 0;
   String? _selectedSex;
   String? _reproductiveState;
   DateTime? _birthDate;
@@ -82,7 +88,8 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
   String? _belongsToAssociation;
   List<String> _selectedAssociations = [];
   String? _selectedPhotoPath;
-  String? _selectedPurpose;
+  CatalogItemEntity? _selectedPurpose;
+  bool _purposesLoading = false;
   bool? _isAdopted;
   String? _selectedAdoptionSource;
   final _adoptionPlaceNameController = TextEditingController();
@@ -116,34 +123,22 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
   void _onWeightKgChanged() {
     if (_isConverting) return;
     _isConverting = true;
-    final text = _weightKgController.text.trim();
-    if (text.isEmpty) {
-      _weightLbController.clear();
-    } else {
-      final kg = double.tryParse(text.replaceAll(',', '.'));
-      if (kg != null) {
-        final lb = (kg * 2.20462);
-        final lbStr = lb.toStringAsFixed(2).replaceAll('.', ',');
-        _weightLbController.text = lbStr;
-      }
-    }
+    syncAnimalWeight(
+      _weightKgController.text,
+      _weightLbController,
+      fromKg: true,
+    );
     _isConverting = false;
   }
 
   void _onWeightLbChanged() {
     if (_isConverting) return;
     _isConverting = true;
-    final text = _weightLbController.text.trim();
-    if (text.isEmpty) {
-      _weightKgController.clear();
-    } else {
-      final lb = double.tryParse(text.replaceAll(',', '.'));
-      if (lb != null) {
-        final kg = (lb / 2.20462);
-        final kgStr = kg.toStringAsFixed(2).replaceAll('.', ',');
-        _weightKgController.text = kgStr;
-      }
-    }
+    syncAnimalWeight(
+      _weightLbController.text,
+      _weightKgController,
+      fromKg: false,
+    );
     _isConverting = false;
   }
 
@@ -179,45 +174,71 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
     }
   }
 
-  void _onFamilySelected(SpeciesEntity species) {
+  Future<void> _onFamilySelected(SpeciesEntity species) async {
+    final request = ++_speciesRequest;
+    ++_breedsRequest;
     setState(() {
       _selectedSpecies = species;
       _selectedBreed = null;
+      _breeds = const [];
+      _breedsLoading = false;
       _selectedPurpose = null;
+      _purposesLoading = true;
       _currentStep = 2;
     });
     final catalogsCubit = context.read<CatalogsCubit>();
-    // Load breeds without purpose filter initially only if not bovino
-    if (species.name.toLowerCase() != 'bovino') {
-      catalogsCubit.loadBreeds(species.id);
+    final isBovine = species.name.toLowerCase() == 'bovino';
+    if (!isBovine) _loadBreeds(species);
+    await catalogsCubit.loadAnimalCatalogs(
+      speciesId: species.id,
+      forceRefresh: isBovine,
+    );
+    if (mounted && request == _speciesRequest) {
+      setState(() => _purposesLoading = false);
     }
-    // Load all animal-specific catalogs filtered by species
-    catalogsCubit.loadAnimalCatalogs(speciesId: species.id);
   }
 
-  void _onPurposeChanged(String? purposeName) {
-    final cubit = context.read<CatalogsCubit>();
-    // Find the purpose ID from the catalog items
-    String? purposeId;
-    if (purposeName != null) {
-      final match = cubit.animalPurposes.where((p) => p.name == purposeName);
-      if (match.isNotEmpty) purposeId = match.first.id;
+  void _onPurposeChanged(CatalogItemEntity? purpose) {
+    final species = _selectedSpecies!;
+    setState(() => _selectedPurpose = purpose);
+    if (species.name.toLowerCase() != 'bovino') return;
+
+    if (purpose != null) {
+      _loadBreeds(species, purposeId: purpose.id);
+    } else {
+      ++_breedsRequest;
+      setState(() {
+        _selectedBreed = null;
+        _breeds = const [];
+        _breedsLoading = false;
+      });
     }
+  }
 
-    final isBovino =
-        _selectedSpecies != null &&
-        _selectedSpecies!.name.toLowerCase() == 'bovino';
-
-    setState(() {
-      _selectedPurpose = purposeName;
-      if (isBovino) {
-        _selectedBreed = null; // Reset breed when purpose changes
-      }
-    });
-
-    // Reload breeds filtered by purpose only for bovinos
-    if (isBovino) {
-      cubit.loadBreeds(_selectedSpecies!.id, purposeId: purposeId);
+  Future<void> _loadBreeds(SpeciesEntity species, {String? purposeId}) async {
+    final request = ++_breedsRequest;
+    setState(() => _breedsLoading = true);
+    try {
+      final breeds = await context.read<CatalogsCubit>().loadBreeds(
+        species.id,
+        purposeId: purposeId,
+      );
+      if (!mounted || request != _breedsRequest) return;
+      setState(() {
+        _breeds = breeds;
+        _selectedBreed = breeds
+            .where((breed) => breed.id == _selectedBreed?.id)
+            .firstOrNull;
+        _breedsLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || request != _breedsRequest) return;
+      setState(() {
+        _breeds = const [];
+        _selectedBreed = null;
+        _breedsLoading = false;
+      });
+      ErrorDisplay.showError(context, 'No se pudieron cargar las razas.');
     }
   }
 
@@ -242,6 +263,8 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
 
   bool get _isStep2Valid {
     return _nameController.text.trim().isNotEmpty &&
+        _selectedPurpose != null &&
+        !_breedsLoading &&
         _selectedBreed != null &&
         _selectedSex != null &&
         _reproductiveState != null &&
@@ -327,7 +350,7 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
       id: uuid.v4(),
       name: _nameController.text.trim(),
       species: _mapSpeciesToApi(_selectedSpecies!.name),
-      breed: _selectedBreed!,
+      breed: _selectedBreed!.name,
       sex: _selectedSex == 'macho' ? 'MALE' : 'FEMALE',
       reproductiveStatus: _reproductiveState!, // ej: "esterilizado"
       birthdate: _birthDate != null
@@ -352,7 +375,7 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
       allergies: _allergyController.text.trim().isNotEmpty
           ? _allergyController.text.trim()
           : null,
-      purpose: _selectedPurpose,
+      purpose: _selectedPurpose?.name,
       identificationType: _hasIdentification == 'si'
           ? _selectedIdentificationType
           : null,
@@ -376,20 +399,10 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
     );
   }
 
-  static const _approxAgeRanges = <String, (int, int)>{
-    '0-6 meses': (0, 6),
-    '7-11 meses': (7, 11),
-    '1-3 años': (12, 36),
-    '4-6 años': (48, 72),
-    '7-10 años': (84, 120),
-    '11-15 años': (132, 180),
-    '16-20 años': (192, 240),
-    '21-25 años': (252, 300),
-    '+25 años': (300, 1200),
-  };
-
-  int? _getApproxMin() => _approxAgeRanges[_selectedApproximateAge]?.$1;
-  int? _getApproxMax() => _approxAgeRanges[_selectedApproximateAge]?.$2;
+  int? _getApproxMin() =>
+      AnimalModel.approximateAgeRanges[_selectedApproximateAge]?.$1;
+  int? _getApproxMax() =>
+      AnimalModel.approximateAgeRanges[_selectedApproximateAge]?.$2;
 
   Future<void> _saveAnimal({bool addAnother = false}) async {
     final params = await _buildParams();
@@ -402,11 +415,15 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
   bool _pendingAddAnother = false;
 
   void _resetForm() {
+    ++_speciesRequest;
+    ++_breedsRequest;
     setState(() {
       _currentStep = 1;
       _selectedSpecies = null;
       _nameController.clear();
       _selectedBreed = null;
+      _breeds = const [];
+      _breedsLoading = false;
       _selectedSex = null;
       _reproductiveState = null;
       _birthDate = null;
@@ -422,6 +439,7 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
       _selectedAssociations = [];
       _selectedPhotoPath = null;
       _selectedPurpose = null;
+      _purposesLoading = false;
       _isAdopted = null;
       _selectedAdoptionSource = null;
       _adoptionPlaceNameController.clear();
@@ -532,6 +550,7 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
       },
       child: BaseModalCard(
         title: 'Agregar animal',
+        scrollWholeCard: hasCompactHeight(context),
         subtitle: _buildSubtitle(),
         showBackButton: _currentStep > 1,
         onBack: _goBack,
@@ -562,16 +581,16 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
         return BlocBuilder<CatalogsCubit, CatalogsState>(
           builder: (context, catalogState) {
             final cubit = context.watch<CatalogsCubit>();
-            final breeds = cubit.breeds;
-            final breedsLoading = catalogState is BreedsLoading;
             return _AnimalInfoStep(
               selectedSpecies: _selectedSpecies!,
               nameController: _nameController,
               selectedBreed: _selectedBreed,
               onBreedChanged: (v) => setState(() => _selectedBreed = v),
-              onAddBreed: (name) => setState(() => _selectedBreed = name),
-              breeds: breeds,
-              breedsLoading: breedsLoading,
+              onAddBreed: (name) => setState(
+                () => _selectedBreed = BreedEntity(id: '', name: name),
+              ),
+              breeds: _breeds,
+              breedsLoading: _breedsLoading,
               selectedSex: _selectedSex,
               onSexChanged: (v) => setState(() => _selectedSex = v),
               reproductiveState: _reproductiveState,
@@ -646,7 +665,10 @@ class _AnimalCreationModalState extends State<AnimalCreationModal> {
               associationOptions: cubit.registrationAssociations,
               selectedPurpose: _selectedPurpose,
               onPurposeChanged: _onPurposeChanged,
-              purposeOptions: cubit.animalPurposes,
+              purposeOptions: cubit.animalPurposesForSpecies(
+                _selectedSpecies!.id,
+              ),
+              purposesLoading: _purposesLoading,
               identificationTypeOptions: cubit.identificationTypes,
             );
           },
@@ -828,8 +850,8 @@ class _FamilyCard extends StatelessWidget {
 class _AnimalInfoStep extends StatelessWidget {
   final SpeciesEntity selectedSpecies;
   final TextEditingController nameController;
-  final String? selectedBreed;
-  final ValueChanged<String?> onBreedChanged;
+  final BreedEntity? selectedBreed;
+  final ValueChanged<BreedEntity?> onBreedChanged;
   final ValueChanged<String> onAddBreed;
   final List<BreedEntity> breeds;
   final bool breedsLoading;
@@ -871,9 +893,10 @@ class _AnimalInfoStep extends StatelessWidget {
 
   // Dynamic catalog data from API
   final List<CatalogItemEntity> associationOptions;
-  final String? selectedPurpose;
-  final ValueChanged<String?> onPurposeChanged;
+  final CatalogItemEntity? selectedPurpose;
+  final ValueChanged<CatalogItemEntity?> onPurposeChanged;
   final List<CatalogItemEntity> purposeOptions;
+  final bool purposesLoading;
   final List<CatalogItemEntity> identificationTypeOptions;
   final List<CatalogItemEntity> adoptionSourceOptions;
 
@@ -924,530 +947,456 @@ class _AnimalInfoStep extends StatelessWidget {
     this.selectedPurpose,
     required this.onPurposeChanged,
     this.purposeOptions = const [],
+    required this.purposesLoading,
     this.identificationTypeOptions = const [],
     this.adoptionSourceOptions = const [],
   });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final isBovine = selectedSpecies.name.toLowerCase() == 'bovino';
+    final fields = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Scrollable content
-        Expanded(
-          child: Stack(
+        // Family label
+        RichText(
+          text: TextSpan(
             children: [
-              Positioned(
-                right: 16,
-                top: 0,
-                bottom: 0,
-                child: Container(
-                  width: 2,
-                  decoration: BoxDecoration(
-                    color: AppColors.greyDelineante,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Positioned.fill(
-                child: RawScrollbar(
-                  thumbColor: AppColors.primaryIndigo,
-                  radius: const Radius.circular(AppBorders.radiusSmall),
-                  thickness: 2,
-                  thumbVisibility: true,
-                  interactive: false,
-                  crossAxisMargin: 16,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Family label
-                        RichText(
-                          text: TextSpan(
-                            children: [
-                              TextSpan(
-                                text: 'Familia - ',
-                                style: AppTypography.body3,
-                              ),
-                              TextSpan(
-                                text: selectedSpecies.name,
-                                style: AppTypography.body4,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+              TextSpan(text: 'Familia - ', style: AppTypography.body3),
+              TextSpan(text: selectedSpecies.name, style: AppTypography.body4),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Photo area
-                        _buildPhotoArea(context),
-                        const SizedBox(height: AppSpacing.m),
+        // Photo area
+        _buildPhotoArea(context),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Name
-                        CustomTextField(
-                          textCapitalization: TextCapitalization.sentences,
-                          inputFormatters: const [
-                            InitialCapitalTextFormatter(),
-                          ],
-                          label: 'Nombre',
-                          controller: nameController,
-                          maxLength: 50,
-                          strictValidation: true,
-                          allowPattern: RegExp(r'^[a-zA-ZÀ-ÿ0-9\s.,´]+$'),
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+        // Name
+        CustomTextField(
+          textCapitalization: TextCapitalization.sentences,
+          inputFormatters: const [InitialCapitalTextFormatter()],
+          label: 'Nombre',
+          controller: nameController,
+          maxLength: 50,
+          strictValidation: true,
+          allowPattern: RegExp(r'^[a-zA-ZÀ-ÿ0-9\s.,´]+$'),
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Productive purpose
-                        AppDropdown<String>(
-                          label: selectedSpecies.name.toLowerCase() == 'bovino'
-                              ? 'Propósito productivo'
-                              : 'Propósito',
-                          hint: 'Buscar o escribir',
-                          value: selectedPurpose,
-                          searchable: true,
-                          isInline: true,
-                          items: purposeOptions.map((p) => p.name).toList(),
-                          itemAsString: (name) => name,
-                          onChanged: onPurposeChanged,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+        // Productive purpose
+        AppDropdown<CatalogItemEntity>(
+          label: isBovine ? 'Propósito productivo' : 'Propósito',
+          hint: purposesLoading
+              ? 'Cargando propósitos...'
+              : 'Buscar o escribir',
+          value: selectedPurpose,
+          searchable: true,
+          isInline: true,
+          enabled: !purposesLoading && purposeOptions.isNotEmpty,
+          items: purposeOptions,
+          itemAsString: (purpose) => purpose.name,
+          onChanged: onPurposeChanged,
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Breed dropdown
-                        AppDropdown<String>(
-                          label: 'Raza',
-                          hint: breedsLoading
-                              ? 'Cargando razas...'
-                              : 'Buscar o escribir',
-                          value: selectedBreed,
-                          searchable: true,
-                          isInline: true,
-                          preserveOrder: true,
-                          enabled:
-                              (!breedsLoading && breeds.isNotEmpty) &&
-                              (selectedSpecies.name.toLowerCase() != 'bovino' ||
-                                  selectedPurpose != null),
-                          items: () {
-                            final names = breeds.map((b) => b.name).toList();
-                            names.sort(
-                              (a, b) =>
-                                  a.toLowerCase().compareTo(b.toLowerCase()),
-                            );
+        // Breed dropdown
+        AppDropdown<BreedEntity>(
+          key: ValueKey(isBovine ? selectedPurpose?.id : null),
+          label: 'Raza',
+          hint: breedsLoading ? 'Cargando razas...' : 'Buscar o escribir',
+          value: breedsLoading ? null : selectedBreed,
+          searchable: true,
+          isInline: true,
+          preserveOrder: true,
+          enabled: !breedsLoading && breeds.isNotEmpty,
+          items: () {
+            final options = breeds.toList();
+            options.sort(
+              (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            );
 
-                            int topIndex = -1;
+            int topIndex = -1;
 
-                            // Primero buscamos coincidencias exactas para asegurar que agarre el correcto (ej. 'Mestizo Comercial')
-                            final exactMatches = [
-                              'mestizo / criollo',
-                              'mestizo comercial',
-                              'mestizo',
-                              'criollo',
-                            ];
-                            for (final target in exactMatches) {
-                              topIndex = names.indexWhere(
-                                (name) => name.toLowerCase() == target,
-                              );
-                              if (topIndex != -1) break;
-                            }
+            // Primero buscamos coincidencias exactas para asegurar que agarre el correcto (ej. 'Mestizo Comercial')
+            final exactMatches = [
+              'mestizo / criollo',
+              'mestizo comercial',
+              'mestizo',
+              'criollo',
+            ];
+            for (final target in exactMatches) {
+              topIndex = options.indexWhere(
+                (breed) => breed.name.toLowerCase() == target,
+              );
+              if (topIndex != -1) break;
+            }
 
-                            // Si no hay coincidencia exacta, buscamos por subcadena
-                            if (topIndex == -1) {
-                              topIndex = names.indexWhere((name) {
-                                final lower = name.toLowerCase();
-                                return lower.contains('mestizo comercial') ||
-                                    lower.contains('criollo') ||
-                                    lower.contains('mestizo');
-                              });
-                            }
+            // Si no hay coincidencia exacta, buscamos por subcadena
+            if (topIndex == -1) {
+              topIndex = options.indexWhere((breed) {
+                final lower = breed.name.toLowerCase();
+                return lower.contains('mestizo comercial') ||
+                    lower.contains('criollo') ||
+                    lower.contains('mestizo');
+              });
+            }
 
-                            if (topIndex > 0) {
-                              final topBreed = names.removeAt(topIndex);
-                              names.insert(0, topBreed);
-                            }
-                            return names;
-                          }(),
-                          itemAsString: (name) => name,
-                          onChanged: onBreedChanged,
-                          onAddItem: onAddBreed,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+            if (topIndex > 0) {
+              final topBreed = options.removeAt(topIndex);
+              options.insert(0, topBreed);
+            }
+            return options;
+          }(),
+          itemAsString: (breed) => breed.name,
+          onChanged: onBreedChanged,
+          onAddItem: isBovine ? null : onAddBreed,
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Sex
-                        Text('Sexo', style: AppTypography.body6),
-                        const SizedBox(height: AppSpacing.xs),
-                        Row(
-                          children: [
-                            CustomRadioButton<String>(
-                              value: 'macho',
-                              groupValue: selectedSex,
-                              label: 'Macho',
-                              onChanged: onSexChanged,
-                            ),
-                            const SizedBox(width: AppSpacing.xxxl),
-                            CustomRadioButton<String>(
-                              value: 'hembra',
-                              groupValue: selectedSex,
-                              label: 'Hembra',
-                              onChanged: onSexChanged,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+        // Sex
+        Text('Sexo', style: AppTypography.body6),
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          children: [
+            CustomRadioButton<String>(
+              value: 'macho',
+              groupValue: selectedSex,
+              label: 'Macho',
+              onChanged: onSexChanged,
+            ),
+            const SizedBox(width: AppSpacing.xxxl),
+            CustomRadioButton<String>(
+              value: 'hembra',
+              groupValue: selectedSex,
+              label: 'Hembra',
+              onChanged: onSexChanged,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Reproductive state
-                        Text('Estado reproductivo', style: AppTypography.body6),
-                        const SizedBox(height: AppSpacing.xs),
-                        CustomRadioButton<String>(
-                          value: 'esterilizado',
-                          groupValue: reproductiveState,
-                          label: 'Esterilizado',
-                          onChanged: onReproductiveStateChanged,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
-                        CustomRadioButton<String>(
-                          value: 'no_esterilizado',
-                          groupValue: reproductiveState,
-                          label: 'No esterilizado',
-                          onChanged: onReproductiveStateChanged,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
-                        CustomRadioButton<String>(
-                          value: 'desconocido',
-                          groupValue: reproductiveState,
-                          label: 'Desconocido',
-                          onChanged: onReproductiveStateChanged,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+        // Reproductive state
+        Text('Estado reproductivo', style: AppTypography.body6),
+        const SizedBox(height: AppSpacing.xs),
+        CustomRadioButton<String>(
+          value: 'esterilizado',
+          groupValue: reproductiveState,
+          label: 'Esterilizado',
+          onChanged: onReproductiveStateChanged,
+        ),
+        const SizedBox(height: AppSpacing.m),
+        CustomRadioButton<String>(
+          value: 'no_esterilizado',
+          groupValue: reproductiveState,
+          label: 'No esterilizado',
+          onChanged: onReproductiveStateChanged,
+        ),
+        const SizedBox(height: AppSpacing.m),
+        CustomRadioButton<String>(
+          value: 'desconocido',
+          groupValue: reproductiveState,
+          label: 'Desconocido',
+          onChanged: onReproductiveStateChanged,
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Birth date
-                        CustomDateField(
-                          label: 'Fecha de nacimiento',
-                          value: birthDate,
-                          onChanged: onBirthDateChanged,
-                          enabled: !unknownExactDate,
-                          showAge: true,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+        // Birth date
+        CustomDateField(
+          label: 'Fecha de nacimiento',
+          value: birthDate,
+          onChanged: onBirthDateChanged,
+          enabled: !unknownExactDate,
+          showAge: true,
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Unknown date toggle
-                        LabeledToggle(
-                          label: 'No sé la fecha exacta',
-                          value: unknownExactDate,
-                          onChanged: onUnknownExactDateChanged,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+        // Unknown date toggle
+        LabeledToggle(
+          label: 'No sé la fecha exacta',
+          value: unknownExactDate,
+          onChanged: onUnknownExactDateChanged,
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Approximate age dropdown (only when unknown date is checked)
-                        if (unknownExactDate) ...[
-                          AppDropdown<String>(
-                            label: 'Edad aproximada',
-                            hint: 'Seleccionar',
-                            value: selectedApproximateAge,
-                            isInline: true,
-                            items: const [
-                              '0-6 meses',
-                              '7-11 meses',
-                              '1-3 años',
-                              '4-6 años',
-                              '7-10 años',
-                              '11-15 años',
-                              '16-20 años',
-                              '21-25 años',
-                              '+25 años',
-                            ],
-                            itemAsString: (v) => v,
-                            onChanged: onApproximateAgeChanged,
-                            preserveOrder: true,
-                          ),
-                          const SizedBox(height: AppSpacing.m),
-                        ],
+        // Approximate age dropdown (only when unknown date is checked)
+        if (unknownExactDate) ...[
+          AppDropdown<String>(
+            label: 'Edad aproximada',
+            hint: 'Seleccionar',
+            value: selectedApproximateAge,
+            isInline: true,
+            items: AnimalModel.approximateAgeRanges.keys.toList(),
+            itemAsString: (v) => v,
+            onChanged: onApproximateAgeChanged,
+            preserveOrder: true,
+          ),
+          const SizedBox(height: AppSpacing.m),
+        ],
 
-                        // Weight
-                        RichText(
-                          text: TextSpan(
-                            children: [
-                              TextSpan(
-                                text: 'Peso ',
-                                style: AppTypography.body6,
-                              ),
-                              TextSpan(
-                                text: '(Opcional)',
-                                style: AppTypography.body6.copyWith(
-                                  color: AppColors.greyBordes,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.inputTopPadding),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: CustomTextField(
-                                    label: '',
-                                    hint: '- kg',
-                                    suffixText: 'kg',
-                                    suffixTextWhenNotEmpty: true,
-                                    controller: weightKgController,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                    maxLength: 7,
-                                    inputFormatters: [
-                                      TextInputFormatter.withFunction((
-                                        oldValue,
-                                        newValue,
-                                      ) {
-                                        return newValue.copyWith(
-                                          text: newValue.text.replaceAll(
-                                            '.',
-                                            ',',
-                                          ),
-                                        );
-                                      }),
-                                    ],
-                                    strictValidation: true,
-                                    allowPattern: RegExp(r'^[0-9,]+$'),
-                                    patternErrorMessage:
-                                        'Solo se permiten números y comas.',
-                                    hideErrorText: true,
-                                    onErrorChanged: (error) {
-                                      if (weightErrorText != error) {
-                                        onWeightErrorChanged(error);
-                                      }
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(width: AppSpacing.m),
-                                Expanded(
-                                  child: CustomTextField(
-                                    label: '',
-                                    hint: '- lb',
-                                    suffixText: 'lb',
-                                    suffixTextWhenNotEmpty: true,
-                                    controller: weightLbController,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                          decimal: true,
-                                        ),
-                                    maxLength: 7,
-                                    inputFormatters: [
-                                      TextInputFormatter.withFunction((
-                                        oldValue,
-                                        newValue,
-                                      ) {
-                                        return newValue.copyWith(
-                                          text: newValue.text.replaceAll(
-                                            '.',
-                                            ',',
-                                          ),
-                                        );
-                                      }),
-                                    ],
-                                    strictValidation: true,
-                                    allowPattern: RegExp(r'^[0-9,]+$'),
-                                    patternErrorMessage:
-                                        'Solo se permiten números y comas.',
-                                    hideErrorText: true,
-                                    onErrorChanged: (error) {
-                                      if (weightErrorText != error) {
-                                        onWeightErrorChanged(error);
-                                      }
-                                    },
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (weightErrorText != null) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                weightErrorText!,
-                                style: AppTypography.body5.copyWith(
-                                  color: AppColors.error,
-                                  height: 1.2,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.m),
-
-                        // Color and markings
-                        _buildTextArea(
-                          label: 'Color y marcas distintivas (Opcional)',
-                          hint: 'Haz una breve descripción',
-                          controller: colorDescController,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
-
-                        // Has identification?
-                        Text(
-                          '¿Tiene identificación? (Chip, arete, otros)',
-                          style: AppTypography.body6,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Row(
-                          children: [
-                            CustomRadioButton<String>(
-                              value: 'si',
-                              groupValue: hasIdentification,
-                              label: 'Sí',
-                              onChanged: onHasIdentificationChanged,
-                            ),
-                            const SizedBox(width: AppSpacing.xxxl),
-                            CustomRadioButton<String>(
-                              value: 'no',
-                              groupValue: hasIdentification,
-                              label: 'No',
-                              onChanged: onHasIdentificationChanged,
-                            ),
-                          ],
-                        ),
-                        if (hasIdentification == 'si') ...[
-                          const SizedBox(height: AppSpacing.m),
-                          AppDropdown<String>(
-                            label: 'Tipo de identificación',
-                            hint: 'Buscar o escribir',
-                            value: selectedIdentificationType,
-                            searchable: true,
-                            isInline: true,
-                            items: identificationTypeOptions
-                                .map((t) => t.name)
-                                .toList(),
-                            itemAsString: (name) => name,
-                            onChanged: onIdentificationTypeChanged,
-                          ),
-                          const SizedBox(height: AppSpacing.m),
-                          CustomTextField(
-                            textCapitalization: TextCapitalization.sentences,
-                            inputFormatters: const [
-                              InitialCapitalTextFormatter(),
-                            ],
-                            label: 'Número de identificación',
-                            controller: identificationNumberController,
-                            maxLength: 15,
-                            strictValidation: true,
-                            allowPattern: RegExp(r'^[a-zA-Z0-9]+$'),
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.m),
-
-                        // Belongs to association?
-                        Text(
-                          '¿Pertenece a alguna asociación?',
-                          style: AppTypography.body6,
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Row(
-                          children: [
-                            CustomRadioButton<String>(
-                              value: 'si',
-                              groupValue: belongsToAssociation,
-                              label: 'Sí',
-                              onChanged: onBelongsToAssociationChanged,
-                            ),
-                            const SizedBox(width: AppSpacing.xxxl),
-                            CustomRadioButton<String>(
-                              value: 'no',
-                              groupValue: belongsToAssociation,
-                              label: 'No',
-                              onChanged: onBelongsToAssociationChanged,
-                            ),
-                          ],
-                        ),
-                        if (belongsToAssociation == 'si') ...[
-                          const SizedBox(height: AppSpacing.m),
-                          AppMultiSearchDropdown<String>(
-                            label: 'Asociaciones',
-                            hint: 'Buscar o escribir',
-                            selectedItems: selectedAssociations,
-                            searchable: true,
-                            isInline: true,
-                            items: associationOptions
-                                .map((a) => a.name)
-                                .toList(),
-                            itemAsString: (name) => name,
-                            onChanged: onAssociationsChanged,
-                            onAddItem: onAddAssociation,
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.m),
-
-                        // Is Adopted?
-                        Text('¿Es adoptado?', style: AppTypography.body6),
-                        const SizedBox(height: AppSpacing.xs),
-                        Row(
-                          children: [
-                            CustomRadioButton<bool>(
-                              value: true,
-                              groupValue: isAdopted,
-                              label: 'Sí',
-                              onChanged: onIsAdoptedChanged,
-                            ),
-                            const SizedBox(width: AppSpacing.xxxl),
-                            CustomRadioButton<bool>(
-                              value: false,
-                              groupValue: isAdopted,
-                              label: 'No',
-                              onChanged: onIsAdoptedChanged,
-                            ),
-                          ],
-                        ),
-                        if (isAdopted == true) ...[
-                          const SizedBox(height: AppSpacing.m),
-                          AppDropdown<String>(
-                            label: '¿Dónde fue adoptado?',
-                            hint: 'Buscar o escribir',
-                            value: selectedAdoptionSource,
-                            searchable: true,
-                            isInline: true,
-                            items: adoptionSourceOptions
-                                .map((a) => a.name)
-                                .toList(),
-                            itemAsString: (name) => name,
-                            onChanged: onAdoptionSourceChanged,
-                          ),
-                          const SizedBox(height: AppSpacing.m),
-                          CustomTextField(
-                            textCapitalization: TextCapitalization.sentences,
-                            inputFormatters: const [
-                              InitialCapitalTextFormatter(),
-                            ],
-                            label: 'Nombre del lugar (Opcional)',
-                            controller: adoptionPlaceNameController,
-                            maxLength: 50,
-                            strictValidation: true,
-                            allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        if (MediaQuery.of(context).viewInsets.bottom > 0)
-                          SizedBox(
-                            height:
-                                (MediaQuery.of(context).viewInsets.bottom - 143)
-                                    .clamp(0, double.infinity),
-                          ),
-                      ],
-                    ),
-                  ),
+        // Weight
+        RichText(
+          text: TextSpan(
+            children: [
+              TextSpan(text: 'Peso ', style: AppTypography.body6),
+              TextSpan(
+                text: '(Opcional)',
+                style: AppTypography.body6.copyWith(
+                  color: AppColors.greyBordes,
                 ),
               ),
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.inputTopPadding),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: animalWeightInput(
+                    controller: weightKgController,
+                    unit: 'kg',
+                    onErrorChanged: (error) {
+                      if (weightErrorText != error) {
+                        onWeightErrorChanged(error);
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.m),
+                Expanded(
+                  child: animalWeightInput(
+                    controller: weightLbController,
+                    unit: 'lb',
+                    onErrorChanged: (error) {
+                      if (weightErrorText != error) {
+                        onWeightErrorChanged(error);
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+            if (weightErrorText != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                weightErrorText!,
+                style: AppTypography.body5.copyWith(
+                  color: AppColors.error,
+                  height: 1.2,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: AppSpacing.m),
+
+        // Color and markings
+        _buildTextArea(
+          label: 'Color y marcas distintivas (Opcional)',
+          hint: 'Haz una breve descripción',
+          controller: colorDescController,
+        ),
+        const SizedBox(height: AppSpacing.m),
+
+        // Has identification?
+        Text(
+          '¿Tiene identificación? (Chip, arete, otros)',
+          style: AppTypography.body6,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          children: [
+            CustomRadioButton<String>(
+              value: 'si',
+              groupValue: hasIdentification,
+              label: 'Sí',
+              onChanged: onHasIdentificationChanged,
+            ),
+            const SizedBox(width: AppSpacing.xxxl),
+            CustomRadioButton<String>(
+              value: 'no',
+              groupValue: hasIdentification,
+              label: 'No',
+              onChanged: onHasIdentificationChanged,
+            ),
+          ],
+        ),
+        if (hasIdentification == 'si') ...[
+          const SizedBox(height: AppSpacing.m),
+          AppDropdown<String>(
+            label: 'Tipo de identificación (Opcional)',
+            hint: 'Buscar o escribir',
+            value: selectedIdentificationType,
+            searchable: true,
+            isInline: true,
+            items: identificationTypeOptions.map((t) => t.name).toList(),
+            itemAsString: (name) => name,
+            onChanged: onIdentificationTypeChanged,
+          ),
+          const SizedBox(height: AppSpacing.m),
+          CustomTextField(
+            textCapitalization: TextCapitalization.sentences,
+            inputFormatters: const [InitialCapitalTextFormatter()],
+            label: 'Número de identificación (Opcional)',
+            controller: identificationNumberController,
+            maxLength: 15,
+            strictValidation: true,
+            allowPattern: RegExp(r'^[a-zA-Z0-9]+$'),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.m),
+
+        // Belongs to association?
+        Text('¿Pertenece a alguna asociación?', style: AppTypography.body6),
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          children: [
+            CustomRadioButton<String>(
+              value: 'si',
+              groupValue: belongsToAssociation,
+              label: 'Sí',
+              onChanged: onBelongsToAssociationChanged,
+            ),
+            const SizedBox(width: AppSpacing.xxxl),
+            CustomRadioButton<String>(
+              value: 'no',
+              groupValue: belongsToAssociation,
+              label: 'No',
+              onChanged: onBelongsToAssociationChanged,
+            ),
+          ],
+        ),
+        if (belongsToAssociation == 'si') ...[
+          const SizedBox(height: AppSpacing.m),
+          AppMultiSearchDropdown<String>(
+            label: 'Asociaciones',
+            hint: 'Buscar o escribir',
+            selectedItems: selectedAssociations,
+            closeOnSelection: true,
+            searchable: true,
+            isInline: true,
+            items: associationOptions.map((a) => a.name).toList(),
+            itemAsString: (name) => name,
+            onChanged: onAssociationsChanged,
+            onAddItem: onAddAssociation,
+          ),
+        ],
+        const SizedBox(height: AppSpacing.m),
+
+        // Is Adopted?
+        Text('¿Es adoptado?', style: AppTypography.body6),
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          children: [
+            CustomRadioButton<bool>(
+              value: true,
+              groupValue: isAdopted,
+              label: 'Sí',
+              onChanged: onIsAdoptedChanged,
+            ),
+            const SizedBox(width: AppSpacing.xxxl),
+            CustomRadioButton<bool>(
+              value: false,
+              groupValue: isAdopted,
+              label: 'No',
+              onChanged: onIsAdoptedChanged,
+            ),
+          ],
+        ),
+        if (isAdopted == true) ...[
+          const SizedBox(height: AppSpacing.m),
+          AppDropdown<String>(
+            label: '¿Dónde fue adoptado?',
+            hint: 'Buscar o escribir',
+            value: selectedAdoptionSource,
+            searchable: true,
+            isInline: true,
+            items: adoptionSourceOptions.map((a) => a.name).toList(),
+            itemAsString: (name) => name,
+            onChanged: onAdoptionSourceChanged,
+          ),
+          const SizedBox(height: AppSpacing.m),
+          CustomTextField(
+            textCapitalization: TextCapitalization.sentences,
+            inputFormatters: const [InitialCapitalTextFormatter()],
+            label: 'Nombre del lugar (Opcional)',
+            controller: adoptionPlaceNameController,
+            maxLength: 50,
+            strictValidation: true,
+            allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
+          ),
+        ],
+        const SizedBox(height: 8),
+        if (!hasCompactHeight(context) &&
+            MediaQuery.of(context).viewInsets.bottom > 0)
+          SizedBox(
+            height: (MediaQuery.of(context).viewInsets.bottom - 143).clamp(
+              0,
+              double.infinity,
+            ),
+          ),
+      ],
+    );
+    return Column(
+      children: [
+        // Scrollable content
+        if (hasCompactHeight(context))
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: fields,
+          )
+        else
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned(
+                  right: 16,
+                  top: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 2,
+                    decoration: BoxDecoration(
+                      color: AppColors.greyDelineante,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                Positioned.fill(
+                  child: RawScrollbar(
+                    thumbColor: AppColors.primaryIndigo,
+                    radius: const Radius.circular(AppBorders.radiusSmall),
+                    thickness: 2,
+                    thumbVisibility: true,
+                    interactive: false,
+                    crossAxisMargin: 16,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+                      child: fields,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
         // Fixed bottom button
         Padding(
           padding: const EdgeInsets.all(24),
           child: Center(
-            child: SizedBox(
-              width: 128,
-              height: 39,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 128, minHeight: 39),
               child: CustomButton(
                 text: 'Continuar',
+                expandWidth: false,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 6,
+                ),
                 onPressed: isValid ? onContinue : null,
               ),
             ),
@@ -1650,123 +1599,98 @@ class _AdditionalInfoStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final fields = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Stack(
-            children: [
-              Positioned(
-                right: 16,
-                top: 0,
-                bottom: 0,
-                child: Container(
-                  width: 2,
-                  decoration: BoxDecoration(
-                    color: AppColors.greyDelineante,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              Positioned.fill(
-                child: RawScrollbar(
-                  thumbColor: AppColors.primaryIndigo,
-                  trackColor: Colors.transparent,
-                  trackBorderColor: Colors.transparent,
-                  radius: const Radius.circular(AppBorders.radiusSmall),
-                  thickness: 2,
-                  trackVisibility: false,
-                  thumbVisibility: true,
-                  interactive: false,
-                  crossAxisMargin: 16,
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Temperament
-                        AppMultiSearchDropdown<String>(
-                          label: 'Temperamento',
-                          hint: 'Seleccionar',
-                          selectedItems: selectedTemperaments,
-                          isInline: true,
-                          searchable: false,
-                          closeOnSelection: true,
-                          items: temperamentOptions.map((t) => t.name).toList(),
-                          itemAsString: (item) => item,
-                          onChanged: onTemperamentsChanged,
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+        // Temperament
+        AppMultiSearchDropdown<String>(
+          label: 'Temperamento',
+          hint: 'Seleccionar',
+          selectedItems: selectedTemperaments,
+          isInline: true,
+          searchable: false,
+          closeOnSelection: true,
+          items: temperamentOptions.map((t) => t.name).toList(),
+          itemAsString: (item) => item,
+          onChanged: onTemperamentsChanged,
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Allergy
-                        CustomTextField(
-                          textCapitalization: TextCapitalization.sentences,
-                          inputFormatters: const [
-                            InitialCapitalTextFormatter(),
-                          ],
-                          label: 'Alergia a (Opcional)',
-                          controller: allergyController,
-                          maxLength: 80,
-                          strictValidation: true,
-                          allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
-                        ),
-                        const SizedBox(height: AppSpacing.m),
+        // Allergy
+        CustomTextField(
+          textCapitalization: TextCapitalization.sentences,
+          inputFormatters: const [InitialCapitalTextFormatter()],
+          label: 'Alergia a (Opcional)',
+          controller: allergyController,
+          maxLength: 80,
+          strictValidation: true,
+          allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
+        ),
+        const SizedBox(height: AppSpacing.m),
 
-                        // Diagnoses checkboxes
-                        Text(
-                          'Diagnosticado con',
-                          style: AppTypography.body6.copyWith(
-                            color: AppColors.greyNegroV2,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
+        // Diagnoses checkboxes
+        Text(
+          'Diagnosticado con',
+          style: AppTypography.body6.copyWith(color: AppColors.greyNegroV2),
+        ),
+        const SizedBox(height: AppSpacing.xs),
 
-                        ...diagnoses.entries.map(
-                          (entry) => Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: CustomCheckbox(
-                              value: entry.value,
-                              label: entry.key,
-                              onChanged: (v) =>
-                                  onDiagnosisChanged(entry.key, v),
-                            ),
-                          ),
-                        ),
-
-                        // "¿Cuál?" field (visible when "Otro" is checked)
-                        if (diagnoses['Otro'] == true) ...[
-                          const SizedBox(height: AppSpacing.xxs),
-                          CustomTextField(
-                            textCapitalization: TextCapitalization.sentences,
-                            inputFormatters: const [
-                              InitialCapitalTextFormatter(),
-                            ],
-                            label: '¿Cuál?',
-                            controller: otherDiagnosisController,
-                            maxLength: 80,
-                            strictValidation: true,
-                            allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
-                          ),
-                          const SizedBox(height: AppSpacing.m),
-                        ],
-
-                        if (diagnoses['Otro'] != true)
-                          const SizedBox(height: AppSpacing.m),
-
-                        const SizedBox(height: 8),
-                        if (MediaQuery.of(context).viewInsets.bottom > 0)
-                          SizedBox(
-                            height:
-                                (MediaQuery.of(context).viewInsets.bottom - 171)
-                                    .clamp(0, double.infinity),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
+        ...diagnoses.entries.map(
+          (entry) => Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: CustomCheckbox(
+              value: entry.value,
+              label: entry.key,
+              onChanged: (v) => onDiagnosisChanged(entry.key, v),
+            ),
           ),
         ),
+
+        // "¿Cuál?" field (visible when "Otro" is checked)
+        if (diagnoses['Otro'] == true) ...[
+          const SizedBox(height: AppSpacing.xxs),
+          CustomTextField(
+            textCapitalization: TextCapitalization.sentences,
+            inputFormatters: const [InitialCapitalTextFormatter()],
+            label: '¿Cuál?',
+            controller: otherDiagnosisController,
+            maxLength: 80,
+            strictValidation: true,
+            allowPattern: RegExp(r'^[a-zA-Z0-9\s]+$'),
+          ),
+          const SizedBox(height: AppSpacing.m),
+        ],
+      ],
+    );
+    return Column(
+      children: [
+        if (hasCompactHeight(context))
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: fields,
+          )
+        else
+          Expanded(
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(scrollbars: false),
+              child: SingleChildScrollView(
+                primary: false,
+                physics: const ClampingScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  24,
+                  0,
+                  24,
+                  (MediaQuery.viewInsetsOf(context).bottom - 171).clamp(
+                    0.0,
+                    double.infinity,
+                  ),
+                ),
+                child: fields,
+              ),
+            ),
+          ),
         // Fixed bottom: Save buttons
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),

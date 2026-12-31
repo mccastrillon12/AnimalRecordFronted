@@ -1,3 +1,4 @@
+import 'package:animal_record/core/widgets/buttons/app_close_button.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
@@ -574,24 +575,10 @@ class _AnimalDiaryCreateScreenState extends State<AnimalDiaryCreateScreen> {
         color: AppColors.greyTextos,
         fontWeight: FontWeight.w700,
       ),
-      trailingIcon: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          GestureDetector(
-            onTap: _handleClose,
-            child: Text(
-              widget.readOnly ? 'Cerrar' : 'Cancelar',
-              style: AppTypography.body4.copyWith(color: AppColors.greyIconos),
-            ),
-          ),
-          IconButton(
-            onPressed: _handleClose,
-            icon: const Icon(Icons.close, color: AppColors.greyIconos),
-            padding: const EdgeInsets.all(8),
-            constraints: const BoxConstraints(),
-          ),
-        ],
+      trailingIcon: AppCloseButton(
+        onClose: _handleClose,
+        text: widget.readOnly ? 'Cerrar' : 'Cancelar',
+        contentColor: AppColors.greyIconos,
       ),
       bottomPadding: const EdgeInsets.only(
         left: 24,

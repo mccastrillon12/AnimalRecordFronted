@@ -7,6 +7,7 @@ import 'package:animal_record/features/home/presentation/utils/genealogy_request
 import 'package:animal_record/features/home/presentation/utils/notification_date_label.dart';
 import 'package:animal_record/features/home/presentation/widgets/animal_family_icon_box.dart';
 import 'package:flutter/material.dart';
+import 'package:animal_record/core/widgets/display/app_user_avatar.dart';
 
 class GenealogyNotificationRow extends StatelessWidget {
   const GenealogyNotificationRow({
@@ -16,6 +17,7 @@ class GenealogyNotificationRow extends StatelessWidget {
     required this.code,
     required this.species,
     this.onRead,
+    this.onOpen,
     required this.showActions,
     this.onDecide,
   });
@@ -25,6 +27,7 @@ class GenealogyNotificationRow extends StatelessWidget {
   final String code;
   final String species;
   final VoidCallback? onRead;
+  final VoidCallback? onOpen;
   final bool showActions;
   final ValueChanged<bool>? onDecide;
 
@@ -60,8 +63,25 @@ class GenealogyNotificationRow extends StatelessWidget {
     };
   }
 
+  TextSpan _siblingEstablished(String from, String to) {
+    final useNotice =
+        item.type == NotificationItem.genealogyLinkAdded ||
+        item.type == NotificationItem.genealogyAccepted ||
+        item.type == NotificationItem.genealogyResponseAccepted;
+    return _emphasis(
+      useNotice && item.title.trim().isNotEmpty
+          ? item.title
+          : 'Vínculo de hermanos establecido',
+      '\n${useNotice && item.text.trim().isNotEmpty ? item.text : '$from y $to ahora son hermanos.'}',
+    );
+  }
+
   TextSpan _message(GenealogyRequest? details, bool? outcome, bool? decision) {
+    final sibling = item.genealogySibling;
     if (item.type == NotificationItem.genealogyLinkAdded) {
+      if (sibling != null) {
+        return _siblingEstablished(sibling.sourceName, sibling.targetName);
+      }
       final actor = item.genealogyAdditionActorName?.trim();
       final name = actor == null || actor.isEmpty ? 'Un tutor' : actor;
       return _emphasis(
@@ -77,11 +97,42 @@ class GenealogyNotificationRow extends StatelessWidget {
         '\n${item.text.trim().isEmpty ? '$name eliminó un vínculo de genealogía.' : item.text}',
       );
     }
+    if (sibling != null ||
+        details?.relationship == GenealogyRelationship.sibling) {
+      if (details == null) {
+        return _emphasis('Solicitud de vínculo de hermanos', '');
+      }
+      final from = sibling?.sourceName ?? details.sourceName;
+      final to = sibling?.targetName ?? details.targetName;
+      if (details.status == 'ACCEPTED') return _siblingEstablished(from, to);
+      if (details.status == 'PENDING' || details.status == 'READY') {
+        return details.incoming
+            ? _emphasis(
+                _tutorName ?? 'Otro tutor',
+                ' quiere vincular a $from y $to como hermanos.',
+              )
+            : _emphasis(
+                'Solicitud pendiente',
+                '\nVincular a $from y $to como hermanos.',
+              );
+      }
+      if (details.status == 'REJECTED') {
+        if ((item.type == NotificationItem.genealogyRejected ||
+                item.type == NotificationItem.genealogyResponseRejected) &&
+            item.title.trim().isNotEmpty &&
+            item.text.trim().isNotEmpty) {
+          return _emphasis(item.title, '\n${item.text}');
+        }
+        return _emphasis(
+          details.incoming && decision == false ? 'Rechazaste' : 'Se rechazó',
+          ' la solicitud de parentesco para vincular a $from y $to como hermanos.',
+        );
+      }
+      return _emphasis('Solicitud de vínculo de hermanos', '');
+    }
     if (details == null ||
         (item.type != NotificationItem.genealogyReceived && outcome == null)) {
       final title = switch (item.type) {
-        NotificationItem.genealogyAccepted ||
-        NotificationItem.genealogyResponseAccepted => 'Parentesco confirmado',
         'ANIMAL_GENEALOGY_REJECTED' ||
         NotificationItem.genealogyResponseRejected =>
           'Solicitud de parentesco rechazada',
@@ -160,7 +211,7 @@ class GenealogyNotificationRow extends StatelessWidget {
       fontWeight: FontWeight.w600,
     );
     return InkWell(
-      onTap: onRead,
+      onTap: onOpen ?? onRead,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(10, AppSpacing.s, AppSpacing.m, 14),
         child: Row(
@@ -168,16 +219,26 @@ class GenealogyNotificationRow extends StatelessWidget {
           children: [
             Stack(
               children: [
-                ClipOval(
-                  child: AnimalFamilyIconBox(
-                    family: '',
-                    species: species,
-                    code: code,
+                if (_tutorName case final name?)
+                  AppUserAvatar(
+                    name: name,
                     size: 42,
-                    iconSize: 24,
+                    borderRadius: 21,
+                    imageUrl: request?.incoming == true
+                        ? request?.senderProfilePictureUrl
+                        : request?.responderProfilePictureUrl,
+                  )
+                else
+                  ClipOval(
+                    child: AnimalFamilyIconBox(
+                      family: '',
+                      species: species,
+                      code: code,
+                      size: 42,
+                      iconSize: 24,
+                    ),
                   ),
-                ),
-                if (onRead != null)
+                if (item.readAt == null)
                   const Positioned(
                     top: 2,
                     right: 1,

@@ -11,7 +11,18 @@ class RegisterCubit extends Cubit<RegisterState> {
       : super(RegisterState(role: role));
 
   void accessMethodChanged(AccessMethod method) {
-    emit(state.copyWith(accessMethod: method));
+    if (state.accessMethod == method) return;
+
+    emit(state.copyWith(
+      accessMethod: method,
+      email: const EmailInput.pure(),
+      phone: const PhoneInput.pure(),
+      phoneCountryId: '',
+      isEmailAttempted: false,
+      isPhoneAttempted: false,
+      emailError: false,
+      phoneError: false,
+    ));
   }
 
   void nameChanged(String value) {

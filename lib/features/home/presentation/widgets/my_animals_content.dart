@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:animal_record/features/home/presentation/utils/animal_family_label.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:animal_record/features/home/presentation/widgets/animal_list_arrow.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
@@ -25,11 +26,13 @@ import 'package:animal_record/features/shared_files/presentation/shared_file_upl
 /// Full "Mis Animales" page with search bar, grid/list toggle, filter, and
 /// animals grouped by species (family).
 class MyAnimalsContent extends StatefulWidget {
+  final bool compactSearch;
   final VoidCallback? onUploadCancelled;
   final GlobalKey<RefreshIndicatorState>? refreshIndicatorKey;
 
   const MyAnimalsContent({
     super.key,
+    this.compactSearch = false,
     this.onUploadCancelled,
     this.refreshIndicatorKey,
   });
@@ -39,6 +42,7 @@ class MyAnimalsContent extends StatefulWidget {
 }
 
 class _MyAnimalsContentState extends State<MyAnimalsContent> {
+  static final _modeKey = Object();
   AnimalCardMode _viewMode = AnimalCardMode.grid;
   String _searchQuery = '';
   final Set<String> _collapsedFamilies = {};
@@ -61,12 +65,24 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
     super.dispose();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final mode = PageStorage.maybeOf(
+      context,
+    )?.readState(context, identifier: _modeKey);
+    if (mode is AnimalCardMode) _viewMode = mode;
+  }
+
   void _toggleViewMode() {
     setState(() {
       _viewMode = _viewMode == AnimalCardMode.list
           ? AnimalCardMode.grid
           : AnimalCardMode.list;
     });
+    PageStorage.maybeOf(
+      context,
+    )?.writeState(context, _viewMode, identifier: _modeKey);
   }
 
   @override
@@ -83,6 +99,10 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
               .map((e) => AnimalModel.fromEntity(e))
               .toList();
         } else if (state is AnimalCreating) {
+          allAnimals = state.existingAnimals
+              .map((e) => AnimalModel.fromEntity(e))
+              .toList();
+        } else if (state is AnimalPictureUploading) {
           allAnimals = state.existingAnimals
               .map((e) => AnimalModel.fromEntity(e))
               .toList();
@@ -122,21 +142,29 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
         }
 
         final refreshKey = widget.refreshIndicatorKey ?? _localRefreshKey;
+        // Only landscape shares its scroll position with the collapsible menu.
+        // Recreate the viewport when switching controller types on rotation.
+        final landscape =
+            MediaQuery.orientationOf(context) == Orientation.landscape;
         final content = Stack(
           children: [
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Title
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.l),
-                  child: Text(
-                    'Mis animales',
-                    style: AppTypography.heading2.copyWith(),
+                if (widget.compactSearch)
+                  const SizedBox.shrink()
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.l,
+                    ),
+                    child: Text(
+                      'Mis animales',
+                      style: AppTypography.heading2.copyWith(),
+                    ),
                   ),
-                ),
 
-                const SizedBox(height: AppSpacing.l),
+                SizedBox(height: widget.compactSearch ? 0 : AppSpacing.l),
 
                 // Search bar + view toggle + filter
                 Padding(
@@ -304,7 +332,7 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
                   ),
                 ),
 
-                const SizedBox(height: AppSpacing.m),
+                SizedBox(height: widget.compactSearch ? 0 : AppSpacing.m),
 
                 // Grouped animals
                 Expanded(
@@ -313,6 +341,8 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
                     color: AppColors.primaryFrances,
                     onRefresh: context.read<AnimalCubit>().refreshAnimals,
                     child: CustomScrollView(
+                      key: ValueKey(landscape),
+                      primary: landscape,
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
                         if (grouped.isEmpty)
@@ -345,9 +375,10 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
               ],
             ),
 
-            HomeFloatingAction(
-              buildAction: (button) => _buildFab(context, button),
-            ),
+            if (!widget.compactSearch)
+              HomeFloatingAction(
+                buildAction: (button) => _buildFab(context, button),
+              ),
           ],
         );
         return AnimalRefreshHeader(indicator: refreshKey, child: content);
@@ -418,16 +449,7 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(family, style: AppTypography.heading2.copyWith()),
-                RotatedBox(
-                  quarterTurns: isCollapsed
-                      ? 0
-                      : 1, // 0 = right (collapsed), 1 = down (expanded)
-                  child: SvgPicture.asset(
-                    'assets/icons/arrow-right.svg',
-                    width: AppSpacing.iconSizeSmall,
-                    height: AppSpacing.iconSizeSmall,
-                  ),
-                ),
+                AnimalListArrow(expanded: !isCollapsed),
               ],
             ),
           ),
@@ -488,9 +510,6 @@ class _MyAnimalsContentState extends State<MyAnimalsContent> {
               AppRoutes.animalDetail,
               arguments: animal,
             );
-          },
-          onMenuTap: () {
-            // TODO: Show animal options
           },
         );
       }).toList(),

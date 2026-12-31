@@ -3,7 +3,13 @@ import 'package:image_picker/image_picker.dart';
 import 'package:animal_record/core/theme/app_borders.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
+import 'package:animal_record/core/errors/failure.dart';
+import 'package:animal_record/core/utils/error_display.dart';
+import 'package:animal_record/core/widgets/feedback/confirm_dialog.dart';
 import 'package:animal_record/core/widgets/media/animal_photo_cropper.dart';
+import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
+import 'package:animal_record/features/home/presentation/models/animal_model.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 class AnimalPhotoEditPreview extends StatelessWidget {
   const AnimalPhotoEditPreview({
@@ -77,6 +83,37 @@ class AnimalPhotoEditButton extends StatelessWidget {
 }
 
 enum _PhotoSourceAction { camera, gallery, remove }
+
+Future<void> confirmAnimalPhotoDeletion(
+  BuildContext context,
+  AnimalModel animal, {
+  required VoidCallback clearLocalPreview,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => ConfirmDialog(
+      title: '¿Eliminar foto del animal?',
+      confirmLabel: 'Eliminar',
+      closeOnConfirm: false,
+      onConfirm: () => Navigator.pop(dialogContext, true),
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+
+  final failure = await context.read<AnimalCubit>().deleteProfilePicture(
+    animal.toEntity(),
+  );
+  if (!context.mounted) return;
+  if (failure == null ||
+      failure is ServerFailure && failure.statusCode == 409) {
+    clearLocalPreview();
+  }
+  if (failure == null) {
+    ErrorDisplay.showSuccess(context, 'Foto eliminada exitosamente.');
+  } else {
+    ErrorDisplay.showError(context, failure.message);
+  }
+}
 
 /// Lets the user take, choose, or remove an animal photo.
 ///

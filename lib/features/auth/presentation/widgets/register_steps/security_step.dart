@@ -1,3 +1,4 @@
+import 'registration_field.dart';
 import 'package:flutter/material.dart';
 import 'package:animal_record/core/widgets/inputs/custom_text_field.dart';
 import 'package:animal_record/core/widgets/inputs/password_requirements_validator.dart';
@@ -40,19 +41,19 @@ class _SecurityStepState extends State<SecurityStep> {
             const SizedBox(height: AppSpacing.m),
             PasswordRequirementsValidator(password: state.password.value),
             const SizedBox(height: AppSpacing.m),
-            CustomTextField(
+            registrationField((editing) => CustomTextField(
               label: 'Confirmar contraseña',
               isPassword: true,
               obscureText: _obscureConfirmPassword,
               initialValue: state.confirmPassword.value,
               onChanged: cubit.confirmPasswordChanged,
-              errorText: state.confirmPassword.value.isNotEmpty && state.password.value != state.confirmPassword.value
+              errorText: !editing && state.confirmPassword.value.isNotEmpty && state.password.value != state.confirmPassword.value
                   ? 'Las contraseñas no coinciden.'
                   : null,
               onToggleVisibility: () {
                 setState(() => _obscureConfirmPassword = !_obscureConfirmPassword);
               },
-            ),
+            )),
             const SizedBox(height: AppSpacing.m),
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,

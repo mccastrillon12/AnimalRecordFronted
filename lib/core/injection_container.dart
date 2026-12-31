@@ -87,6 +87,7 @@ import 'package:animal_record/features/home/domain/usecases/search_animals_useca
 import 'package:animal_record/features/home/domain/usecases/get_animal_by_id_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/update_animal_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/confirm_animal_picture_usecase.dart';
+import 'package:animal_record/features/home/domain/usecases/delete_animal_picture_usecase.dart';
 import 'package:animal_record/features/home/domain/usecases/upload_animal_picture_usecase.dart';
 import 'package:animal_record/features/home/presentation/cubit/animal_cubit.dart';
 
@@ -310,7 +311,7 @@ Future<void> init() async {
       getAnimalsByOwnerUseCase: sl(),
       getAnimalByIdUseCase: sl(),
       updateAnimalUseCase: sl(),
-      confirmAnimalPictureUseCase: sl(),
+      deleteAnimalPictureUseCase: sl(),
       searchAnimalsUseCase: sl(),
       uploadAnimalPictureUseCase: sl(),
       historicalAnimalLoader: sl(),
@@ -322,6 +323,7 @@ Future<void> init() async {
   sl.registerLazySingleton(() => GetAnimalByIdUseCase(sl()));
   sl.registerLazySingleton(() => UpdateAnimalUseCase(sl()));
   sl.registerLazySingleton(() => ConfirmAnimalPictureUseCase(sl()));
+  sl.registerLazySingleton(() => DeleteAnimalPictureUseCase(sl()));
   sl.registerLazySingleton(() => SearchAnimalsUseCase(sl()));
   sl.registerLazySingleton(
     () => UploadAnimalPictureUseCase(

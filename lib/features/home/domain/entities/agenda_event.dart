@@ -43,7 +43,16 @@ class AgendaEventDraft extends Equatable {
   ];
 }
 
+typedef DoseSource = ({
+  String type,
+  String animalId,
+  String? documentId,
+  String? vaccinationId,
+  String? recordId,
+});
+
 class AgendaEvent {
+  final DoseSource? source;
   const AgendaEvent({
     required this.id,
     required this.version,
@@ -51,6 +60,7 @@ class AgendaEvent {
     required this.animals,
     required this.viewStart,
     required this.viewEnd,
+    this.source,
   });
 
   final String id;

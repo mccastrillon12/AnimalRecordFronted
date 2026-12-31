@@ -21,7 +21,7 @@ class FirebasePushNotifications implements PushNotifications {
   static const _permissionKey = 'push_permission_requested';
   static const _apnsPollInterval = Duration(milliseconds: 500);
   static const _apnsWaitLimit = Duration(seconds: 10);
-  static const _androidChannel = MethodChannel('com.animalrecord/push_alerts');
+  static const _alertsChannel = MethodChannel('com.animalrecord/push_alerts');
   final _androidOpened = StreamController<Map<String, dynamic>>.broadcast();
   bool get _android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -56,7 +56,7 @@ class FirebasePushNotifications implements PushNotifications {
       await Firebase.initializeApp();
       final client = FirebaseMessaging.instance;
       if (_android) {
-        _androidChannel.setMethodCallHandler((call) async {
+        _alertsChannel.setMethodCallHandler((call) async {
           if (call.method == 'notificationOpened' &&
               _androidOpened.hasListener) {
             final data = await _takeAndroidAlert();
@@ -80,6 +80,19 @@ class FirebasePushNotifications implements PushNotifications {
       _logger.warning('No se pudo iniciar Firebase Messaging.');
     }
   }
+
+  Future<bool?> notificationsEnabled() async {
+    if (!_mobile) return null;
+    await initialize();
+    final settings = await _messaging?.getNotificationSettings();
+    if (settings == null) return null;
+    return settings.authorizationStatus == AuthorizationStatus.authorized ||
+        settings.authorizationStatus == AuthorizationStatus.provisional;
+  }
+
+  Future<bool> openNotificationSettings() async =>
+      _mobile &&
+      await _alertsChannel.invokeMethod<bool>('openSettings') == true;
 
   bool _active = false;
 
@@ -117,12 +130,24 @@ class FirebasePushNotifications implements PushNotifications {
     final title = switch (type) {
       calendarEventReminderType => 'Recordatorio de Agenda',
       'ANIMAL_GENEALOGY_REQUEST_RECEIVED' => 'Nueva solicitud de parentesco',
+      'ANIMAL_GENEALOGY_LINK_ADDED' =>
+        message.data['relationship'] == 'SIBLING'
+            ? 'Vínculo de hermanos establecido'
+            : 'Vínculo de genealogía agregado',
+      'ANIMAL_GENEALOGY_ACCEPTED'
+          when message.data['relationship'] == 'SIBLING' =>
+        'Vínculo de hermanos establecido',
+      'ANIMAL_GENEALOGY_ACCEPTED' => 'Solicitud de parentesco aceptada',
+      'ANIMAL_GENEALOGY_REJECTED' => 'Solicitud de parentesco rechazada',
       'ANIMAL_DEWORMING_REMINDER' => 'Recordatorio de desparasitación',
       'ANIMAL_VACCINATION_REMINDER' => 'Recordatorio de vacunación',
+      'ANIMAL_TRANSFER_ACCEPTED' => 'Aceptaron tu transferencia',
+      'ANIMAL_TRANSFER_REJECTED' => 'Rechazaron tu transferencia',
+      'ANIMAL_TRANSFER_MIXED_RESULT' => 'Aceptaron parte de tu transferencia',
       _ => 'Te acaban de transferir animales.',
     };
     try {
-      await _androidChannel.invokeMethod<void>('show', {
+      await _alertsChannel.invokeMethod<void>('show', {
         'data': message.data,
         'title': isCalendar ? title : message.title ?? title,
         'body': isCalendar
@@ -143,7 +168,7 @@ class FirebasePushNotifications implements PushNotifications {
   Future<Map<String, dynamic>?> _takeAndroidAlert() async {
     if (!_android) return null;
     try {
-      return await _androidChannel.invokeMapMethod<String, dynamic>(
+      return await _alertsChannel.invokeMapMethod<String, dynamic>(
         'takeOpened',
       );
     } on PlatformException {
@@ -329,7 +354,7 @@ class FirebasePushNotifications implements PushNotifications {
 
   Future<void> dispose() async {
     _pendingWrite?.cancel();
-    if (_android) _androidChannel.setMethodCallHandler(null);
+    if (_android) _alertsChannel.setMethodCallHandler(null);
     await _androidOpened.close();
     await _tokenRefresh?.cancel();
   }

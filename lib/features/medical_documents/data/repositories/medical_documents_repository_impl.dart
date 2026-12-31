@@ -1,3 +1,4 @@
+import 'package:animal_record/features/home/domain/services/agenda_changes.dart';
 import 'package:animal_record/features/medical_documents/data/datasources/medical_documents_remote_datasource.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_document_entity.dart';
 import 'package:animal_record/features/medical_documents/domain/entities/medical_document_ai_feedback.dart';
@@ -112,6 +113,7 @@ class MedicalDocumentsRepositoryImpl implements MedicalDocumentsRepository {
     for (final animalId in document.animalIds) {
       _invalidateAnimal(animalId);
     }
+    AgendaChanges.notify();
     return document;
   }
 
@@ -170,6 +172,7 @@ class MedicalDocumentsRepositoryImpl implements MedicalDocumentsRepository {
         _invalidateAnimal(animalId);
       }
     }
+    AgendaChanges.notify();
     return document;
   }
 
@@ -199,6 +202,7 @@ class MedicalDocumentsRepositoryImpl implements MedicalDocumentsRepository {
         _invalidateAnimal(animalId);
       }
     }
+    AgendaChanges.notify();
     return List<MedicalDocumentEntity>.unmodifiable(documents);
   }
 

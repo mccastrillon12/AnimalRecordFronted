@@ -73,6 +73,8 @@ class AppDropdown<T> extends StatefulWidget {
   final bool pushContent;
   final bool scrollIntoViewOnOpen;
 
+  final ValueChanged<bool>? onOpenChanged;
+
   /// When true, items keep their original list order instead of being sorted
   /// alphabetically.
   final bool preserveOrder;
@@ -120,6 +122,7 @@ class AppDropdown<T> extends StatefulWidget {
     this.showClearOption = true,
     this.pushContent = true,
     this.scrollIntoViewOnOpen = true,
+    this.onOpenChanged,
     this.preserveOrder = false,
     this.itemBuilder,
     this.triggerBuilder,
@@ -211,6 +214,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
     if (_isOpen) return;
     _filtered = _getSortedItems(widget.items);
     _keyboardAllowed = withKeyboard;
+    widget.onOpenChanged?.call(true);
 
     if (widget.searchable) {
       _searchController.text = _labelOf(widget.value);
@@ -265,6 +269,7 @@ class _AppDropdownState<T> extends State<AppDropdown<T>> {
       _searchController.clear();
     }
     if (mounted) setState(() => _isOpen = false);
+    widget.onOpenChanged?.call(false);
   }
 
   void _removeOverlay() {

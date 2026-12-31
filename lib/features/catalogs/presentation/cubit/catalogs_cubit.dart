@@ -34,8 +34,8 @@ class CatalogsCubit extends Cubit<CatalogsState> {
   }) : super(CatalogsInitial());
 
   List<SpeciesEntity> _species = [];
-  List<BreedEntity> _breeds = [];
   final Map<String, List<BreedEntity>> _breedsCache = {};
+  int _catalogsRequest = 0;
 
   // Cached catalog lists
   List<CatalogItemEntity> _housingTypes = [];
@@ -50,16 +50,19 @@ class CatalogsCubit extends Cubit<CatalogsState> {
   final Map<String, List<CatalogItemEntity>> _animalPurposesCache = {};
   final Map<String, List<CatalogItemEntity>> _temperamentsCache = {};
   final Map<String, List<CatalogItemEntity>> _identificationTypesCache = {};
-  final Map<String, List<CatalogItemEntity>> _registrationAssociationsCache = {};
+  final Map<String, List<CatalogItemEntity>> _registrationAssociationsCache =
+      {};
 
   List<SpeciesEntity> get species => _species;
-  List<BreedEntity> get breeds => _breeds;
   List<CatalogItemEntity> get housingTypes => _housingTypes;
   List<CatalogItemEntity> get animalPurposes => _animalPurposes;
+  List<CatalogItemEntity> animalPurposesForSpecies(String speciesId) =>
+      _animalPurposesCache[speciesId] ?? const [];
   List<CatalogItemEntity> get temperaments => _temperaments;
   List<CatalogItemEntity> get adoptionSources => _adoptionSources;
   List<CatalogItemEntity> get identificationTypes => _identificationTypes;
-  List<CatalogItemEntity> get registrationAssociations => _registrationAssociations;
+  List<CatalogItemEntity> get registrationAssociations =>
+      _registrationAssociations;
 
   Future<void> loadSpecies() async {
     if (_species.isNotEmpty) {
@@ -70,38 +73,37 @@ class CatalogsCubit extends Cubit<CatalogsState> {
     emit(CatalogsLoading());
     try {
       final fetchedSpecies = await getSpeciesUseCase();
-      _species = List.from(fetchedSpecies)..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _species = List.from(fetchedSpecies)
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
       emit(SpeciesLoaded(_species));
     } catch (e) {
       emit(CatalogsError(e.toString()));
     }
   }
 
-  Future<void> loadBreeds(String speciesId, {String? purposeId}) async {
-    final cacheKey = purposeId != null ? '${speciesId}_$purposeId' : speciesId;
-
-    if (_breedsCache.containsKey(cacheKey)) {
-      _breeds = _breedsCache[cacheKey]!;
-      emit(BreedsLoaded(species: _species, breeds: _breeds));
-      return;
+  Future<List<BreedEntity>> loadBreeds(
+    String speciesId, {
+    String? purposeId,
+  }) async {
+    if (purposeId != null) {
+      return getBreedsBySpeciesUseCase(speciesId, purposeId: purposeId);
     }
 
-    emit(BreedsLoading(_species));
-    try {
-      final fetchedBreeds = await getBreedsBySpeciesUseCase(speciesId, purposeId: purposeId);
-      _breeds = List.from(fetchedBreeds)..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      _breedsCache[cacheKey] = _breeds;
-      emit(BreedsLoaded(species: _species, breeds: _breeds));
-    } catch (e) {
-      emit(CatalogsError(e.toString()));
-    }
+    return _breedsCache[speciesId] ??= await getBreedsBySpeciesUseCase(
+      speciesId,
+    );
   }
 
   /// Load all animal-related catalogs for a specific species.
   /// This fetches housing types, purposes, temperaments, identification types,
   /// and registration associations filtered by species, plus global adoption sources.
-  Future<void> loadAnimalCatalogs({String? speciesId}) async {
+  Future<void> loadAnimalCatalogs({
+    String? speciesId,
+    bool forceRefresh = false,
+  }) async {
+    final request = ++_catalogsRequest;
     final cacheKey = speciesId ?? '_all';
+    if (forceRefresh) _animalPurposesCache.remove(cacheKey);
 
     // Check if all caches are populated for this species
     if (_housingTypesCache.containsKey(cacheKey) &&
@@ -129,13 +131,20 @@ class CatalogsCubit extends Cubit<CatalogsState> {
         getRegistrationAssociationsUseCase(speciesId: speciesId),
         getAdoptionSourcesUseCase(),
       ]);
+      if (isClosed || request != _catalogsRequest) return;
 
-      _housingTypes = (results[0] as List<CatalogItemEntity>).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      _animalPurposes = (results[1] as List<CatalogItemEntity>).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      _temperaments = (results[2] as List<CatalogItemEntity>).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      _identificationTypes = (results[3] as List<CatalogItemEntity>).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      _registrationAssociations = (results[4] as List<CatalogItemEntity>).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      _adoptionSources = (results[5] as List<CatalogItemEntity>).toList()..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _housingTypes = results[0].toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _animalPurposes = results[1].toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _temperaments = results[2].toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _identificationTypes = results[3].toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _registrationAssociations = results[4].toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+      _adoptionSources = results[5].toList()
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
       // Cache by species
       _housingTypesCache[cacheKey] = _housingTypes;
@@ -146,24 +155,27 @@ class CatalogsCubit extends Cubit<CatalogsState> {
 
       _emitAnimalCatalogsLoaded();
     } catch (e) {
+      if (isClosed || request != _catalogsRequest) return;
       emit(CatalogsError(e.toString()));
     }
   }
 
   void _emitAnimalCatalogsLoaded() {
-    emit(AnimalCatalogsLoaded(
-      housingTypes: _housingTypes,
-      animalPurposes: _animalPurposes,
-      temperaments: _temperaments,
-      identificationTypes: _identificationTypes,
-      registrationAssociations: _registrationAssociations,
-      adoptionSources: _adoptionSources,
-    ));
+    emit(
+      AnimalCatalogsLoaded(
+        housingTypes: _housingTypes,
+        animalPurposes: _animalPurposes,
+        temperaments: _temperaments,
+        identificationTypes: _identificationTypes,
+        registrationAssociations: _registrationAssociations,
+        adoptionSources: _adoptionSources,
+      ),
+    );
   }
 
   void reset() {
+    ++_catalogsRequest;
     _species = [];
-    _breeds = [];
     _breedsCache.clear();
     _housingTypes = [];
     _animalPurposes = [];

@@ -57,6 +57,8 @@ abstract class AnimalTransferRepository {
   Future<TransferPage<NotificationItem>> listNotifications({String? cursor});
   Future<int> unreadNotificationCount();
   Future<DateTime> markNotificationRead(String id);
+  Future<NotificationItem> markNotificationUnread(String id);
+  Future<void> deleteNotification(String id);
   Future<NotificationItem> getNotification(String id);
   Future<void> markAllNotificationsRead(String idempotencyKey);
 }

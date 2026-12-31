@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:animal_record/core/injection_container.dart' as di;
+import 'package:animal_record/core/network/api_exception.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/notifications/domain/push_notifications.dart';
@@ -53,6 +54,100 @@ class _GenealogyRepository extends Mock implements AnimalGenealogyRepository {
 class _GetAnimal extends Mock implements GetAnimalByIdUseCase {}
 
 void main() {
+  testWidgets(
+    'moves a confirmed unread notice to Nuevas and asks before deleting',
+    (tester) async {
+      final auth = _AuthBloc();
+      when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+      when(
+        () => auth.stream,
+      ).thenAnswer((_) => const Stream<AuthState>.empty());
+      final repository = _Repository();
+      final notice = NotificationItem(
+        id: 'read-notice',
+        transferId: '',
+        title: 'Aviso de prueba',
+        text: '',
+        readAt: DateTime.utc(2026),
+      );
+      var items = [notice];
+      var count = 0;
+      when(
+        () => repository.listNotifications(),
+      ).thenAnswer((_) async => TransferPage(items, null));
+      when(
+        () => repository.unreadNotificationCount(),
+      ).thenAnswer((_) async => count);
+      when(() => repository.markNotificationUnread(notice.id)).thenAnswer((
+        _,
+      ) async {
+        count = 1;
+        return notice.withReadAt(null);
+      });
+      when(() => repository.markNotificationRead(notice.id)).thenAnswer((
+        _,
+      ) async {
+        count = 0;
+        return notice.readAt!;
+      });
+      when(() => repository.deleteNotification(notice.id)).thenAnswer((
+        _,
+      ) async {
+        items = [];
+      });
+      await tester.pumpWidget(
+        BlocProvider<AuthBloc>.value(
+          value: auth,
+          child: MaterialApp(
+            home: AnimalTransferNotificationsScreen(repository: repository),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final options = find.bySemanticsLabel('Opciones de notificación');
+      Future<void> select(String action) async {
+        final anchor = tester.getCenter(options);
+        await tester.tap(options);
+        await tester.pumpAndSettle();
+        final menuItem = find.widgetWithText(PopupMenuItem<String>, action);
+        expect(tester.getTopRight(menuItem).dx, closeTo(anchor.dx, 1));
+        expect(tester.getTopLeft(menuItem).dy, greaterThan(anchor.dy));
+        await tester.tap(find.text(action));
+        await tester.pumpAndSettle();
+      }
+
+      await select('Marcar no leída');
+      expect(find.text('Nuevas (1)'), findsOneWidget);
+      expect(find.text('Notificaciones previas'), findsNothing);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is CircleAvatar &&
+              widget.backgroundColor == AppColors.secondaryCoral,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byTooltip('Marcar como leída'));
+      await tester.pumpAndSettle();
+
+      await select('Eliminar');
+      expect(
+        find.text('¿Está seguro de que desea eliminar esta notificación?'),
+        findsOneWidget,
+      );
+      verifyNever(() => repository.deleteNotification(notice.id));
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Notificaciones previas'), findsOneWidget);
+
+      await select('Eliminar');
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+      verify(() => repository.deleteNotification(notice.id)).called(1);
+      expect(find.text('Notificaciones previas'), findsNothing);
+    },
+  );
   test('formato compartido de la hora del aviso', () {
     final now = DateTime(2026, 12, 10, 18);
     expect(
@@ -233,33 +328,169 @@ void main() {
     verify(() => repository.markNotificationRead(notificationId)).called(1);
   });
 
-  for (final added in [false, true]) {
-    testWidgets('genealogy link notice navigation (added: $added)', (
-      tester,
-    ) async {
+  for (final (type, initial, status, wrongTransfer) in [
+    ('ANIMAL_TRANSFER_ACCEPTED', true, null, false),
+    ('ANIMAL_TRANSFER_ACCEPTED', false, null, false),
+    ('ANIMAL_TRANSFER_MIXED_RESULT', true, null, false),
+    ('ANIMAL_TRANSFER_REJECTED', false, null, false),
+    ('ANIMAL_TRANSFER_ACCEPTED', true, 403, false),
+    ('ANIMAL_TRANSFER_REJECTED', true, 404, false),
+    ('ANIMAL_TRANSFER_ACCEPTED', true, null, true),
+  ]) {
+    testWidgets(
+      'opens the transfer inbox from $type ($initial, $status, $wrongTransfer)',
+      (tester) async {
+        final auth = _AuthBloc();
+        final repository = _Repository();
+        final push = _Push();
+        final opened = StreamController<Map<String, dynamic>>();
+        addTearDown(opened.close);
+        const noticeId = '11111111-1111-4111-8111-111111111111';
+        const transferId = '22222222-2222-4222-8222-222222222222';
+        final payload = {
+          'schemaVersion': '1',
+          'type': type,
+          'notificationId': noticeId,
+          'transferId': transferId,
+        };
+        final notice = NotificationItem(
+          id: noticeId,
+          transferId: wrongTransfer ? 'other-transfer' : transferId,
+          title: 'Transferencia completada',
+          text: 'Resultado recibido',
+          type: type,
+        );
+        when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
+        when(() => auth.stream).thenAnswer((_) => const Stream.empty());
+        when(() => push.received).thenAnswer((_) => const Stream.empty());
+        when(() => push.opened).thenAnswer((_) => opened.stream);
+        when(() => push.syncInstallation(any())).thenAnswer((_) async {});
+        when(
+          () => push.takeInitialMessage(),
+        ).thenAnswer((_) async => initial ? payload : null);
+        when(() => repository.getNotification(noticeId)).thenAnswer((_) async {
+          if (status != null) {
+            throw ApiException(
+              message: 'Aviso no disponible',
+              statusCode: status,
+            );
+          }
+          return notice;
+        });
+        when(
+          () => repository.listNotifications(),
+        ).thenAnswer((_) async => const TransferPage([], null));
+        when(
+          () => repository.unreadNotificationCount(),
+        ).thenAnswer((_) async => 0);
+        when(
+          () => repository.markNotificationRead(noticeId),
+        ).thenAnswer((_) async => DateTime.utc(2026));
+        await tester.pumpWidget(
+          BlocProvider<AuthBloc>.value(
+            value: auth,
+            child: MaterialApp(
+              home: TransferPushCoordinator(
+                push: push,
+                repository: repository,
+                child: const Scaffold(body: Text('Inicio')),
+              ),
+            ),
+          ),
+        );
+        if (!initial) opened.add(payload);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AnimalTransferNotificationsScreen), findsOneWidget);
+        expect(find.byType(AnimalTransferDetailScreen), findsNothing);
+        verify(() => repository.getNotification(noticeId)).called(1);
+        verifyNever(() => repository.getDetail(any()));
+        if (status == null && !wrongTransfer) {
+          expect(
+            find.textContaining('Resultado recibido', findRichText: true),
+            findsOneWidget,
+          );
+          verifyNever(() => repository.markNotificationRead(noticeId));
+          await tester.tap(
+            find.textContaining('Resultado recibido', findRichText: true),
+          );
+          await tester.pumpAndSettle();
+          verify(() => repository.markNotificationRead(noticeId)).called(1);
+          verifyNever(() => repository.getDetail(any()));
+          expect(
+            find.byType(AnimalTransferNotificationsScreen),
+            findsOneWidget,
+          );
+        } else {
+          expect(
+            find.textContaining('Resultado recibido', findRichText: true),
+            findsNothing,
+          );
+          verifyNever(() => repository.markNotificationRead(any()));
+        }
+      },
+    );
+  }
+
+  for (final type in [
+    NotificationItem.genealogyLinkAdded,
+    NotificationItem.genealogyLinkRemoved,
+    NotificationItem.genealogyAccepted,
+    'ANIMAL_GENEALOGY_REJECTED',
+    NotificationItem.genealogyResponseAccepted,
+    NotificationItem.genealogyResponseRejected,
+  ]) {
+    Future<void> checkNavigation(
+      WidgetTester tester, {
+      bool fromPush = false,
+    }) async {
+      const animalId = '44444444-4444-4444-8444-444444444444';
+      final senderResult = NotificationItem.genealogySenderResults.contains(
+        type,
+      );
+      const requestId = '33333333-3333-4333-8333-333333333333';
+      const noticeId = '11111111-1111-4111-8111-111111111111';
       final auth = _AuthBloc();
       final repository = _Repository();
       final loadAnimal = _GetAnimal();
       final genealogy = _GenealogyRepository();
       when(
-        () => genealogy.tree('thor', periodId: any(named: 'periodId')),
+        () => genealogy.tree(animalId, periodId: any(named: 'periodId')),
       ).thenAnswer((_) async => []);
       di.sl.registerSingleton<AnimalGenealogyRepository>(genealogy);
       addTearDown(() => di.sl.unregister<AnimalGenealogyRepository>());
       di.sl.registerSingleton<GetAnimalByIdUseCase>(loadAnimal);
       addTearDown(() => di.sl.unregister<GetAnimalByIdUseCase>());
+      final result =
+          type != NotificationItem.genealogyLinkRemoved &&
+          type != NotificationItem.genealogyLinkAdded;
+      final alreadyRead = type.endsWith('REJECTED');
+      if (result) {
+        when(() => genealogy.request(requestId)).thenAnswer(
+          (_) async => GenealogyRequest(
+            id: requestId,
+            sourceAnimalId: animalId,
+            sourceName: 'Thor',
+            targetAnimalId: 'other',
+            targetName: 'Otro',
+            relationship: GenealogyRelationship.partner,
+            status: alreadyRead ? 'REJECTED' : 'ACCEPTED',
+            incoming: !senderResult,
+          ),
+        );
+      }
       final item = NotificationItem(
-        id: 'removal',
+        id: noticeId,
         transferId: '',
-        animalId: 'thor',
+        animalId: result ? 'other' : animalId,
+        genealogyRequestId: result ? requestId : null,
+        readAt: alreadyRead ? DateTime(2026) : null,
         title: '',
         text: '',
         genealogyRemovalActorName: 'María Ruiz',
         genealogyAdditionActorName: 'María Ruiz',
         genealogyAdditionFamilyBranchId: 'family',
-        type: added
-            ? NotificationItem.genealogyLinkAdded
-            : NotificationItem.genealogyLinkRemoved,
+        type: type,
       );
       when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
       when(
@@ -274,10 +505,10 @@ void main() {
       when(
         () => repository.markNotificationRead(item.id),
       ).thenAnswer((_) async => DateTime(2026));
-      when(() => loadAnimal('thor')).thenAnswer(
+      when(() => loadAnimal(animalId)).thenAnswer(
         (_) async => const Right(
           AnimalEntity(
-            id: 'thor',
+            id: animalId,
             name: 'Thor',
             species: 'CAT',
             breed: '',
@@ -291,29 +522,88 @@ void main() {
           ),
         ),
       );
+      final push = _Push();
+      final opened = StreamController<Map<String, dynamic>>.broadcast();
+      addTearDown(opened.close);
+      final payload = {
+        'schemaVersion': '1',
+        'type': type,
+        'notificationId': noticeId,
+        if (result) 'genealogyRequestId': requestId else 'animalId': animalId,
+      };
+      if (fromPush) {
+        when(
+          () => repository.getNotification(noticeId),
+        ).thenAnswer((_) async => item);
+        when(() => push.received).thenAnswer((_) => const Stream.empty());
+        when(() => push.opened).thenAnswer((_) => opened.stream);
+        when(() => push.syncInstallation(any())).thenAnswer((_) async {});
+        when(
+          () => push.takeInitialMessage(),
+        ).thenAnswer((_) async => alreadyRead ? null : payload);
+      }
       await tester.pumpWidget(
         BlocProvider<AuthBloc>.value(
           value: auth,
           child: MaterialApp(
-            home: AnimalTransferNotificationsScreen(repository: repository),
+            home: fromPush
+                ? TransferPushCoordinator(
+                    push: push,
+                    repository: repository,
+                    child: const Scaffold(),
+                  )
+                : AnimalTransferNotificationsScreen(repository: repository),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      final message = find.textContaining(
-        added ? 'María Ruiz agregó' : 'María Ruiz eliminó',
-        findRichText: true,
-      );
-      expect(message, findsOneWidget);
-      expect(find.text('Confirmar'), findsNothing);
-      await tester.tap(message);
+      if (fromPush &&
+          (alreadyRead || type == NotificationItem.genealogyLinkAdded)) {
+        opened.add(payload);
+        await tester.pumpAndSettle();
+        verify(() => repository.getNotification(noticeId)).called(1);
+      }
+      if (!fromPush) {
+        final message = result
+            ? find.byType(GenealogyNotificationRow)
+            : find.textContaining(
+                type == NotificationItem.genealogyLinkAdded
+                    ? 'María Ruiz agregó'
+                    : 'María Ruiz eliminó',
+                findRichText: true,
+              );
+        expect(message, findsOneWidget);
+        expect(find.text('Confirmar'), findsNothing);
+        await tester.tap(message);
+      }
       await tester.pumpAndSettle();
       expect(
         find.byType(AnimalGenealogyScreen),
-        added ? findsOneWidget : findsNothing,
+        !senderResult && type != NotificationItem.genealogyLinkAdded
+            ? findsNothing
+            : findsOneWidget,
       );
-      verify(() => repository.markNotificationRead(item.id)).called(1);
-    });
+      if (alreadyRead) {
+        verifyNever(() => repository.markNotificationRead(item.id));
+      } else {
+        verify(() => repository.markNotificationRead(item.id)).called(1);
+      }
+      if (senderResult) {
+        verify(() => genealogy.tree(animalId, periodId: null)).called(1);
+      }
+    }
+
+    testWidgets(
+      'genealogy link notice navigation ($type)',
+      (tester) => checkNavigation(tester),
+    );
+    if (NotificationItem.genealogySenderResults.contains(type) ||
+        type == NotificationItem.genealogyLinkAdded) {
+      testWidgets(
+        'push abre genealogía del emisor ($type)',
+        (tester) => checkNavigation(tester, fromPush: true),
+      );
+    }
   }
 
   testWidgets('muestra carga y reutiliza el aviso de genealogía al reabrir', (
@@ -414,7 +704,7 @@ void main() {
     await tester.pumpWidget(screen);
     expect(message, findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    verify(() => repository.listNotifications()).called(1);
+    verify(() => repository.listNotifications()).called(2);
     verify(() => genealogy.request('request')).called(1);
     verify(() => genealogy.request('second')).called(1);
   });
@@ -593,7 +883,7 @@ void main() {
           findsNothing,
         );
         final noticeText = find.textContaining(
-          'Lorena Villa quiere vincular a Thor como cría de los mismos progenitores de Luna.',
+          'Lorena Villa quiere vincular a Luna y Thor como hermanos.',
           findRichText: true,
         );
         await tester.tap(noticeText);
@@ -608,7 +898,10 @@ void main() {
         verify(() => repository.markNotificationRead(item.id)).called(1);
         if (partial) {
           expect(
-            find.textContaining('Aceptaste la solicitud', findRichText: true),
+            find.textContaining(
+              'quiere vincular a Luna y Thor como hermanos',
+              findRichText: true,
+            ),
             findsOneWidget,
           );
           expect(find.text('Pendiente de la otra aprobación'), findsOneWidget);
@@ -628,12 +921,15 @@ void main() {
           await tester.tap(find.bySemanticsLabel('Cerrar'));
           await tester.pumpAndSettle();
           expect(
-            find.textContaining('Aceptaste la solicitud', findRichText: true),
+            find.textContaining(
+              'Luna y Thor ahora son hermanos.',
+              findRichText: true,
+            ),
             findsOneWidget,
           );
         } else {
           final rejected = find.textContaining(
-            'Rechazaste la solicitud de parentesco para vincular a Thor',
+            'Rechazaste la solicitud de parentesco para vincular a Luna y Thor como hermanos.',
             findRichText: true,
           );
           expect(rejected, findsOneWidget);
@@ -762,6 +1058,54 @@ void main() {
       },
     );
   }
+
+  testWidgets('el detalle vigente determina si el vínculo ya se estableció', (
+    tester,
+  ) async {
+    for (final status in ['PENDING', 'ACCEPTED']) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: GenealogyNotificationRow(
+              item: const NotificationItem(
+                id: 'notice',
+                transferId: '',
+                genealogyRequestId: 'request',
+                type: NotificationItem.genealogyAccepted,
+                title: 'Vínculo de hermanos establecido',
+                text: 'Luna y Thor ahora son hermanos.',
+                genealogySibling: (sourceName: 'Luna', targetName: 'Thor'),
+              ),
+              request: GenealogyRequest(
+                id: 'request',
+                sourceName: 'Luna',
+                targetName: 'Thor',
+                targetAnimalId: 'thor',
+                relationship: GenealogyRelationship.sibling,
+                status: status,
+                incoming: false,
+              ),
+              code: '',
+              species: '',
+              showActions: false,
+            ),
+          ),
+        ),
+      );
+      final accepted = status == 'ACCEPTED';
+      expect(
+        find.textContaining(
+          'Vínculo de hermanos establecido\nLuna y Thor ahora son hermanos.',
+          findRichText: true,
+        ),
+        accepted ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.textContaining('Solicitud pendiente', findRichText: true),
+        accepted ? findsNothing : findsOneWidget,
+      );
+    }
+  });
 
   for (final (relationship, message) in [
     (
@@ -983,7 +1327,9 @@ void main() {
     'ANIMAL_TRANSFER_EXPIRED',
     'RECHAZO_HISTORICO',
   ]) {
-    testWidgets('$type solo marca como leída sin navegar', (tester) async {
+    testWidgets('$type conserva la bandeja si no hay destino disponible', (
+      tester,
+    ) async {
       final auth = _AuthBloc();
       when(() => auth.state).thenReturn(AuthSuccess(UserEntity.empty()));
       when(
@@ -1115,6 +1461,7 @@ void main() {
       await tester.tap(message);
       await tester.pumpAndSettle();
       verifyNever(() => repository.markNotificationRead(item.id));
+      await tester.pump(const Duration(seconds: 5));
     });
   }
 
@@ -1177,7 +1524,7 @@ void main() {
     verifyNever(() => repository.getDetail(any()));
   });
 
-  const notice = NotificationItem(
+  const invitation = NotificationItem(
     id: '11111111-1111-4111-8111-111111111111',
     transferId: '22222222-2222-4222-8222-222222222222',
     title:
@@ -1206,9 +1553,10 @@ void main() {
         () => auth.stream,
       ).thenAnswer((_) => const Stream<AuthState>.empty());
       final repository = _Repository();
+      const notice = invitation;
       when(
         () => repository.listNotifications(),
-      ).thenAnswer((_) async => const TransferPage([notice], null));
+      ).thenAnswer((_) async => TransferPage([notice], null));
       final previewCache = IncomingTransferCache(repository);
       when(
         () => repository.getNotification(notice.id),

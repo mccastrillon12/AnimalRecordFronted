@@ -9,6 +9,55 @@ import 'package:mocktail/mocktail.dart';
 class _Repository extends Mock implements AnimalTransferRepository {}
 
 void main() {
+  test(
+    'reconciles individual unread and delete actions with the server count',
+    () async {
+      final repository = _Repository();
+      final read = NotificationItem(
+        id: 'first',
+        transferId: '',
+        title: '',
+        text: '',
+        readAt: DateTime.utc(2026),
+      );
+      final unread = read.withReadAt(null);
+      const other = NotificationItem(
+        id: 'other',
+        transferId: '',
+        title: '',
+        text: '',
+      );
+      var items = [read, other];
+      var count = 41;
+      when(
+        () => repository.listNotifications(),
+      ).thenAnswer((_) async => TransferPage(items, null));
+      when(
+        () => repository.unreadNotificationCount(),
+      ).thenAnswer((_) async => count);
+      when(() => repository.markNotificationUnread('first')).thenAnswer((
+        _,
+      ) async {
+        // The list can still return the old read state on the first refresh.
+        count = 42;
+        return unread;
+      });
+      when(() => repository.deleteNotification('first')).thenAnswer((_) async {
+        items = [other];
+        count = 41;
+      });
+      final cubit = TransferNotificationsCubit(repository)..useAccount('owner');
+      addTearDown(cubit.close);
+      await cubit.refresh();
+      await cubit.changeNotice('first', delete: false);
+      expect(cubit.state.items.first.readAt, isNull);
+      expect(cubit.state.unreadCount, 42);
+      await cubit.changeNotice('first', delete: true);
+      expect(cubit.state.items, [other]);
+      expect(cubit.state.unreadCount, 41);
+      verifyNever(() => repository.deleteNotification('other'));
+    },
+  );
   test('conserva las páginas cargadas y agrega avisos nuevos por id', () async {
     const latest = NotificationItem(
       id: 'latest',

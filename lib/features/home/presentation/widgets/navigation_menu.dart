@@ -9,15 +9,38 @@ import 'package:animal_record/features/home/presentation/navigation/home_section
 class NavigationMenu extends StatefulWidget {
   final ValueChanged<String?>? onSectionChanged;
   final String? activeSection;
+  final bool collapseOnSearch;
 
-  const NavigationMenu({super.key, this.onSectionChanged, this.activeSection});
+  const NavigationMenu({
+    super.key,
+    this.onSectionChanged,
+    this.activeSection,
+    this.collapseOnSearch = false,
+  });
 
   @override
   State<NavigationMenu> createState() => _NavigationMenuState();
 }
 
 class _NavigationMenuState extends State<NavigationMenu> {
+  static final _expandedKey = Object();
   bool _isExpanded = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final expanded = PageStorage.maybeOf(
+      context,
+    )?.readState(context, identifier: _expandedKey);
+    if (expanded is bool) _isExpanded = expanded;
+  }
+
+  void _setExpanded(bool expanded) {
+    _isExpanded = expanded;
+    PageStorage.maybeOf(
+      context,
+    )?.writeState(context, expanded, identifier: _expandedKey);
+  }
 
   /// Maps nav index to section identifier.
   /// null = Inicio (home default).
@@ -63,6 +86,7 @@ class _NavigationMenuState extends State<NavigationMenu> {
   @override
   Widget build(BuildContext context) {
     final selectedIndex = _indexForSection(widget.activeSection);
+    final expanded = _isExpanded && !widget.collapseOnSearch;
 
     return Column(
       children: [
@@ -85,9 +109,10 @@ class _NavigationMenuState extends State<NavigationMenu> {
           child: Column(
             children: [
               AnimatedSize(
+                key: ValueKey(widget.collapseOnSearch),
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeInOut,
-                child: _isExpanded
+                child: expanded
                     ? Column(
                         children: [
                           Row(
@@ -150,13 +175,11 @@ class _NavigationMenuState extends State<NavigationMenu> {
         const SizedBox(height: AppSpacing.m),
 
         GestureDetector(
-          onTap: () {
-            setState(() {
-              _isExpanded = !_isExpanded;
-            });
-          },
+          onTap: widget.collapseOnSearch
+              ? () => FocusScope.of(context).unfocus()
+              : () => setState(() => _setExpanded(!_isExpanded)),
           child: SvgPicture.asset(
-            _isExpanded ? 'assets/icons/Up.svg' : 'assets/icons/Down.svg',
+            expanded ? 'assets/icons/Up.svg' : 'assets/icons/Down.svg',
             width: AppSpacing.iconSizeSmall,
             height: AppSpacing.iconSizeSmall,
             colorFilter: const ColorFilter.mode(
@@ -194,37 +217,39 @@ class _NavItem extends StatelessWidget {
         ? const Color(0xFF2E3949)
         : const Color(0xFF59667A);
 
-    return GestureDetector(
-      key: itemKey,
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: SizedBox(
-        width: 90,
-        height: 46,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            SvgPicture.asset(
-              svgPath,
-              width: AppSpacing.iconSizeSmall,
-              height: AppSpacing.iconSizeSmall,
-              colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
-            ),
-
-            const SizedBox(height: AppSpacing.xxs),
-
-            Text(
-              label,
-              style: AppTypography.body6.copyWith(
-                color: textColor,
-
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+    return Flexible(
+      child: GestureDetector(
+        key: itemKey,
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 90,
+          height: 46,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SvgPicture.asset(
+                svgPath,
+                width: AppSpacing.iconSizeSmall,
+                height: AppSpacing.iconSizeSmall,
+                colorFilter: ColorFilter.mode(iconColor, BlendMode.srcIn),
               ),
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+
+              const SizedBox(height: AppSpacing.xxs),
+
+              Text(
+                label,
+                style: AppTypography.body6.copyWith(
+                  color: textColor,
+
+                  fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                ),
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
         ),
       ),
     );

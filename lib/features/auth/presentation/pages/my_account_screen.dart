@@ -11,6 +11,8 @@ import '../bloc/auth_bloc.dart';
 import '../bloc/auth_state.dart';
 import '../bloc/auth_event.dart';
 import '../widgets/phone_input_field.dart';
+import '../widgets/register_steps/registration_field.dart';
+import '../../../../core/validators/phone_input.dart';
 import '../../../../features/locations/presentation/cubit/locations_cubit.dart';
 import '../../../../features/locations/presentation/cubit/locations_state.dart';
 import '../../../../core/widgets/buttons/custom_button.dart';
@@ -44,6 +46,7 @@ class _MyAccountScreenState extends State<MyAccountScreen>
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _emailFieldKey = GlobalKey();
   final GlobalKey _phoneFieldKey = GlobalKey();
+  bool _phoneEdited = false;
 
   String? _selectedPhoneCountryId;
 
@@ -177,10 +180,7 @@ class _MyAccountScreenState extends State<MyAccountScreen>
     final countryChanged =
         _selectedPhoneCountryId != null &&
         _selectedPhoneCountryId != user.countryId;
-    final isPhoneValid =
-        isPhoneLogin ||
-        currentPhone.isEmpty ||
-        currentPhone.replaceAll(RegExp(r'\D'), '').length >= 6;
+    final isPhoneValid = isPhoneLogin || PhoneInput.dirty(currentPhone).isValid;
 
     // Email change (phone-login users can update email)
     bool emailChanged = false;
@@ -538,10 +538,11 @@ class _MyAccountScreenState extends State<MyAccountScreen>
                             const SizedBox(height: AppSpacing.m),
                             BlocBuilder<LocationsCubit, LocationsState>(
                               builder: (context, locationState) {
-                                return PhoneInputField(
+                                return registrationField((editing) => PhoneInputField(
                                   key: _phoneFieldKey,
                                   label: 'Número celular (Opcional)',
                                   controller: _phoneController,
+                                  onChanged: (_) => _phoneEdited = true,
                                   focusNode: _phoneFocusNode,
                                   countries: locationState is LocationsLoaded
                                       ? locationState.countries
@@ -556,14 +557,11 @@ class _MyAccountScreenState extends State<MyAccountScreen>
                                   ],
                                   isOptional: true,
                                   errorText:
-                                      _phoneController.text.trim().isNotEmpty &&
-                                          _phoneController.text
-                                                  .replaceAll(RegExp(r'\D'), '')
-                                                  .length <
-                                              10
+                                      !editing && _phoneEdited &&
+                                          PhoneInput.dirty(_phoneController.text.trim()).isNotValid
                                       ? AppStrings.phoneError
                                       : null,
-                                );
+                                ));
                               },
                             ),
                           ],

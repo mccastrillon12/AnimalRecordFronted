@@ -11,6 +11,7 @@ class VaccinationReminderFields extends StatelessWidget {
     super.key,
     this.vaccineName,
     this.date,
+    this.dateValueStyle,
     this.onDateChanged,
     required this.enabled,
     required this.daysBefore,
@@ -18,10 +19,12 @@ class VaccinationReminderFields extends StatelessWidget {
     this.onDaysChanged,
     this.showDate = false,
     this.showDateWhenDisabled = false,
+    this.optionalDays = false,
   });
 
   final String? vaccineName;
   final DateTime? date;
+  final TextStyle? dateValueStyle;
   final ValueChanged<DateTime>? onDateChanged;
   final bool enabled;
   final List<int> daysBefore;
@@ -29,6 +32,7 @@ class VaccinationReminderFields extends StatelessWidget {
   final ValueChanged<List<int>>? onDaysChanged;
   final bool showDate;
   final bool showDateWhenDisabled;
+  final bool optionalDays;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +59,7 @@ class VaccinationReminderFields extends StatelessWidget {
               color: ReminderDaysField.labelColor,
             ),
             value: date,
+            valueStyle: dateValueStyle,
             lastDate: DateTime(
               date != null && date!.year > lastYear ? date!.year : lastYear,
               12,
@@ -67,7 +72,8 @@ class VaccinationReminderFields extends StatelessWidget {
         ],
         if (enabled)
           ReminderDaysField(
-            showInfoIcon: true,
+            optional: optionalDays,
+            showInfoIcon: !optionalDays,
             selectedDays: daysBefore,
             onChanged: onDaysChanged,
           ),

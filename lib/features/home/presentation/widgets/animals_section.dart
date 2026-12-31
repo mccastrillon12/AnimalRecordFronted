@@ -13,10 +13,16 @@ import 'package:animal_record/features/home/presentation/widgets/animal_creation
 import 'package:animal_record/core/constants/app_routes.dart';
 
 class AnimalsSection extends StatefulWidget {
+  final Widget? beforeAnimals;
   final VoidCallback? onViewAll;
   final GlobalKey<RefreshIndicatorState>? refreshIndicatorKey;
 
-  const AnimalsSection({super.key, this.onViewAll, this.refreshIndicatorKey});
+  const AnimalsSection({
+    super.key,
+    this.beforeAnimals,
+    this.onViewAll,
+    this.refreshIndicatorKey,
+  });
 
   @override
   State<AnimalsSection> createState() => _AnimalsSectionState();
@@ -47,6 +53,10 @@ class _AnimalsSectionState extends State<AnimalsSection> {
               .map((e) => AnimalModel.fromEntity(e))
               .toList();
         } else if (state is AnimalCreating) {
+          animals = state.existingAnimals
+              .map((e) => AnimalModel.fromEntity(e))
+              .toList();
+        } else if (state is AnimalPictureUploading) {
           animals = state.existingAnimals
               .map((e) => AnimalModel.fromEntity(e))
               .toList();
@@ -96,7 +106,7 @@ class _AnimalsSectionState extends State<AnimalsSection> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Header row
+              if (widget.beforeAnimals != null) widget.beforeAnimals!,
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [

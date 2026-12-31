@@ -81,7 +81,6 @@ void main() {
       when(() => catalogs.state).thenReturn(CatalogsInitial());
       when(() => catalogs.stream).thenAnswer((_) => const Stream.empty());
       when(() => catalogs.species).thenReturn([]);
-      when(() => catalogs.breeds).thenReturn([]);
       when(() => catalogs.adoptionSources).thenReturn([]);
       when(() => catalogs.identificationTypes).thenReturn([]);
       when(() => catalogs.registrationAssociations).thenReturn([]);

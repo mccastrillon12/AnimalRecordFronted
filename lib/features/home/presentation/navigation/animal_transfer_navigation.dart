@@ -65,7 +65,7 @@ Future<void> openAnimalTransfer(
   }
   await Navigator.of(
     context,
-  ).pushNamed(AppRoutes.animalTransfer, arguments: selected);
+  ).pushNamed(AppRoutes.animalTransfer, arguments: animal ?? selected);
 }
 
 Future<void> openAnimalTransferRequests(
@@ -86,7 +86,10 @@ Future<void> openAnimalTransferRequests(
 }
 
 PageRouteBuilder<void> buildAnimalTransferRoute(RouteSettings settings) {
-  final animals = settings.arguments as List<AnimalModel>;
+  final source = settings.arguments;
+  final animals = source is AnimalModel
+      ? [source]
+      : source as List<AnimalModel>;
   return PageRouteBuilder<void>(
     settings: settings,
     opaque: false,
@@ -95,7 +98,9 @@ PageRouteBuilder<void> buildAnimalTransferRoute(RouteSettings settings) {
         animals: animals,
         repository: di.sl<AnimalTransferRepository>(),
       )..loadReasons(),
-      child: const AnimalTransferScreen(),
+      child: AnimalTransferScreen(
+        hasAnimalSelection: source is List<AnimalModel>,
+      ),
     ),
     transitionsBuilder: (context, animation, secondaryAnimation, child) =>
         SlideTransition(

@@ -82,13 +82,16 @@ class AnimalShareInfoScreen extends StatelessWidget {
               ),
             ),
             Positioned(
-              top: 0,
+              top: MediaQuery.paddingOf(context).top + AppSpacing.s,
               left: 0,
               right: 0,
-              child: SvgPicture.asset(
-                AppIcons.vaccinationCertificateBackground,
-                height: 296,
-                fit: BoxFit.fill,
+              child: Center(
+                child: SvgPicture.asset(
+                  AppIcons.vaccinationCertificateBackground,
+                  width: MediaQuery.sizeOf(context).shortestSide,
+                  height: 296,
+                  fit: BoxFit.fill,
+                ),
               ),
             ),
             SafeArea(

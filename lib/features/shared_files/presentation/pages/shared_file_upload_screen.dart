@@ -252,7 +252,7 @@ class _SharedFileUploadScreenState extends State<SharedFileUploadScreen>
     return discarded;
   }
 
-  Future<void> _close({bool silentlyDismissReplacement = false}) async {
+  Future<void> _close() async {
     if (_isClosing) return;
     _isClosing = true;
     if (_hasEnteredData) {
@@ -263,11 +263,7 @@ class _SharedFileUploadScreenState extends State<SharedFileUploadScreen>
         return;
       }
     }
-    await _cancelAndClose(
-      result: _isReplacement && silentlyDismissReplacement
-          ? SharedFileUploadCancellation.replacementDismissed
-          : false,
-    );
+    await _cancelAndClose();
   }
 
   bool get _hasEnteredData {
@@ -283,7 +279,11 @@ class _SharedFileUploadScreenState extends State<SharedFileUploadScreen>
         flow.pendingFlow != null;
   }
 
-  Future<void> _cancelAndClose({Object? result = false}) async {
+  SharedFileUploadCancellation get _cancellationResult => _isReplacement
+      ? SharedFileUploadCancellation.replacementDismissed
+      : SharedFileUploadCancellation.userCancelled;
+
+  Future<void> _cancelAndClose() async {
     if (!await _discardPendingFlow() || !mounted) {
       _isClosing = false;
       return;
@@ -293,24 +293,13 @@ class _SharedFileUploadScreenState extends State<SharedFileUploadScreen>
     }
     final navigator = Navigator.of(context);
     if (navigator.canPop()) {
-      _popUploadRoute(result);
+      _popUploadRoute(_cancellationResult);
     } else {
       navigator.pushNamedAndRemoveUntil(
         AppRoutes.home,
         (_) => false,
         arguments: const {homeInitialSectionArgument: homeMyAnimalsSection},
       );
-      if (result != SharedFileUploadCancellation.replacementDismissed) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final overlay = navigator.overlay;
-          if (overlay != null) {
-            ErrorDisplay.showErrorOnOverlay(
-              overlay,
-              sharedFileUploadErrorMessage,
-            );
-          }
-        });
-      }
     }
   }
 
@@ -740,7 +729,7 @@ class _SharedFileUploadScreenState extends State<SharedFileUploadScreen>
       case MedicalDocumentReviewOutcome.cancelled:
         _reviewPresented = false;
         _isClosing = true;
-        _removeUploadRoute(false);
+        _removeUploadRoute(_cancellationResult);
         return;
       case MedicalDocumentReviewOutcome.dismissed:
         final discarded = await flow.discardCurrentFlow(
@@ -861,7 +850,7 @@ class _SharedFileUploadScreenState extends State<SharedFileUploadScreen>
               titleStyle: AppTypography.body1.copyWith(
                 color: AppColors.greyTextos,
               ),
-              onClose: () => _close(silentlyDismissReplacement: true),
+              onClose: _close,
               bottomSafeAreaColor: AppColors.white,
               bottomPadding: const EdgeInsets.only(
                 left: 24,
