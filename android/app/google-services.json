@@ -22,6 +22,30 @@
           }
         },
         {
+          "client_id": "506720941479-mrbr77oqtlenv85ah6ve4bfvp9uoesrf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.animalRecord.animal_record",
+            "certificate_hash": "38e8f2257e684a45833496eebea4bb978c2a0b78"
+          }
+        },
+        {
+          "client_id": "506720941479-rojhuiqeoiv6igj90cjt4ufa4cenue8n.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.animalRecord.animal_record",
+            "certificate_hash": "5bf9882dc233c41bd8290fd0f76b966356cb740a"
+          }
+        },
+        {
+          "client_id": "506720941479-uhpfokhhe6dutdoh7piisrqlqbei1ra1.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.animalRecord.animal_record",
+            "certificate_hash": "7d3d1aefc4a2067a20a0be3137d50efc910c3ca1"
+          }
+        },
+        {
           "client_id": "506720941479-gijv2t964imki6cc4ugek7vstb0oh2jl.apps.googleusercontent.com",
           "client_type": 3
         }
@@ -37,6 +61,13 @@
             {
               "client_id": "506720941479-gijv2t964imki6cc4ugek7vstb0oh2jl.apps.googleusercontent.com",
               "client_type": 3
+            },
+            {
+              "client_id": "506720941479-6md47nvgueco84t1dek9burt9gd6s8hi.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "animalRecord"
+              }
             }
           ]
         }

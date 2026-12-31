@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -25,6 +26,7 @@ import io.flutter.embedding.engine.FlutterShellArgs
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 
 class MainActivity : FlutterFragmentActivity() {
@@ -60,8 +62,28 @@ class MainActivity : FlutterFragmentActivity() {
         super.onSaveInstanceState(outState)
     }
 
+    @Suppress("DEPRECATION")
+    private fun microsoftRedirectUri(): String {
+        // Match MSAL's Android package signature, including the original signer on rotation.
+        val signature = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            .signatures?.firstOrNull() ?: error("Missing signing certificate")
+        val digest = MessageDigest.getInstance("SHA-1").digest(signature.toByteArray())
+        val hash = Base64.encodeToString(digest, Base64.NO_WRAP)
+        return "msauth://$packageName/${Uri.encode(hash)}"
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.animalrecord/microsoft_auth",
+        ).setMethodCallHandler { call, result ->
+            if (call.method == "getRedirectUri") {
+                result.success(microsoftRedirectUri())
+            } else {
+                result.notImplemented()
+            }
+        }
         foregroundPushAlerts = ForegroundPushAlerts(this, flutterEngine.dartExecutor.binaryMessenger)
         foregroundPushAlerts?.receiveIntent(intent, notifyFlutter = false)
 

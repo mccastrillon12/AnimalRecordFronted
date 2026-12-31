@@ -28,6 +28,7 @@ import '../bloc/auth_bloc.dart';
 import '../bloc/auth_event.dart';
 import '../bloc/auth_state.dart';
 import 'package:animal_record/core/services/microsoft_auth_service.dart';
+import 'package:animal_record/core/services/google_login.dart';
 import 'package:animal_record/core/widgets/utils/keyboard_spacer.dart';
 import 'package:animal_record/core/utils/error_display.dart';
 import 'package:animal_record/core/utils/string_formatters.dart';
@@ -135,26 +136,34 @@ class _LoginScreenState extends State<LoginScreen> {
       _isSocialLoading = true;
       _showDarkOverlay = false;
     });
+    var stage = GoogleLoginStage.account;
     try {
-      // Forzar que Google muestre siempre la ventana de selección de cuenta
-      await _googleSignIn.signOut();
-      
-      final google_sign_in.GoogleSignInAccount? googleUser = await _googleSignIn
-          .signIn();
+      final googleUser = await selectGoogleAccount(
+        _googleSignIn,
+        isAndroid: defaultTargetPlatform == TargetPlatform.android,
+      );
 
       if (mounted) setState(() => _showDarkOverlay = true);
 
       if (googleUser != null) {
+        stage = GoogleLoginStage.credential;
         final google_sign_in.GoogleSignInAuthentication googleAuth =
             await googleUser.authentication;
         final String? idToken = googleAuth.idToken;
 
         if (idToken != null && mounted) {
+          stage = GoogleLoginStage.dispatch;
           context.read<AuthBloc>().add(
             SocialAuthChecked(provider: 'GOOGLE', token: idToken),
           );
         } else {
-          if (mounted) setState(() => _isSocialLoading = false);
+          if (mounted) {
+            setState(() => _isSocialLoading = false);
+            ErrorDisplay.showError(
+              context,
+              'Google no devolvió la credencial (G-TOKEN).',
+            );
+          }
         }
       } else {
         if (mounted) setState(() => _isSocialLoading = false);
@@ -163,10 +172,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (mounted) setState(() => _isSocialLoading = false);
       sl<Logger>().e('Google Sign-In failed.');
       if (mounted) {
-        ErrorDisplay.showError(
-          context,
-          'Error al iniciar sesión con Google: $error',
-        );
+        ErrorDisplay.showError(context, googleLoginError(error, stage: stage));
       }
     }
   }

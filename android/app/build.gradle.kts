@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -5,6 +7,15 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
     id("com.google.gms.google-services")
 }
+
+val uploadProperties = Properties()
+val uploadPropertiesFile = rootProject.file("key.properties")
+if (uploadPropertiesFile.isFile) {
+    uploadPropertiesFile.inputStream().use { uploadProperties.load(it) }
+}
+
+fun signingValue(property: String, environment: String): String? =
+    providers.environmentVariable(environment).orNull ?: uploadProperties.getProperty(property)
 
 android {
     namespace = "com.animalRecord.animal_record"
@@ -37,11 +48,18 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = signingValue("storeFile", "CM_KEYSTORE_PATH")?.let { rootProject.file(it) }
+            storePassword = signingValue("storePassword", "CM_KEYSTORE_PASSWORD")
+            keyAlias = signingValue("keyAlias", "CM_KEY_ALIAS")
+            keyPassword = signingValue("keyPassword", "CM_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }

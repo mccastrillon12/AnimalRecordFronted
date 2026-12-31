@@ -1,8 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Files are selected through system pickers. Exclude broad reads from open_filex. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28"/>
@@ -103,6 +109,12 @@
                 <data android:scheme="msauth"
                       android:host="com.animalRecord.animal_record"
                       android:path="/2ebQI5bRT/NwWP926aXx82ZpYvA=" />
+                <!-- Play signing certificates and locally signed release builds. -->
+                <data android:path="/fT0a78SiBnogoL4xN9UO/JEMPKE=" />
+                <data android:path="/W/mILcIzxBvYKQ/Q92uWY1bLdAo=" />
+                <!-- GET_SIGNATURES can return the original certificate after key rotation. -->
+                <data android:path="/OOjyJX5oSkWDNJbuvqS7l4wqC3g=" />
+                <data android:path="/K16hyTT+b9LgQsoEWCA5jE4Qhi0=" />
             </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.

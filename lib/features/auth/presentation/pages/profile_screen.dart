@@ -4,6 +4,7 @@ import 'package:animal_record/core/constants/app_routes.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:animal_record/core/theme/app_colors.dart';
 import 'package:animal_record/core/theme/app_typography.dart';
 import 'package:animal_record/core/theme/app_spacing.dart';
@@ -21,7 +22,19 @@ import 'package:animal_record/core/widgets/layout/app_header.dart';
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
-  @override
+  static final _privacyUrl = Uri.parse('https://animalrecord.app/privacidad');
+
+  Future<void> _openPolicy(BuildContext context, Uri url) async {
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } on PlatformException {
+      // Show the same fallback if the browser is unavailable.
+    }
+    if (context.mounted) {
+      ErrorDisplay.showError(context, 'No se pudo abrir la página. Visita $url');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return BlocListener<AuthBloc, AuthState>(
@@ -445,7 +458,15 @@ class ProfileScreen extends StatelessWidget {
             _buildOptionTile(
               icon: 'assets/icons/Terms.svg',
               label: 'Términos y Políticas',
-              onTap: () {},
+              onTap: () => _openPolicy(context, _privacyUrl),
+            ),
+            _buildOptionTile(
+              icon: 'assets/icons/icon_trash.svg',
+              label: 'Eliminar cuenta',
+              onTap: () => _openPolicy(
+                context,
+                _privacyUrl.replace(fragment: 'eliminar-cuenta'),
+              ),
             ),
             _buildOptionTile(
               icon: 'assets/icons/logout.svg',
