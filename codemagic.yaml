@@ -1,0 +1,19 @@
+workflows:
+  ipad-store-101:
+    name: Animal Record iPad screenshots only
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    environment:
+      flutter: 3.41.9
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Compile only the iOS simulator demo
+        script: |
+          set -e
+          flutter pub get
+          flutter build ios --simulator --debug --no-codesign --target lib/store_ipad.dart
+      - name: Capture real iPad screens
+        script: bash tool/store_ipad.sh
+    artifacts:
+      - ipad-store/*.png
