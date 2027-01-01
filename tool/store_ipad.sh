@@ -13,7 +13,10 @@ fi
 xcrun simctl boot "$device" || true
 xcrun simctl bootstatus "$device" -b
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 || true
-app=build/ios/iphonesimulator/Runner.app
+app=build/sim/Build/Products/Debug-iphonesimulator/Runner.app
+if [[ ! -d "$app" ]]; then
+  app=$(find build -type d -name Runner.app -path '*iphonesimulator*' -print -quit)
+fi
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 xcrun simctl install "$device" "$app"
 data=$(xcrun simctl get_app_container "$device" "$bundle" data)
